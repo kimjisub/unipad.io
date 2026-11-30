@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
+import { describe, test, type TestContext } from 'node:test';
 import { AutoPlayRunner } from './AutoPlayRunner';
 import { ManualClock } from './testUtils';
 import { autoPlayMap } from './AutoPlayMapper';
 import { saveChainOrigins } from './autoPlayChainOrigin';
 import { parseUniPack } from './parser';
+import { SoundEngine } from './SoundEngine';
 import type { AutoPlay, AutoPlayElement, UniPackData } from './types';
-import { SILENT_WAV, packZip } from './testUtils';
+import { SILENT_WAV, installAudioContext, packZip } from './testUtils';
 
 const INFO = 'title=Test\nproducerName=Tester\nbuttonX=4\nbuttonY=4\nchain=2\nsquareButton=true';
 
@@ -339,4 +340,60 @@ test('an unknown sound length keeps an explicit selection between its waits, can
   pack.autoPlay = JSON.parse(JSON.stringify(mapped));
   assert.deepEqual(playback(pack).files, ['a.wav', 'b.wav']);
   assert.deepEqual(await map(pack), mapped);
+});
+
+/** A sound engine whose output goes nowhere, so tests can move pad queues as playing does. */
+function silentEngine(t: TestContext, pack: UniPackData): SoundEngine {
+  class Context {
+    state = 'running';
+    destination = {};
+    currentTime = 0;
+    createGain() { return { gain: { value: 1 }, connect() {} }; }
+    createBufferSource() { return { connect() {}, start() {}, stop() {} }; }
+    async resume() {}
+    close() {}
+  }
+  installAudioContext(t, Context);
+  const engine = new SoundEngine(pack, () => 0, () => {});
+  t.after(() => engine.destroy());
+  return engine;
+}
+
+describe('auto mapping after the player pressed pads reads each press\'s own sound', () => {
+  const autoPlay = 't 1 1\nd 100\nt 1 1\nd 100\nt 1 1';
+  const cases = [
+    { name: 'sound lengths', keys: '1 1 1 a.wav\n1 1 1 b.wav', script: ['d 1000', 't 1 1', 'd 400', 't 1 1', 'd 250', 't 1 1'] },
+    { name: 'wormholes', keys: '1 1 1 a.wav\n1 1 1 b.wav 1 2', script: ['d 1000', 't 1 1', 'd 400', 't 1 1', 'd 100', 'c 2', 'd 150', 't 1 1'] },
+  ];
+
+  for (const { name, keys, script: expectedScript } of cases) for (const presses of [1, 2, 3]) {
+    test(`${name}: ${presses} press(es) of the pad give the same result as a fresh pack`, async t => {
+      const load = async () => {
+        const pack = await parse(keys, autoPlay);
+        setLengths(pack, { 'a.wav': 400, 'b.wav': 250 });
+        return pack;
+      };
+      const fresh = await load();
+      const expected = await map(fresh);
+      assert.deepEqual(script(expected.elements), expectedScript);
+
+      const pressed = await load();
+      const engine = silentEngine(t, pressed);
+      for (let i = 0; i < presses; i++) engine.soundOn(0, 0);
+      assert.deepEqual(await map(pressed), expected);
+      assert.deepEqual(await map({ ...pressed, autoPlay: expected }), await map({ ...fresh, autoPlay: expected }));
+    });
+  }
+
+  test('auto play stopped after the pad\'s first sound gives the same result as a fresh pack', async t => {
+    const fresh = await parse(cases[0].keys, autoPlay);
+    setLengths(fresh, { 'a.wav': 400, 'b.wav': 250 });
+    const stopped = await parse(cases[0].keys, autoPlay);
+    setLengths(stopped, { 'a.wav': 400, 'b.wav': 250 });
+    // Auto play brings the pad to the press's sound, then plays it, which moves the queue on.
+    const engine = silentEngine(t, stopped);
+    engine.soundPushToNum(0, 0, 0, 0);
+    engine.soundOn(0, 0);
+    assert.deepEqual(await map(stopped), await map(fresh));
+  });
 });

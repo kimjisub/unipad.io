@@ -12,6 +12,7 @@ import {
   type SoundLoadReport,
 } from './soundLoading';
 import { takeAudioContext } from './audioOutput';
+import { soundByNum } from './soundQueue';
 
 /** Web-only decode scheduling; admission and its shared limits stay unchanged. */
 const DECODE_BATCH_SIZE = 10;
@@ -407,9 +408,7 @@ export class SoundEngine {
   }
 
   soundGetForAutoPlay(c: number, x: number, y: number, num: number): Sound | null {
-    const sounds = this.unipack.soundTable[c]?.[x]?.[y];
-    if (!sounds || sounds.length === 0) return null;
-    return sounds[num % sounds.length];
+    return soundByNum(this.unipack.soundTable[c]?.[x]?.[y], num);
   }
 
   soundPushToNum(c: number, x: number, y: number, num: number): void {

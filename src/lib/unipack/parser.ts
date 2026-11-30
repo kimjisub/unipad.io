@@ -1,4 +1,5 @@
 import { rememberChainOrigin } from './autoPlayChainOrigin';
+import { soundByNum } from './soundQueue';
 import JSZip from 'jszip';
 import {
   AutoPlay,
@@ -679,12 +680,6 @@ async function parseAutoPlay(
     (a, b) => a.at - b.at || a.order - b.order,
   );
 
-  function soundGet(c: number, x: number, y: number, num: number): Sound | null {
-    const sounds = soundTable[c]?.[x]?.[y];
-    if (!sounds || sounds.length === 0) return null;
-    return sounds[num % sounds.length];
-  }
-
   function switchChain(c: number, fromSound = false): void {
     currChain = c;
     const element = { type: 'chain' as const, c: currChain };
@@ -709,7 +704,7 @@ async function parseAutoPlay(
   function press(x: number, y: number, touch: boolean): void {
     elements.push({ type: 'on', x, y, currChain, num: map[x][y] });
     if (touch) elements.push({ type: 'off', x, y, currChain });
-    const sound = soundGet(currChain, x, y, map[x][y]);
+    const sound = soundByNum(soundTable[currChain]?.[x]?.[y], map[x][y]);
     map[x][y]++;
     if (sound && sound.wormhole !== NO_WORMHOLE) {
       pending.push({ at: songTime + wormholeDelayMs, chain: sound.wormhole, order: order++ });
