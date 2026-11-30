@@ -1056,6 +1056,19 @@ describe('AutoPlayRunner', () => {
       near(next.at(-1)?.target, 3800 + 500, 'row 2 column 2 keeps its remaining lead');
     });
 
+    test('hiding the page while the shown cue finishes keeps the next chain lead', async () => {
+      // The redraw on return lights row 1 column 1 again on its own chain before the prompt.
+      const { cuesOf, prompts } = await guide(basic, {
+        1900: (runner) => { runner.setSuspended(true); runner.clearGuideOutput(); },
+        2400: (runner) => { runner.setSuspended(false); runner.restoreGuideOutput(); },
+        ...chooseAt(3500, 2),
+      });
+      assert.ok(prompts[0].at < 3500, `the chain prompt comes first (${prompts[0].at} ms)`);
+      const next = cuesOf('2,2');
+      assert.equal(next.length, 1, 'row 2 column 2 is guided once');
+      near(next[0].target, 3500 + 800, 'row 2 column 2 deadline');
+    });
+
     for (const [name, actions] of [
       ['a seek', { 2500: (runner) => runner.progressOffset(-1) }],
       ['a mode change', { 2500: (runner) => runner.play(false), 2501: (runner) => runner.play(true) }],
