@@ -72,8 +72,9 @@ export class AutoPlayRunner {
   private chainGuidePending = false;
   // Step scans have no song clock to freeze; only timed guides start a wait clock.
   private waitStartTime: number | null = null;
-  // Song time at which a note on another chain entered the lookahead while cues of this chain were
-  // still shown. Choosing that chain resumes the song here, so the note keeps its usual lead.
+  // Song time at which a note on another chain enters the lookahead, kept while cues of this chain
+  // are still shown. Choosing that chain resumes the song here, so the note keeps its usual lead.
+  // It comes from the note, not the tick, so a late tick or a redraw of the shown cues gives the same value.
   private chainLookaheadSongMs: number | null = null;
   private activeGuides = new Map<number, number>();
   private lastGuideUpdateMs = 0;
@@ -235,7 +236,7 @@ export class AutoPlayRunner {
                 if (event.chain !== this.chainValue()) {
                   // Finish the notes already shown on this chain before asking for the next one.
                   if (this.activeGuides.size > 0) {
-                    this.chainLookaheadSongMs ??= elapsed;
+                    this.chainLookaheadSongMs = Math.max(0, event.timeMs - GUIDE_LOOKAHEAD_MS);
                     break;
                   }
                   this.waitingForChain = event.chain;

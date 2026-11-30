@@ -989,6 +989,15 @@ const packColor = 'rgb(239, 83, 80)';
 const guideColor = 'rgb(139, 195, 74)';
 const padLight = (page: Page, position: string) => page.locator(`[data-pad="${position}"] div.z-10`);
 const padGuide = (page: Page, position: string) => page.locator(`[data-pad="${position}"] .z-\\[25\\]`);
+
+/** Advances `ms` in 100 ms jumps, each running the playback tick once, and checks the cue at every
+ *  jump. Stepping each millisecond over hundreds of them outlasts the test timeout on a busy machine. */
+async function expectGuideHeld(page: Page, position: string, ms: number) {
+  for (let left = ms; left > 0; left -= 100) {
+    await page.clock.fastForward(Math.min(100, left));
+    await expect(padGuide(page, position)).toHaveCount(1);
+  }
+}
 const anyGuide = (page: Page) => page.locator('[data-pad] .z-\\[25\\]');
 const soundRequests = (page: Page) => page.evaluate(() => window.browserProbe.audio.starts.length);
 
@@ -1319,14 +1328,10 @@ for (const late of [false, true]) test(`guide waits for a final same-time cross-
   await page.clock.runFor(2);
   await expect(padGuide(page, '0,1')).toHaveCount(1);
   await snapshot(page, info, 'final-cross-chain-input-displayed');
-  // On time, the final input entered the lookahead 800 ms ahead and keeps that lead after the
-  // choice. Seen only once due, it is shown for the 50 ms minimum.
-  await page.clock.runFor(60);
-  if (!late) {
-    await expect(mode(page, 'Guide')).toHaveAttribute('aria-pressed', 'true');
-    await expect(padGuide(page, '0,1')).toHaveCount(1);
-    await page.clock.fastForward(790); await page.clock.runFor(10);
-  }
+  // The final input keeps the usual 800 ms lead after the choice, even when a late tick first saw it
+  // only once it was due.
+  await expectGuideHeld(page, '0,1', 796);
+  await page.clock.runFor(10);
   await expect(mode(page, 'Guide')).toHaveAttribute('aria-pressed', 'false');
 });
 
@@ -1389,15 +1394,9 @@ for (const gap of [0, 1, 2, 3]) test(`next-chain final guide stays visible acros
   await expect(mode(page, 'Guide')).toHaveAttribute('aria-pressed', 'true');
   await page.clock.runFor(49);
   await expect(padGuide(page, '0,1')).toHaveCount(1);
-  // The choice resumes the song where the cue entered the lookahead: with the previous note at
-  // 200 ms when they share a time, so it keeps 800 ms; else at 1000 ms, gap ms ahead, so 50 ms.
-  if (gap === 0) {
-    await page.clock.fastForward(747);
-    await expect(padGuide(page, '0,1')).toHaveCount(1);
-    await page.clock.runFor(5);
-  } else {
-    await page.clock.runFor(1);
-  }
+  // The choice resumes the song 800 ms before the cue, whichever tick first saw it.
+  await expectGuideHeld(page, '0,1', 747);
+  await page.clock.runFor(5);
   await expect(padGuide(page, '0,1')).toHaveCount(0);
   await expect(mode(page, 'Guide')).toHaveAttribute('aria-pressed', 'false');
 });

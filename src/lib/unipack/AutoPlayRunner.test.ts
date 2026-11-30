@@ -87,12 +87,10 @@ describe('AutoPlayRunner', () => {
     chain = 1; clock.tick(1); clock.tick(1);
     assert.equal(screen.has('0,1'), true, 'the first cue must survive its enabling tick');
     assert.equal(ended, 0);
-    // Choosing at 2302 resumes the song where the next note entered the lookahead: at the 200 ms
-    // tick when it shares the previous note's time, else at the 1000 ms tick, only gap ms ahead.
-    const deadline = 2302 + (gap === 0 ? 800 : gap);
-    const shownUntil = Math.max(deadline, 2353);
-    clock.tick(shownUntil - 1 - clock.now);
-    assert.equal(screen.has('0,1'), true, 'the cue remains visible for at least 50 ms and until its deadline');
+    // Choosing at 2302 resumes the song 800 ms before the next note, whichever tick first saw it.
+    const deadline = 2302 + 800;
+    clock.tick(deadline - 1 - clock.now);
+    assert.equal(screen.has('0,1'), true, 'the cue remains visible until its deadline');
     clock.tick(1);
     assert.equal(screen.has('0,1'), false);
     if (trailing) assert.equal(targets.at(-1), deadline + 500, 'the following input keeps its written gap');
@@ -121,10 +119,9 @@ describe('AutoPlayRunner', () => {
     chain = 1; clock.tick(1); clock.tick(1);
     assert.deepEqual([...screen], ['0,1'], 'the final note needs an observable guide after choosing its chain');
     assert.equal(ended, 0);
-    // On time, the final note entered the lookahead 800 ms ahead and keeps that lead from the
-    // choice a tick ago. Seen only once due, it is shown for the 50 ms minimum.
-    const remainingMs = late ? 50 : 799;
-    clock.tick(remainingMs - 1); assert.equal(ended, 0);
+    // The final note keeps the usual 800 ms lead from the choice a tick ago, even when a late
+    // tick first saw it only once it was due.
+    clock.tick(798); assert.equal(ended, 0);
     clock.tick(1); assert.equal(ended, 1);
     runner.stop();
   });
@@ -914,7 +911,7 @@ describe('AutoPlayRunner', () => {
 
   describe('timed guide across a chain change', () => {
     const INFO_8X8_2CHAIN = 'title=Test\nproducerName=Tester\nbuttonX=8\nbuttonY=8\nchain=2\nsquareButton=true';
-    // Two ticks of 1 ms each: the tick that sees an input and the tick that acts on it.
+    // An action runs after its tick, the next tick acts on it, and a mode change takes one more.
     const TOLERANCE_MS = 3;
 
     interface Cue { pad: string; on: number; target: number; off: number | null }
@@ -1076,8 +1073,7 @@ describe('AutoPlayRunner', () => {
       // The song position kept for the next chain belongs to the shown cue and ends with its wait.
       const { cuesOf, prompts } = await guide(basic, { ...actions, ...chooseAt(3000, 2) });
       assert.equal(prompts.at(-1)?.chain, 2);
-      const next = cuesOf('2,2').at(-1);
-      assert.ok(next && next.target - next.on < 800, `row 2 column 2 lead after ${name} (${next?.on}→${next?.target} ms)`);
+      near(cuesOf('2,2').at(-1)?.target, 3000 + 300, `row 2 column 2 deadline after ${name}`);
     });
   });
 
