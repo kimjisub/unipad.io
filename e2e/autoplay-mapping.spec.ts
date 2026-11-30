@@ -381,3 +381,35 @@ for (const length of [300, 500]) test(`saved and restored authored selections st
   await info.attach('restored-remapping-screen', { body: await page.screenshot(), contentType: 'image/png' });
   expect(audio.map(s => s.duration)).toEqual([length / 1000, 0.3]);
 });
+
+test('a sound that cannot be read keeps signed waits in order through mapping, saving and reopening', async ({ page }, info) => {
+  const zip = await JSZip.loadAsync(await readFile(resolve('e2e/fixtures/basic.uni')));
+  zip.file('info', (await zip.file('info')!.async('string')).replace('chain=1', 'chain=2'));
+  zip.file('sounds/a.wav', 'not audio');
+  zip.file('keySound', '1 1 1 a.wav 1 2\n2 1 2 tone.wav');
+  zip.file('autoPlay', 'touch 1 1\nd 150\nd -100\ntouch 1 2');
+  await page.goto('/play');
+  await page.locator('input[data-unipack-import]').setInputFiles({ name: 'signed-waits.uni', mimeType: 'application/octet-stream', buffer: await zip.generateAsync({ type: 'nodebuffer' }) });
+  await expectPads(page); await expectSavedPackCount(page, 1);
+  const imported = (await storedPack(page))[0];
+  const play = async () => {
+    const before = await page.evaluate(() => window.browserProbe.audio.starts.length);
+    const auto = page.getByRole('button', { name: 'Play mode: Auto', exact: true });
+    await auto.click();
+    await expect.poll(() => page.evaluate(before => window.browserProbe.audio.starts.length - before, before)).toBeGreaterThan(0);
+    await expect(auto).toHaveAttribute('aria-pressed', 'false');
+    return page.evaluate(before => window.browserProbe.audio.starts.slice(before).map(s => s.duration), before);
+  };
+  expect(await play()).toEqual([0.1]);
+  await openMenu(page); await autoMapping(page).click();
+  await confirm(page, 'Confirm auto mapping', 'Map', 'Saved the AutoPlay. You can restore the previous one from the menu.');
+  const saved = (await storedPack(page))[0];
+  expect(saved.zipSha256).toBe(imported.zipSha256);
+  await info.attach('signed-waits-mapped', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.reload(); await expectPads(page);
+  expect(await storedPack(page)).toEqual([saved]);
+  const audio = await play();
+  await info.attach('signed-waits-replayed', { body: await page.screenshot(), contentType: 'image/png' });
+  await info.attach('signed-waits-events', { body: JSON.stringify({ saved, audio }, null, 2), contentType: 'application/json' });
+  expect(audio).toEqual([0.1]);
+});

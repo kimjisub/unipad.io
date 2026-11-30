@@ -70,7 +70,7 @@ describe('auto mapping replaces waits with the length of the sound pressed befor
 
   test('keeps the original wait when the sound length is unknown instead of using 0', async () => {
     assert.deepEqual(await mapScript(SHARED_KEYS, 'on 1 1\nd 30\nd 40\non 2 1\nd 999', { 'a.wav': null, 'b.wav': 900 }),
-      ['d 1000', 't 1 1', 'd 70', 't 2 1']);
+      ['d 1000', 't 1 1', 'd 30', 'd 40', 't 2 1']);
   });
 
   test('keeps the original wait after a pad that has no sound', async () => {
@@ -171,6 +171,27 @@ test('retiming a wormhole preserves a negative wait and its authored press order
   assert.deepEqual(mapped.filter(e => e.type === 'chain').map(e => [e.time, e.c]), [[1100, 1]]);
 });
 
+/** Plays the pack's autoPlay and returns its chain changes and the sound file of each press, `null` for a silent press. */
+function playback(pack: UniPackData): { chains: [number, number][]; files: (string | null)[] } {
+  const clock = new ManualClock(); clock.install();
+  let chain = 0, num = 0;
+  const chains: [number, number][] = [], files: (string | null)[] = [];
+  const started = clock.now;
+  const runner = new AutoPlayRunner(pack, {
+    onStart() {}, onEnd() {}, onProgressUpdate() {}, onGuideLedUpdate() {}, onGuideChainOn() {},
+    onGuidePadOn() {}, onGuidePadOff() {}, onRemoveGuide() {}, onPadTouchOff() {},
+    onChainChange(c) { chain = c; chains.push([clock.now - started, c]); },
+    onPadTouchOn(x, y) {
+      const sounds = pack.soundTable[chain]?.[x]?.[y];
+      files.push(sounds?.[num % sounds.length]?.file.split('/').at(-1) ?? null);
+    },
+  }, () => chain, () => {}, (_c, _x, _y, n) => { num = n; }, () => {});
+  try {
+    runner.launch(); for (let i = 0; i < 3000; i++) clock.tick(1);
+    return { chains, files };
+  } finally { runner.stop(); clock.uninstall(); }
+}
+
 for (const length of [50, 99, 100, 101, 800]) test(`mapped playback selects the actual chain and queue with a ${length} ms sound`, async () => {
   const pack = await parse('1 1 1 a.wav 1 2\n1 1 2 c.wav\n1 1 2 a.wav\n2 1 2 b.wav',
     'd 1000\ntouch 1 1\nd 500\ntouch 1 2\nd 500\ntouch 1 2');
@@ -183,21 +204,9 @@ for (const length of [50, 99, 100, 101, 800]) test(`mapped playback selects the 
   assert.deepEqual(presses.map(e => [e.time, e.currChain, e.num]),
     [[1000, 0, 0], [1000 + length, early ? 0 : 1, 0], [1000 + length + (early ? 200 : 500), 1, early ? 0 : 1]]);
   assert.deepEqual(timed(pack.autoPlay!).filter(e => e.type === 'off').map(e => e.currChain), [0, early ? 0 : 1, 1]);
-  const clock = new ManualClock(); clock.install();
-  let chain = 0;
-  const events: [number, number][] = [], queues: number[] = [], files: string[] = [];
-  const started = clock.now;
-  const runner = new AutoPlayRunner(pack, {
-    onStart() {}, onEnd() {}, onProgressUpdate() {}, onGuideLedUpdate() {}, onGuideChainOn() {},
-    onGuidePadOn() {}, onGuidePadOff() {}, onRemoveGuide() {}, onPadTouchOff() {},
-    onChainChange(c) { chain = c; events.push([clock.now - started, c]); },
-    onPadTouchOn(x, y) { files.push(pack.soundTable[chain][x][y]![queues.at(-1)! % pack.soundTable[chain][x][y]!.length].file); },
-  }, () => chain, () => {}, (_c, _x, _y, n) => { queues.push(n); }, () => {});
-  try {
-    runner.launch(); for (let i = 0; i < 3000; i++) clock.tick(1);
-    assert.equal(events.some(([time, c]) => time < 1100 && c === 1), false);
-    assert.deepEqual(files.map(f => f.split('/').at(-1)), ['a.wav', early ? 'c.wav' : 'b.wav', 'b.wav']);
-  } finally { runner.stop(); clock.uninstall(); }
+  const { chains, files } = playback(pack);
+  assert.equal(chains.some(([time, c]) => time < 1100 && c === 1), false);
+  assert.deepEqual(files, ['a.wav', early ? 'c.wav' : 'b.wav', 'b.wav']);
 });
 
 test('a shortened mapped wait can leave the next pad silent until the wormhole is due', async () => {
@@ -295,4 +304,39 @@ test('a suppressed source wormhole cannot consume another press reservation afte
   assert.deepEqual(timed(first).filter(e => e.type === 'chain').map(e => [e.time, e.c]), [[0, 1], [1150, 0], [1350, 1], [1350, 1]]);
   pack.autoPlay = JSON.parse(JSON.stringify(first));
   assert.deepEqual(await map(pack), first);
+});
+
+const SIGNED_WAITS = 'touch 1 1\nd 150\nd -100\ntouch 1 2';
+
+test('an unknown sound length keeps signed waits in order, so a wormhole crossed between them still applies', async () => {
+  const pack = await parse('1 1 1 a.wav 1 2\n2 1 2 b.wav', SIGNED_WAITS);
+  setLengths(pack, { 'a.wav': null, 'b.wav': 300 });
+  assert.deepEqual(playback(pack).files, ['a.wav', 'b.wav']);
+  const mapped = await map(pack);
+  pack.autoPlay = mapped;
+  assert.deepEqual(playback(pack).files, ['a.wav', 'b.wav']);
+  assert.deepEqual(timed(mapped).filter(e => e.type === 'chain' || e.type === 'on').map(e => [e.type, e.time]),
+    [['on', 1000], ['chain', 1100], ['on', 1050]]);
+  pack.autoPlay = JSON.parse(JSON.stringify(mapped));
+  pack.autoPlay = await map(pack);
+  assert.deepEqual(pack.autoPlay, mapped);
+  assert.deepEqual(playback(pack).files, ['a.wav', 'b.wav']);
+});
+
+for (const [length, expected] of [
+  [50, ['d 1000', 't 1 1', 'd 50', 't 1 2', 'c 2']],
+  [300, ['d 1000', 't 1 1', 'd 100', 'c 2', 'd 200', 't 1 2']],
+] as const) test(`a known ${length} ms sound length replaces signed waits with one wait`, async () => {
+  assert.deepEqual(await mapScript('1 1 1 a.wav 1 2\n2 1 2 b.wav', SIGNED_WAITS, { 'a.wav': length, 'b.wav': 300 }), expected);
+});
+
+test('an unknown sound length keeps an explicit selection between its waits, cancelling the wormhole due later', async () => {
+  const pack = await parse('1 1 1 a.wav 1 1\n2 1 2 b.wav', 'touch 1 1\nd 50\nc 2\nd 100\ntouch 1 2');
+  setLengths(pack, { 'a.wav': null, 'b.wav': 300 });
+  const mapped = await map(pack);
+  assert.deepEqual(timed(mapped).filter(e => e.type === 'chain').map(e => [e.time, e.c, e.fromSound]), [[1050, 1, false]]);
+  assert.deepEqual(timed(mapped).filter(e => e.type === 'on').map(e => [e.time, e.currChain]), [[1000, 0], [1150, 1]]);
+  pack.autoPlay = JSON.parse(JSON.stringify(mapped));
+  assert.deepEqual(playback(pack).files, ['a.wav', 'b.wav']);
+  assert.deepEqual(await map(pack), mapped);
 });

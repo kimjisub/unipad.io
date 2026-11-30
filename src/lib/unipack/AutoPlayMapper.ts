@@ -21,7 +21,8 @@ const CHUNK_SIZE = 100;
  * - Consecutive waits before a press count as one wait, replaced by the length of the sound of the
  *   last press before them. Presses with no wait between them stay simultaneous.
  * - The first press is preceded by {@link AUTO_MAP_LEAD_IN_MS}; waits after the last press are dropped.
- * - A wait after a sound whose length is unknown keeps its original length.
+ * - Waits after a sound whose length is unknown stay as written, one by one, as a later wait may be
+ *   negative: a switch already passed by an earlier wait is not undone.
  * - Every press becomes a press and an immediate release, so no pad stays held. Chain changes and the
  *   each press's sound queue follow the chain selected at its mapped song time.
  *
@@ -76,12 +77,13 @@ export function autoPlayMap(
   };
   const applyGap = (trailing: boolean) => {
     const hasWait = gap.some(e => e.type === 'delay');
-    const originalWait = gap.reduce((sum, e) => sum + (e.type === 'delay' ? e.delay : 0), 0);
-    const duration = lastPress === null ? AUTO_MAP_LEAD_IN_MS : soundLengthMs(lastPress, soundTable) ?? originalWait;
+    const duration = lastPress === null ? AUTO_MAP_LEAD_IN_MS : soundLengthMs(lastPress, soundTable);
     let waited = false;
     for (const element of gap) {
       if (element.type === 'delay') {
-        if (!trailing && !waited) advance(duration);
+        if (trailing) continue;
+        if (duration === null) advance(element.delay);
+        else if (!waited) advance(duration);
         waited = true;
       } else if (element.type === 'chain') {
         for (let next = pending.pop(); next; next = pending.pop()) next.press.wormholeCancelled = true;
