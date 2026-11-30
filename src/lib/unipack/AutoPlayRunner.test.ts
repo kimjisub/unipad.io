@@ -904,6 +904,162 @@ describe('AutoPlayRunner', () => {
     runner.stop();
   });
 
+  describe('timed guide across a chain change', () => {
+    const INFO_8X8_2CHAIN = 'title=Test\nproducerName=Tester\nbuttonX=8\nbuttonY=8\nchain=2\nsquareButton=true';
+    // Two ticks of 1 ms each: the tick that sees an input and the tick that acts on it.
+    const TOLERANCE_MS = 3;
+
+    interface Cue { pad: string; on: number; target: number; off: number | null }
+    type Action = (runner: AutoPlayRunner, choose: (chain: number) => void) => void;
+
+    /** Plays `autoPlay` in timed guidance on 1 ms ticks. Times are milliseconds since launch and
+     *  `actions` run right after the tick of their time. The screen is what the listener left lit. */
+    async function guide(autoPlay: string, actions: Record<number, Action>, untilMs = 9000) {
+      const pack = await parseUniPack(await packZip({
+        info: INFO_8X8_2CHAIN, keySound: '1 1 1 a.wav', 'sounds/a.wav': SILENT_WAV, autoPlay,
+      }));
+      const startedAt = clock.now;
+      const at = () => clock.now - startedAt;
+      let chain = 0;
+      let endedAt: number | null = null;
+      const cues: Cue[] = [];
+      const prompts: { chain: number; at: number }[] = [];
+      // Going out and lighting again in the same tick is a redraw, not a new cue.
+      const lit = (pad: string) => cues.findLast((cue) => cue.pad === pad && (cue.off === null || cue.off === at()));
+      const runner = new AutoPlayRunner(pack, {
+        onStart() {}, onProgressUpdate() {}, onChainChange() {}, onPadTouchOn() {}, onPadTouchOff() {}, onGuideLedUpdate() {},
+        onGuidePadOn(x, y, target) {
+          const pad = `${x + 1},${y + 1}`;
+          const cue = lit(pad);
+          if (cue) { cue.off = null; cue.target = target - startedAt; }
+          else cues.push({ pad, on: at(), target: target - startedAt, off: null });
+        },
+        onGuidePadOff(x, y) { const cue = lit(`${x + 1},${y + 1}`); if (cue) cue.off = at(); },
+        onRemoveGuide() { for (const cue of cues) cue.off ??= at(); },
+        onGuideChainOn(c) { prompts.push({ chain: c + 1, at: at() }); },
+        onEnd() { endedAt = at(); },
+      }, () => chain, () => {}, () => {}, () => {});
+      const choose = (c: number) => { chain = c - 1; };
+      runner.practiceGuide = true;
+      runner.launch();
+      for (let t = 1; t <= untilMs && endedAt === null; t++) {
+        clock.tick(1);
+        actions[t]?.(runner, choose);
+      }
+      runner.stop();
+      return { cues, prompts, endedAt, cuesOf: (pad: string) => cues.filter((cue) => cue.pad === pad) };
+    }
+
+    const near = (actual: number | null | undefined, expected: number, what: string) => {
+      assert.ok(actual !== null && actual !== undefined && Math.abs(actual - expected) <= TOLERANCE_MS,
+        `${what}: expected about ${expected} ms, got ${actual}`);
+    };
+    const chooseAt = (ms: number, chain: number): Record<number, Action> => ({ [ms]: (_runner, choose) => choose(chain) });
+    const basic = 'd 2000\non 1 1\nd 300\nchain 2\non 2 2\nd 2000';
+
+    test('the last cue before a chain change stays until its deadline and the next chain keeps its usual lead', async () => {
+      const { cuesOf, prompts, endedAt } = await guide(basic, chooseAt(3000, 2));
+      const [first, ...again] = cuesOf('1,1');
+      near(first.on, 1200, 'row 1 column 1 lights');
+      near(first.off, 2000, 'row 1 column 1 goes out');
+      assert.deepEqual(again, [], 'row 1 column 1 is not lit again');
+      assert.deepEqual(prompts.map((p) => p.chain), [2]);
+      assert.ok(prompts[0].at >= 2000, `the chain prompt waits for the shown cue (${prompts[0].at} ms)`);
+      const [next] = cuesOf('2,2');
+      assert.ok(next.on >= 3000, `row 2 column 2 lights after the choice (${next.on} ms)`);
+      near(next.target, 3800, 'row 2 column 2 deadline');
+      near(endedAt, 5800, 'practice ends');
+    });
+
+    for (const gap of [0, 1, 2, 3, 799, 800]) test(`a next-chain note ${gap} ms after the shown cue keeps its usual lead`, async () => {
+      const { cuesOf, prompts, endedAt } = await guide(`d 2000\non 1 1\nd ${gap}\nchain 2\non 2 2`, chooseAt(3000, 2));
+      near(cuesOf('1,1')[0].off, 2000, 'row 1 column 1 goes out');
+      assert.deepEqual(prompts.map((p) => p.chain), [2]);
+      assert.ok(prompts[0].at >= 2000, `the chain prompt waits for the shown cue (${prompts[0].at} ms)`);
+      const next = cuesOf('2,2');
+      assert.equal(next.length, 1, 'practice must not end without guiding the next note');
+      near(next[0].target, 3800, 'row 2 column 2 deadline');
+      assert.ok(endedAt !== null && endedAt >= next[0].target, `practice ends after the last cue (${endedAt} ms)`);
+    });
+
+    test('a next-chain note beyond the lookahead waits for the chain after the shown cue as before', async () => {
+      const { cuesOf, prompts } = await guide('d 2000\non 1 1\nd 801\nchain 2\non 2 2', chooseAt(3000, 2));
+      near(cuesOf('1,1')[0].off, 2000, 'row 1 column 1 goes out');
+      near(prompts[0]?.at, 2001, 'chain prompt');
+      near(cuesOf('2,2')[0].target, 3800, 'row 2 column 2 deadline');
+    });
+
+    test('several shown cues and a return to the first chain keep every deadline and lead', async () => {
+      const { cuesOf, prompts } = await guide(
+        'd 2000\non 1 1\nd 100\non 1 2\nd 100\nchain 2\non 2 2\nd 100\nchain 1\non 1 1',
+        { ...chooseAt(3000, 2), ...chooseAt(5000, 1) },
+      );
+      near(cuesOf('1,1')[0].off, 2000, 'row 1 column 1 goes out');
+      near(cuesOf('1,2')[0].off, 2100, 'row 1 column 2 goes out');
+      const second = cuesOf('2,2')[0];
+      near(second.target, 3800, 'row 2 column 2 deadline');
+      near(second.off, 3800, 'row 2 column 2 goes out');
+      assert.deepEqual(prompts.map((p) => p.chain), [2, 1]);
+      assert.ok(prompts[1].at >= second.target, `the second prompt waits for row 2 column 2 (${prompts[1].at} ms)`);
+      const last = cuesOf('1,1');
+      assert.equal(last.length, 2);
+      near(last[1].target, 5800, 'last row 1 column 1 deadline');
+    });
+
+    test('the same pad on the next chain is guided again after the choice', async () => {
+      const { cuesOf } = await guide('d 2000\non 1 1\nd 300\nchain 2\non 1 1', chooseAt(3000, 2));
+      const [first, second] = cuesOf('1,1');
+      near(first.off, 2000, 'first cue goes out');
+      assert.ok(second && second.on >= 3000, `the second cue lights after the choice (${second?.on} ms)`);
+      near(second.target, 3800, 'second cue deadline');
+      near(second.off, 3800, 'second cue goes out');
+    });
+
+    test('choosing the next chain before the wait shows both cues without a prompt', async () => {
+      const { cuesOf, prompts } = await guide(basic, chooseAt(1700, 2));
+      assert.deepEqual(prompts, []);
+      const next = cuesOf('2,2')[0];
+      near(next.on, 1700, 'row 2 column 2 lights');
+      near(next.target, 2300, 'row 2 column 2 keeps its written deadline');
+      near(cuesOf('1,1')[0].off, 2000, 'row 1 column 1 goes out');
+    });
+
+    test('a pause while the shown cue finishes keeps the next chain lead', async () => {
+      // The chain is chosen once its prompt is shown. At 3000 ms it would beat the prompt.
+      const { cuesOf, prompts } = await guide(basic, {
+        1600: (runner) => runner.pause(),
+        2600: (runner) => runner.play(),
+        ...chooseAt(3500, 2),
+      });
+      near(cuesOf('1,1')[0].off, 3000, 'row 1 column 1 goes out');
+      assert.ok(prompts[0].at < 3500, `the chain prompt comes first (${prompts[0].at} ms)`);
+      near(cuesOf('2,2')[0].target, 3500 + 800, 'row 2 column 2 deadline');
+    });
+
+    test('hiding the page right after the choice does not light the previous chain again', async () => {
+      const { cuesOf } = await guide(basic, {
+        ...chooseAt(3000, 2),
+        3100: (runner) => { runner.setSuspended(true); runner.clearGuideOutput(); },
+        3600: (runner) => { runner.setSuspended(false); runner.restoreGuideOutput(); },
+      });
+      assert.equal(cuesOf('1,1').length, 1, 'row 1 column 1 is not lit again');
+      const next = cuesOf('2,2');
+      assert.ok(next.some((cue) => cue.off === null || cue.off > 3600), 'row 2 column 2 is guided after the return');
+      near(next.at(-1)?.target, 3800 + 500, 'row 2 column 2 keeps its remaining lead');
+    });
+
+    for (const [name, actions] of [
+      ['a seek', { 2500: (runner) => runner.progressOffset(-1) }],
+      ['a mode change', { 2500: (runner) => runner.play(false), 2501: (runner) => runner.play(true) }],
+    ] as [string, Record<number, Action>][]) test(`${name} during the wait continues from where the song stopped`, async () => {
+      // The song position kept for the next chain belongs to the shown cue and ends with its wait.
+      const { cuesOf, prompts } = await guide(basic, { ...actions, ...chooseAt(3000, 2) });
+      assert.equal(prompts.at(-1)?.chain, 2);
+      const next = cuesOf('2,2').at(-1);
+      assert.ok(next && next.target - next.on < 800, `row 2 column 2 lead after ${name} (${next?.on}→${next?.target} ms)`);
+    });
+  });
+
   // The second chain is reached only through the wormhole of pad (1, 1) on the first.
   const wormholePack = async (wormhole: string) => parseUniPack(await packZip({
     info: INFO_2X2_2CHAIN,
