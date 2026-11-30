@@ -820,6 +820,13 @@ test('an expired installation token refreshes through the local service fixture'
     body: JSON.stringify({ usesHardcodedCiKey: installation.key === '[DEFAULT]!1:000000000000:web:fake-ci-placeholder' }),
     contentType: 'application/json',
   });
+  // Retire the first page before expiring its token: a late Remote Config read
+  // could otherwise refresh it before the reload's request listener is installed.
+  // This same-origin document keeps IndexedDB available without running the SDK.
+  await page.route('**/__installation-token-setup', route => route.fulfill({
+    contentType: 'text/html', body: '<!doctype html><title>Installation token setup</title>',
+  }));
+  await page.goto('/__installation-token-setup');
   await page.evaluate(key => new Promise<void>((resolve, reject) => {
     const request = indexedDB.open('firebase-installations-database');
     request.onerror = () => reject(request.error);
@@ -836,7 +843,7 @@ test('an expired installation token refreshes through the local service fixture'
     };
   }), installation.key);
   const refresh = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/authTokens:generate'));
-  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.goto('/play', { waitUntil: 'domcontentloaded' });
   await refresh;
   await expect.poll(async () => (await readInstallation())?.authToken, { timeout: stateTimeout }).toMatchObject({
     token: 'FAKE_INSTALLATION_TOKEN', requestStatus: 2, expiresIn: 604800000,
