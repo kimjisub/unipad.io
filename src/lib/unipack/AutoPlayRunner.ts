@@ -72,6 +72,10 @@ export class AutoPlayRunner {
   private chainGuidePending = false;
   // Step scans have no song clock to freeze; only timed guides start a wait clock.
   private waitStartTime: number | null = null;
+  // Song time at which a note on another chain enters the lookahead, kept while cues of this chain
+  // are still shown. Choosing that chain resumes the song here, so the note keeps its usual lead.
+  // It comes from the note, not the tick, so a late tick or a redraw of the shown cues gives the same value.
+  private chainLookaheadSongMs: number | null = null;
   private activeGuides = new Map<number, number>();
   private lastGuideUpdateMs = 0;
 
@@ -212,7 +216,9 @@ export class AutoPlayRunner {
         this.doBeforeStartPlaying();
         if (this.practiceGuide && this.waitingForChain >= 0) {
           if (this.chainValue() === this.waitingForChain) {
+            const resumeSongMs = this.chainLookaheadSongMs;
             this.clearChainWait(currTime);
+            if (resumeSongMs !== null) this.startTime = currTime - resumeSongMs;
             this.chainGuidePending = true;
             this.listener.onRemoveGuide();
           }
@@ -229,7 +235,10 @@ export class AutoPlayRunner {
               if (event.timeMs <= elapsed + GUIDE_LOOKAHEAD_MS) {
                 if (event.chain !== this.chainValue()) {
                   // Finish the notes already shown on this chain before asking for the next one.
-                  if (this.activeGuides.size > 0) break;
+                  if (this.activeGuides.size > 0) {
+                    this.chainLookaheadSongMs = Math.max(0, event.timeMs - GUIDE_LOOKAHEAD_MS);
+                    break;
+                  }
                   this.waitingForChain = event.chain;
                   this.waitStartTime = currTime;
                   this.turnOffActiveGuides();
@@ -246,6 +255,8 @@ export class AutoPlayRunner {
                   ? Math.max(authoredTarget, currTime + GUIDE_LED_UPDATE_INTERVAL_MS) : authoredTarget;
                 this.activeGuides.set(this.guideKey(event.x, event.y), targetWallTimeMs);
                 this.listener.onGuidePadOn(event.x, event.y, targetWallTimeMs);
+                // A chain chosen before the wait shows its note at the written time.
+                this.chainLookaheadSongMs = null;
                 if (overdue) {
                   this.listener.onGuideLedUpdate(event.x, event.y, GUIDE_VELOCITIES[GUIDE_VELOCITIES.length - 1]);
                 }
@@ -483,6 +494,7 @@ export class AutoPlayRunner {
   /** Settle a timed gate before any mode, chain or position change can discard it. */
   private clearChainWait(now?: number): void {
     this.chainGuidePending = false;
+    this.chainLookaheadSongMs = null;
     this.settleChainWait(now);
     this.waitingForChain = -1;
     this.waitStartTime = null;

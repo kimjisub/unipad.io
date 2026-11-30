@@ -1,6 +1,7 @@
 import { NO_WORMHOLE, type AutoPlay, type AutoPlayElement, type AutoPlayElementOn, type Sound } from './types';
 import { PriorityQueue } from './PriorityQueue';
 import { chainOrigin, rememberChainOrigin } from './autoPlayChainOrigin';
+import { soundByNum } from './soundQueue';
 
 export interface AutoPlayMapperListener {
   onStart: () => void;
@@ -107,8 +108,7 @@ export function autoPlayMap(
           const key = `${x},${y}`;
           const num = counts.get(key) ?? 0;
           const press = { ...element, currChain: chain, num };
-          const sounds = soundTable[chain]?.[x]?.[y];
-          const sound = sounds?.[num % sounds.length];
+          const sound = soundByNum(soundTable[chain]?.[x]?.[y], num);
           if (sound && cancelled.get(element) === sound) press.wormholeCancelled = true;
           else delete press.wormholeCancelled;
           result.push(press, { type: 'off', x, y, currChain: chain });
@@ -135,9 +135,7 @@ export function autoPlayMap(
 /** The pressed sound's length in whole milliseconds (an exact half rounds up), or null when unknown. */
 function soundLengthMs(press: AutoPlayElementOn, soundTable: (Sound[] | null)[][][]): number | null {
   const { currChain, x, y, num } = press;
-  const sounds = soundTable[currChain]?.[x]?.[y];
-  if (!sounds || sounds.length === 0) return null;
-  const seconds = sounds[num % sounds.length]?.audioBuffer?.duration;
+  const seconds = soundByNum(soundTable[currChain]?.[x]?.[y], num)?.audioBuffer?.duration;
   if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) return null;
   return Math.round(seconds * 1000);
 }
@@ -154,8 +152,7 @@ function findGeneratedChains(elements: AutoPlayElement[], soundTable: (Sound[] |
     const element = elements[i];
     if (element.type === 'delay') time += element.delay;
     else if (element.type === 'on') {
-      const sounds = soundTable[element.currChain]?.[element.x]?.[element.y];
-      const sound = sounds?.[element.num % sounds.length];
+      const sound = soundByNum(soundTable[element.currChain]?.[element.x]?.[element.y], element.num);
       if (sound && sound.wormhole !== NO_WORMHOLE) {
         if (element.wormholeCancelled) cancelled.set(element, sound);
         else pending.push({ at: time + 100, order: i, press: element, sound });
