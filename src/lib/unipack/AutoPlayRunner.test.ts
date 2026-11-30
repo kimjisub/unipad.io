@@ -87,11 +87,15 @@ describe('AutoPlayRunner', () => {
     chain = 1; clock.tick(1); clock.tick(1);
     assert.equal(screen.has('0,1'), true, 'the first cue must survive its enabling tick');
     assert.equal(ended, 0);
-    clock.tick(49);
-    assert.equal(screen.has('0,1'), true, 'the cue remains visible for at least 50 ms');
+    // Choosing at 2302 resumes the song where the next note entered the lookahead: at the 200 ms
+    // tick when it shares the previous note's time, else at the 1000 ms tick, only gap ms ahead.
+    const deadline = 2302 + (gap === 0 ? 800 : gap);
+    const shownUntil = Math.max(deadline, 2353);
+    clock.tick(shownUntil - 1 - clock.now);
+    assert.equal(screen.has('0,1'), true, 'the cue remains visible for at least 50 ms and until its deadline');
     clock.tick(1);
     assert.equal(screen.has('0,1'), false);
-    if (trailing) assert.equal(targets.at(-1), 2801 + gap, 'the following input retains its authored deadline');
+    if (trailing) assert.equal(targets.at(-1), deadline + 500, 'the following input keeps its written gap');
     else assert.equal(ended, 1);
     runner.stop();
   });
@@ -117,7 +121,11 @@ describe('AutoPlayRunner', () => {
     chain = 1; clock.tick(1); clock.tick(1);
     assert.deepEqual([...screen], ['0,1'], 'the final note needs an observable guide after choosing its chain');
     assert.equal(ended, 0);
-    clock.tick(50); assert.equal(ended, 1);
+    // On time, the final note entered the lookahead 800 ms ahead and keeps that lead from the
+    // choice a tick ago. Seen only once due, it is shown for the 50 ms minimum.
+    const remainingMs = late ? 50 : 799;
+    clock.tick(remainingMs - 1); assert.equal(ended, 0);
+    clock.tick(1); assert.equal(ended, 1);
     runner.stop();
   });
 
