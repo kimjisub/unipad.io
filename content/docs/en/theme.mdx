@@ -43,11 +43,11 @@ A JSON file containing the theme's name, author, and version information. It is 
 |-------|------|----------|-------------|
 | `name` | string | O | Theme display name |
 | `author` | string | O | Creator name |
-| `version` | string | O | Version string (e.g. `"1.0.0"`) |
+| `version` | string | O | Version string (e.g. `"1.0.0"`); required by iOS versions before 4.4.1 |
 
-Always include all three fields. When one is missing, each app behaves differently:
+The Android and iOS apps require `name` and `author`. We recommend including `version` too so the theme also works on iOS versions before 4.4.1. When a field is missing, each app behaves as follows:
 
-- **iOS app**: if `theme.json` is not valid JSON or lacks any of `name`, `author` or `version`, the import fails.
+- **iOS app**: from 4.4.1, a missing `version` becomes `"1.0"`. Earlier versions require `version`. In every version, the import fails if `theme.json` is not valid JSON or lacks `name` or `author`.
 - **Android app**: a missing `version` becomes `"1.0"`. If `theme.json` is not valid JSON or lacks `name` or `author`, the import finishes but the theme never appears in the list.
 - **Web player**: a missing `name` or `author` becomes `Unknown`, and a missing `version` becomes `"1.0"`. If `theme.json` is absent or not valid JSON, the theme is listed under the default theme's name (`Default`, by `UniPad`).
 
@@ -249,7 +249,7 @@ full-theme.zip
 To work in the Android and iOS apps, a theme must meet these conditions:
 
 - `theme.json` must exist at the ZIP root. Without it the theme is not installed and an error message is shown.
-- `theme.json` must be valid JSON with `name`, `author` and `version` (`version` is required by the iOS app). See the theme.json section above for what each app does when they are missing.
+- `theme.json` must be valid JSON with `name` and `author`. Also include `version` for compatibility with earlier iOS versions: the iOS app requires it before 4.4.1, and from 4.4.1 a missing `version` becomes `"1.0"`. See the theme.json section above for what each app does when they are missing.
 
 Image files, `theme_ic.png` included, are not checked. A missing or unreadable image falls back to the default theme's image.
 The web player is more lenient and imports a ZIP even without `theme.json`, but follow the conditions above so the theme also works in the apps.
