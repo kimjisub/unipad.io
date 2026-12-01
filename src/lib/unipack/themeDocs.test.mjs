@@ -56,11 +56,11 @@ test('each app-only file is described in both languages', () => {
   }
 });
 
-// The iOS app decodes theme.json with Swift's synthesized Codable, which ignores property defaults,
-// so every field below fails the import there when missing. Shrink this once the iOS app accepts gaps.
+// iOS versions before 4.4.1 require all three fields, so the table keeps them required
+// for compatibility. iOS 4.4.1 and later default a missing version to "1.0".
 const THEME_JSON_REQUIRED = ['name', 'author', 'version'];
 
-test('theme.json fields the iOS app requires are marked required in both languages', () => {
+test('theme.json fields required before iOS 4.4.1 stay marked required for compatibility in both languages', () => {
   for (const locale of LOCALES) {
     const section = doc(locale).split('### theme.json')[1]?.split(/\n#{2,3} /)[0] ?? '';
     const rows = section.split('\n').filter(line => /^\| `\w+` \| string \|/.test(line));
