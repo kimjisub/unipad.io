@@ -805,7 +805,7 @@ function UnipackListItem({
           cannot hold controls, and Enter on the row plays the pack. */}
       <motion.div
         aria-hidden
-        className="shrink-0 self-stretch flex items-center justify-center gap-1.5 rounded-l-xl overflow-hidden"
+        className="shrink-0 self-stretch flex items-start justify-center gap-1.5 rounded-l-xl overflow-hidden"
         style={{ background: 'var(--accent)' }}
         initial={false}
         animate={{
@@ -817,7 +817,7 @@ function UnipackListItem({
       >
         {isSelected && (
           <motion.span
-            className="flex items-center gap-1 text-white text-xs font-bold whitespace-nowrap"
+            className="flex min-h-[72px] items-center gap-1 text-white text-xs font-bold whitespace-nowrap"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.1 }}

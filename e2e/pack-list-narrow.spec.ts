@@ -361,6 +361,31 @@ for (const text of locales) {
       });
     }
 
+    test('selected row play label fits the short list with 200% text', async ({ page, context }, testInfo) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await showStoreCount(page, context, text, () => importSavedPack(page, '/play'));
+      await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+      const row = page.getByRole('option');
+      if (await row.getAttribute('aria-selected') !== 'true') await row.click();
+      await resize(page, { width: 360, height: 600 });
+      await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+      // Measure before scrolling: the taller feature row must not move Play below the list.
+      const bounds = await row.getByText(text.play, { exact: true }).evaluate(el => {
+        const label = el.getBoundingClientRect();
+        const clips = [];
+        for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+          if (/auto|scroll|hidden|clip/.test(getComputedStyle(parent).overflowY)) {
+            const rect = parent.getBoundingClientRect();
+            clips.push({ top: rect.top, bottom: rect.bottom });
+          }
+        }
+        return { top: label.top, bottom: label.bottom, clips };
+      });
+      await testInfo.attach('selected-row-play', { body: await page.screenshot(), contentType: 'image/png' });
+      await testInfo.attach('play-label-bounds', { body: JSON.stringify(bounds), contentType: 'application/json' });
+      expect(bounds.clips.every(clip => bounds.top >= clip.top && bounds.bottom <= clip.bottom), JSON.stringify(bounds)).toBe(true);
+    });
+
     test('empty actions stay within the list at 320px with 200% text', async ({ page }, testInfo) => {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await resize(page, { width: 320, height: 800 });
