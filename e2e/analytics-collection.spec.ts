@@ -140,3 +140,44 @@ for (const condition of ['ordinary', 'webdriver', 'marker'] as const) {
     }
   });
 }
+
+// The home page leaves a web-button press for /play to send. It goes the same way as every other event, so
+// the opt-out conditions above keep it from leaving the browser, and /play takes it either way.
+for (const condition of ['ordinary', 'webdriver', 'marker'] as const) {
+  test(`${condition}: a home web-button press is sent from /play only when collection is allowed`, async ({ page, context, baseURL }, testInfo) => {
+    test.setTimeout(60_000);
+    const collector = await startCollector();
+    const { received } = collector;
+    const webPresses = () => received.filter(request => request.url.startsWith('/g/collect'))
+      .reduce((count, hit) => count + (hit.url + '\n' + hit.body).split('en=home_web_click').length - 1, 0);
+    const heldPress = () => page.evaluate(() => sessionStorage.getItem('unipad:home-start-held-press'));
+    const queuedWebPresses = async () => (await queued(page)).filter(([cmd, name]) => cmd === 'event' && name === 'home_web_click').length;
+    try {
+      await prepare(context, baseURL!, condition !== 'webdriver', collector.url);
+      await page.goto('/' + (condition === 'marker' ? '?no_analytics=1' : ''));
+      // The home page is heavier than /play and /docs: on a busy Mac its page view took over 5 s once.
+      await expect.poll(async () => (await queued(page)).some(([cmd, name]) => cmd === 'event' && name === 'page_view'), { timeout: 15_000 }).toBe(true);
+      await Promise.all([
+        page.waitForURL(url => url.pathname.endsWith('/play')),
+        page.locator('#hero a[data-start-link="web"]').click(),
+      ]);
+      await expect.poll(queuedWebPresses, { timeout: 15_000 }).toBe(1);
+      expect(await heldPress()).toBeNull();
+      expect(await page.evaluate(() => navigator.webdriver)).toBe(condition === 'webdriver');
+      if (condition === 'ordinary') await expect.poll(webPresses, { timeout: 15_000 }).toBeGreaterThan(0);
+      // Let the tag's batching timers run, then leave so anything still held would be sent.
+      await page.waitForTimeout(1_200);
+      await page.close();
+      await expect.poll(() => received.some(hit => hit.url.startsWith('/tail?kind=keepalive'))).toBe(true);
+    } finally {
+      await context.close();
+      await collector.close();
+      await testInfo.attach('collection', { body: JSON.stringify({ condition, received }, null, 2), contentType: 'application/json' });
+    }
+    if (condition === 'ordinary') {
+      expect(webPresses()).toBe(1);
+    } else {
+      expect(received.filter(hit => !hit.url.startsWith('/tail?'))).toEqual([]);
+    }
+  });
+}

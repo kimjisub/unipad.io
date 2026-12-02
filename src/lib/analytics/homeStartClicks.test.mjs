@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { HomeStartEvent, recordHomeStartClicks } from './homeStartClicks.ts';
+import { HELD_PRESS_KEY, HomeStartEvent, holdPress, recordHomeStartClicks, sendHeldPress, tabStorage, takeHeldPress } from './homeStartClicks.ts';
 
 function page() {
   // Fragment links: jsdom cannot open another document.
@@ -80,4 +80,86 @@ test('stopping removes the listeners', () => {
   press('#hero [data-start-link="web"]');
   press('#hero [data-start-link="web"]', { button: 1 }, 'auxclick');
   assert.deepEqual(events, []);
+});
+
+/** A Map-backed session storage; `fail` names the methods that throw, `keep` makes removal do nothing. */
+function storage({ fail = [], keep = false } = {}) {
+  const items = new Map();
+  const guard = (method) => { if (fail.includes(method)) throw new DOMException('denied', 'SecurityError'); };
+  return {
+    items,
+    getItem: (key) => { guard('getItem'); return items.has(key) ? items.get(key) : null; },
+    setItem: (key, value) => { guard('setItem'); items.set(key, String(value)); },
+    removeItem: (key) => { guard('removeItem'); if (!keep) items.delete(key); },
+  };
+}
+
+test('a plain press of the web button is held for the next page, not sent; other presses are sent at once', () => {
+  const { hero, press } = page();
+  const sent = [];
+  const held = [];
+  recordHomeStartClicks(hero, (name) => sent.push(name), (name) => { held.push(name); return true; });
+  press('#hero [data-start-link="web"] span');
+  press('#hero [data-start-link="google_play"]');
+  press('#hero [data-start-link="app_store"]');
+  assert.deepEqual(held, ['home_web_click']);
+  assert.deepEqual(sent, ['home_google_play_click', 'home_app_store_click']);
+});
+
+test('a web press that leaves the home page open is sent at once', () => {
+  const { document, hero, press } = page();
+  const sent = [];
+  const held = [];
+  recordHomeStartClicks(hero, (name) => sent.push(name), (name) => { held.push(name); return true; });
+  for (const key of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey']) press('#hero [data-start-link="web"]', { [key]: true });
+  press('#hero [data-start-link="web"]', { button: 1 }, 'auxclick');
+  document.querySelector('#hero [data-start-link="web"]').setAttribute('target', '_blank');
+  press('#hero [data-start-link="web"]');
+  assert.deepEqual(held, []);
+  assert.equal(sent.length, 6);
+  assert.ok(sent.every((name) => name === 'home_web_click'));
+});
+
+test('a web press is sent at once when it cannot be held, and still followed', () => {
+  for (const hold of [() => false, () => { throw new Error('storage denied'); }]) {
+    const { hero, press } = page();
+    const sent = [];
+    recordHomeStartClicks(hero, (name) => sent.push(name), hold);
+    const event = press('#hero [data-start-link="web"]');
+    assert.deepEqual(sent, ['home_web_click']);
+    assert.equal(event.defaultPrevented, false);
+  }
+});
+
+test('a held press keeps only the event name, and is sent once', () => {
+  const tab = storage();
+  assert.equal(holdPress(tab, 'home_web_click'), true);
+  assert.deepEqual([...tab.items], [[HELD_PRESS_KEY, 'home_web_click']]);
+  const sent = [];
+  sendHeldPress(tab, (name) => sent.push(name));
+  sendHeldPress(tab, (name) => sent.push(name));
+  assert.deepEqual(sent, ['home_web_click']);
+  assert.equal(tab.items.size, 0);
+});
+
+test('denied or broken storage holds nothing and sends nothing twice', () => {
+  assert.equal(holdPress(null, 'home_web_click'), false);
+  assert.equal(holdPress(storage({ fail: ['setItem'] }), 'home_web_click'), false);
+  assert.equal(takeHeldPress(null), null);
+  assert.equal(takeHeldPress(storage({ fail: ['getItem'] })), null);
+  // A press that cannot be removed would be sent again on every visit to /play.
+  for (const broken of [storage({ fail: ['removeItem'] }), storage({ keep: true })]) {
+    broken.items.set(HELD_PRESS_KEY, 'home_web_click');
+    assert.equal(takeHeldPress(broken), null);
+  }
+  assert.equal(tabStorage({ get sessionStorage() { throw new DOMException('denied', 'SecurityError'); } }), null);
+});
+
+test('an unknown held value is removed and not sent', () => {
+  const tab = storage();
+  tab.items.set(HELD_PRESS_KEY, 'home_google_play_click');
+  const sent = [];
+  sendHeldPress(tab, (name) => sent.push(name));
+  assert.deepEqual(sent, []);
+  assert.equal(tab.items.size, 0);
 });
