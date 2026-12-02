@@ -35,7 +35,8 @@ test('a reopened deletion keeps pointer input after a visible stalled exit', asy
   await holdConfirmationExits(page, { transparent: false });
   await importFocusPacks(page);
   const opener = page.getByRole('button', { name: 'Delete UniPack', exact: true });
-  await opener.click();
+  await opener.focus();
+  await page.keyboard.press('Enter');
   const dialog = page.getByRole('alertdialog', { name: 'Confirm deletion', exact: true });
   await waitForConfirmationEntrance(dialog);
   await expect(dialog).toHaveCSS('transform', 'none');
