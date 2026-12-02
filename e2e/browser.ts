@@ -4,7 +4,11 @@ import path from 'node:path';
 import { attachLogsSince, firefoxLogsEnabled, logOffsets, withFirefoxLogs } from './firefox-logs';
 
 export interface BrowserProbe {
-  audio: { decoded: number[]; starts: { id: number; duration: number; loop: boolean }[]; stops: number[]; outputRms: () => number | null; outputState: () => string | null };
+  audio: {
+    decoded: number[]; starts: { id: number; duration: number; loop: boolean }[]; stops: number[]; outputRms: () => number | null; outputState: () => string | null;
+    /** Samples the latest output has rendered since it last started running: outputRms reads the last 2,048. */
+    outputSamplesSinceStart: () => number | null;
+  };
   /** `messages` reach the launchpad output, `synthMessages` the synthesizer Windows always lists. */
   midi: { supported: boolean; requests: MIDIOptions[]; messages: number[][]; synthMessages: number[][]; emit: (data: number[]) => void; unplug: () => void; plugAnother: () => void };
 }
@@ -232,7 +236,7 @@ export const expectAudioOutputRunning = (page: Page) =>
 
 export async function installBrowserProbe(page: Page) {
     await page.addInitScript(() => {
-      const outputs: { analyser: AnalyserNode; samples: Float32Array<ArrayBuffer> }[] = [];
+      const outputs: { analyser: AnalyserNode; samples: Float32Array<ArrayBuffer>; runningSince: number | null }[] = [];
       const audio: BrowserProbe['audio'] = {
         decoded: [], starts: [], stops: [],
         outputRms: () => {
@@ -244,6 +248,12 @@ export async function installBrowserProbe(page: Page) {
           }));
         },
         outputState: () => outputs.at(-1)?.analyser.context.state ?? null,
+        outputSamplesSinceStart: () => {
+          const output = outputs.at(-1);
+          if (!output || output.runningSince === null) return null;
+          const { context } = output.analyser;
+          return Math.floor((context.currentTime - output.runningSince) * context.sampleRate);
+        },
       };
       const midi: BrowserProbe['midi'] = { supported: typeof navigator.requestMIDIAccess === 'function', requests: [], messages: [], synthMessages: [], emit: () => {}, unplug: () => {}, plugAnother: () => {} };
       window.browserProbe = { audio, midi };
@@ -254,7 +264,12 @@ export async function installBrowserProbe(page: Page) {
         if (this instanceof GainNode && destination === this.context.destination) {
           const analyser = this.context.createAnalyser();
           analyser.fftSize = 2048;
-          outputs.push({ analyser, samples: new Float32Array(analyser.fftSize) });
+          const output = { analyser, samples: new Float32Array(analyser.fftSize), runningSince: null as number | null };
+          // A stopped output keeps its last samples in the analyser until new ones are rendered.
+          const started = () => { output.runningSince = this.context.state === 'running' ? this.context.currentTime : null; };
+          started();
+          this.context.addEventListener('statechange', started);
+          outputs.push(output);
           Reflect.apply(connect, this, [analyser, output ?? 0, 0]);
           Reflect.apply(connect, analyser, [destination, 0, input ?? 0]);
           return destination;

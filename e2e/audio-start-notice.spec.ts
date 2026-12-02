@@ -430,6 +430,10 @@ test.describe('audio start notice', () => {
     await settle(page, 'resolve');
     await expectNothingStarted(page, held);
     expect(await lit(page), 'no light came back').toBe(0);
+    // The late reply resumes the output, and its level meter still holds the held sound from before the
+    // output stopped until it has rendered a full window again (2,048 samples): read only after that.
+    await expect.poll(() => page.evaluate(() => window.browserProbe.audio.outputState() !== 'running'
+      || (window.browserProbe.audio.outputSamplesSinceStart() ?? 0) >= 2048), { timeout: stateTimeout }).toBe(true);
     expect(await page.evaluate(() => window.browserProbe.audio.outputRms() ?? 0), 'no sound came back').toBeLessThan(0.001);
   });
 
