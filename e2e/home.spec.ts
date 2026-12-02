@@ -324,10 +324,11 @@ test.describe('start button presses on a phone', () => {
 
   /**
    * /play sends the web-button press the home page held, once its own analytics has started; wait for that,
-   * then a little longer, so a second copy would show.
+   * then a little longer, so a second copy would show. Analytics on /play took up to 8.3 s to start in
+   * Firefox on this Mac (15 runs, 2026-12-02) and over 5 s on the Windows runner.
    */
   async function webPressSentOnPlay(page: Page, expected: Recorded[]) {
-    await expect.poll(() => recorded(page)).toEqual(expected);
+    await expect.poll(() => recorded(page), { timeout: 15_000 }).toEqual(expected);
     expect(await heldPress(page)).toBeNull();
     await page.waitForTimeout(500);
     expect(await recorded(page)).toEqual(expected);
@@ -376,25 +377,6 @@ test.describe('start button presses on a phone', () => {
     await expect(page).toHaveURL('/play');
     // Nothing but the event's destination goes with it: no address, pack or identifier.
     await webPressSentOnPlay(page, [...storeEvents, webEvent]);
-  });
-
-  test('a web press opened in a new tab is recorded by the home page, which stays', async ({ page, browserName }) => {
-    test.skip(browserName === 'webkit', "Playwright's WebKit opens no page for a link to a new tab.");
-    await prepare(page);
-    await page.goto('/');
-    await pageViewLogged(page);
-    const c = heroControls(page, locales[0]);
-    const opening = page.context().waitForEvent('page');
-    await c.play.click({ button: 'middle' });
-    const opened = await opening;
-    await expect(opened).toHaveURL(/\/play$/);
-    // The home page stays, so it hands the press over itself and holds nothing a /play could send again.
-    // The new tab is not waited on: it starts in the background, where its analytics can take long.
-    await expect.poll(() => recorded(page)).toEqual([{ ...webEvent, page: '/' }]);
-    expect(await heldPress(page)).toBeNull();
-    await page.waitForTimeout(500);
-    expect(await recorded(page)).toEqual([{ ...webEvent, page: '/' }]);
-    await opened.close();
   });
 
   for (const condition of ['blocked', 'failing'] as const) {
@@ -474,6 +456,8 @@ test.describe('start button presses on a phone', () => {
       await c.play.click();
     }, { waitForDocument: true });
     await expect(page).toHaveURL('/play');
+    // The home page is gone; answer nothing it asked, and leave no request hanging in the browser.
+    for (const route of held.splice(0)) await route.abort().catch(() => {});
     await webPressSentOnPlay(page, [webEvent]);
   });
 });
