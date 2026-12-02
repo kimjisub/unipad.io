@@ -264,12 +264,12 @@ export async function installBrowserProbe(page: Page) {
         if (this instanceof GainNode && destination === this.context.destination) {
           const analyser = this.context.createAnalyser();
           analyser.fftSize = 2048;
-          const output = { analyser, samples: new Float32Array(analyser.fftSize), runningSince: null as number | null };
+          const meter = { analyser, samples: new Float32Array(analyser.fftSize), runningSince: null as number | null };
           // A stopped output keeps its last samples in the analyser until new ones are rendered.
-          const started = () => { output.runningSince = this.context.state === 'running' ? this.context.currentTime : null; };
+          const started = () => { meter.runningSince = this.context.state === 'running' ? this.context.currentTime : null; };
           started();
           this.context.addEventListener('statechange', started);
-          outputs.push(output);
+          outputs.push(meter);
           Reflect.apply(connect, this, [analyser, output ?? 0, 0]);
           Reflect.apply(connect, analyser, [destination, 0, input ?? 0]);
           return destination;
