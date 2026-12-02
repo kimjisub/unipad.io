@@ -181,3 +181,83 @@ for (const condition of ['ordinary', 'webdriver', 'marker'] as const) {
     }
   });
 }
+
+// A visitor can press the web button before analytics starts on the home page: Firebase first checks that
+// the browser supports its storage, and only then would it store the address's opt-out for the tab. The
+// press still reaches /play, and an opted-out visit must stay opted out there.
+for (const condition of ['ordinary', 'marker'] as const) {
+  test(`${condition}: a web-button press made before analytics starts keeps the visit's collection choice`, async ({ page, context, baseURL }, testInfo) => {
+    test.setTimeout(60_000);
+    const collector = await startCollector();
+    const { received } = collector;
+    const webPresses = () => received.filter(request => request.url.startsWith('/g/collect'))
+      .reduce((count, hit) => count + (hit.url + '\n' + hit.body).split('en=home_web_click').length - 1, 0);
+    const queuedWebPresses = async () => (await queued(page)).filter(([cmd, name]) => cmd === 'event' && name === 'home_web_click').length;
+    const tabState = () => page.evaluate(id => ({
+      url: location.href,
+      optOut: sessionStorage.getItem('unipad:analytics-disabled'),
+      held: sessionStorage.getItem('unipad:home-start-held-press'),
+      disabled: Reflect.get(window, `ga-disable-${id}`) === true,
+      started: ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? []).some(entry => entry[0] === 'config'),
+    }), MEASUREMENT_ID);
+    let before: Awaited<ReturnType<typeof tabState>> | undefined;
+    let after: Awaited<ReturnType<typeof tabState>> | undefined;
+    try {
+      await prepare(context, baseURL!, true, collector.url);
+      await context.addInitScript(() => {
+        const probe = window as unknown as { heroListening?: boolean; supportHeld?: boolean };
+        const listen = EventTarget.prototype.addEventListener;
+        EventTarget.prototype.addEventListener = function (this: EventTarget, ...args: Parameters<EventTarget['addEventListener']>) {
+          if ((this as Element).id === 'hero' && args[0] === 'click') probe.heroListening = true;
+          return listen.apply(this, args);
+        };
+        if (location.pathname !== '/') return;
+        // Hold only the success of Firebase's storage support check on the home page, for longer than the test
+        // stays there.
+        const open = IDBFactory.prototype.open;
+        IDBFactory.prototype.open = function (this: IDBFactory, ...args: Parameters<IDBFactory['open']>) {
+          const request = open.apply(this, args);
+          if (args[0] === 'validate-browser-context-for-indexeddb-analytics-module') {
+            probe.supportHeld = true;
+            let onsuccess: IDBOpenDBRequest['onsuccess'] = null;
+            Object.defineProperty(request, 'onsuccess', { configurable: true, get: () => onsuccess, set: handler => { onsuccess = handler; } });
+            request.addEventListener('success', event => setTimeout(() => onsuccess?.call(request, event), 30_000));
+          }
+          return request;
+        };
+      });
+      await page.goto('/' + (condition === 'marker' ? '?no_analytics=1' : ''));
+      await expect.poll(() => page.evaluate(() => {
+        const probe = window as unknown as { heroListening?: boolean; supportHeld?: boolean };
+        return Boolean(probe.heroListening && probe.supportHeld);
+      }), { timeout: 15_000 }).toBe(true);
+      before = await tabState();
+      await Promise.all([
+        page.waitForURL(url => url.pathname.endsWith('/play')),
+        page.locator('#hero a[data-start-link="web"]').click(),
+      ]);
+      await expect.poll(queuedWebPresses, { timeout: 15_000 }).toBe(1);
+      after = await tabState();
+      if (condition === 'ordinary') await expect.poll(webPresses, { timeout: 15_000 }).toBeGreaterThan(0);
+      // Let the tag's batching timers run, then leave so anything still held would be sent.
+      await page.waitForTimeout(1_200);
+      await page.close();
+      await expect.poll(() => received.some(hit => hit.url.startsWith('/tail?kind=keepalive'))).toBe(true);
+    } finally {
+      await context.close();
+      await collector.close();
+      await testInfo.attach('collection', { body: JSON.stringify({ condition, before, after, received }, null, 2), contentType: 'application/json' });
+    }
+    // Analytics had not started on the home page when it was pressed.
+    expect(before?.started).toBe(false);
+    expect(after?.held).toBeNull();
+    if (condition === 'ordinary') {
+      expect(after?.disabled).toBe(false);
+      expect(webPresses()).toBe(1);
+    } else {
+      expect(after?.optOut).toBe('1');
+      expect(after?.disabled).toBe(true);
+      expect(received.filter(hit => !hit.url.startsWith('/tail?'))).toEqual([]);
+    }
+  });
+}

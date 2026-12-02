@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { prepareAnalyticsCollection } from './collectionPolicy';
+import { prepareAnalyticsCollection, rememberAnalyticsOptOut } from './collectionPolicy';
 
 function browser(url = 'https://unipad.io/play', webdriver = false) {
   const stored = new Map<string, string>();
@@ -66,4 +66,30 @@ test('a marked visit still disables analytics when session storage is denied', (
   prepareAnalyticsCollection(page, 'G-LOCAL');
   page.gtag('config', 'G-SERVER');
   assert.equal(Reflect.get(page, 'ga-disable-G-SERVER'), true);
+});
+
+test('a marked page stores its opt-out at once, before analytics starts, so the next page knows', () => {
+  const page = browser('https://unipad.io/?no_analytics=1');
+  assert.equal(rememberAnalyticsOptOut(page), true);
+  assert.equal(page.gtag, undefined);
+  page.location.href = 'https://unipad.io/play';
+  prepareAnalyticsCollection(page, 'G-LOCAL');
+  assert.equal(Reflect.get(page, 'ga-disable-G-LOCAL'), true);
+});
+
+test('an unmarked page stores nothing and reports nothing to keep', () => {
+  const page = browser('https://unipad.io/?no_analytics=0');
+  assert.equal(rememberAnalyticsOptOut(page), true);
+  page.location.href = 'https://unipad.io/play';
+  prepareAnalyticsCollection(page, 'G-LOCAL');
+  assert.equal(page.gtag, undefined);
+});
+
+test('a marked page whose opt-out cannot be stored reports it', () => {
+  const page = browser('https://unipad.io/?no_analytics=1');
+  Object.defineProperty(page, 'sessionStorage', { get() { throw new Error('denied'); } });
+  assert.equal(rememberAnalyticsOptOut(page), false);
+  const ignoring = browser('https://unipad.io/?no_analytics=1');
+  ignoring.sessionStorage.setItem = () => undefined as never;
+  assert.equal(rememberAnalyticsOptOut(ignoring), false);
 });

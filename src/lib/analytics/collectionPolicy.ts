@@ -6,9 +6,30 @@ type AnalyticsWindow = Window & typeof globalThis & {
   dataLayer?: IArguments[];
 };
 
+type PolicyWindow = Pick<Window, 'location' | 'sessionStorage'>;
+
+function markedPage(page: PolicyWindow): boolean {
+  return new URL(page.location.href).searchParams.get(OPT_OUT_PARAMETER) === '1';
+}
+
+/**
+ * Stores this page's opt-out marker for the rest of the tab, at once and without waiting for analytics
+ * to start, so a page that replaces this one still knows collection is off. False only when the page is
+ * marked and the marker could not be stored.
+ */
+export function rememberAnalyticsOptOut(page: PolicyWindow): boolean {
+  try {
+    if (!markedPage(page)) return true;
+    page.sessionStorage.setItem(OPT_OUT_SESSION_KEY, '1');
+    return page.sessionStorage.getItem(OPT_OUT_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 /** Keep test events observable while preventing Google Analytics from transmitting them. */
 export function prepareAnalyticsCollection(page: Window & typeof globalThis, measurementId?: string): void {
-  const marked = new URL(page.location.href).searchParams.get(OPT_OUT_PARAMETER) === '1';
+  const marked = markedPage(page);
   let remembered = false;
   try {
     if (marked) page.sessionStorage.setItem(OPT_OUT_SESSION_KEY, '1');
