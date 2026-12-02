@@ -89,3 +89,37 @@ export async function expectConfirmationKeyboard(page: Page, dialog: Locator, in
   await page.keyboard.press('Enter');
   await expect(dialog).toHaveCount(0);
 }
+
+/** Close from the fully opened state so Motion can use the native fade-out the probe holds. */
+export async function waitForConfirmationEntrance(dialog: Locator) {
+  await expect.poll(() => dialog.evaluate(element => {
+    const layer = element.parentElement!;
+    return getComputedStyle(layer).opacity === '1'
+      && layer.getAnimations().every(animation => animation.playState === 'finished');
+  })).toBe(true);
+}
+
+/** A real pointer must reach the covered control while the closed layer remains mounted. */
+export async function expectClosingConfirmationReleasesPointer(page: Page, label: string, target: Locator, info: TestInfo) {
+  const closed = page.locator(`[role="alertdialog"][aria-label="${label}"]`);
+  await expect(page.getByRole('alertdialog', { name: label, exact: true })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'heldConfirmationExits')),
+    { message: 'the native confirmation fade-out must actually be held' }).toBeGreaterThan(0);
+  await expect(closed).toHaveCount(1);
+  await info.attach('closed-confirmation-before-click', { body: await page.screenshot(), contentType: 'image/png' });
+  try {
+    await target.click({ timeout: 2000 });
+    await expect(closed).toHaveCount(1);
+  } finally {
+    await info.attach('closed-confirmation-pointer-state', {
+      body: JSON.stringify(await closed.evaluate(dialog => ({
+        layerHidden: dialog.parentElement!.getAttribute('aria-hidden'),
+        pointerEvents: getComputedStyle(dialog.parentElement!).pointerEvents,
+        opacity: getComputedStyle(dialog.parentElement!).opacity,
+        inert: (dialog as HTMLElement).inert,
+        heldExits: Reflect.get(window, 'heldConfirmationExits'),
+      }))), contentType: 'application/json',
+    });
+    await info.attach('closed-confirmation-after-click', { body: await page.screenshot(), contentType: 'image/png' });
+  }
+}

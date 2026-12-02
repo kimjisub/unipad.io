@@ -418,3 +418,35 @@ test('a dialog opened while another fades out paints above it', () => withStalle
   fireEvent.keyDown(document.body, { key: 'Enter' });
   assert.deepEqual(calls, ['Second']);
 }));
+
+for (const reopen of [false, true]) test(`a stalled closing layer releases later pointers and cancels that release if reopened: ${reopen}`, () => withStalledExits(async () => {
+  const screen = upper => overlappingConfirmations([], upper);
+  const view = render(screen(true));
+  const upper = view.getByRole('alertdialog', { name: 'Upper' });
+  const layer = upper.parentElement;
+  view.rerender(screen(false));
+  assert.ok(upper.isConnected, 'the closing dialog is still painted');
+  assert.equal(layer.style.pointerEvents, '', 'the second click still meets the closing layer');
+  if (reopen) view.rerender(screen(true));
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 550)); });
+  assert.ok(upper.isConnected, 'pointer release does not remove or hide the animation');
+  assert.equal(layer.style.pointerEvents, reopen ? '' : 'none');
+  assert.equal(layer.getAttribute('aria-hidden'), reopen ? null : 'true');
+}));
+
+test('an uncovered confirmation ignores the second click after the pointer guard, then accepts a fresh click', () => withStalledExits(async () => {
+  const calls = [];
+  const view = render(overlappingConfirmations(calls, true));
+  const lower = view.getByRole('alertdialog', { name: 'Lower' });
+  view.rerender(overlappingConfirmations(calls, false));
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 550)); });
+  const cancel = within(lower).getByRole('button', { name: 'Cancel' });
+  const remove = within(lower).getByRole('button', { name: 'Delete' });
+  assert.equal(document.activeElement, cancel);
+  assert.equal(fireEvent.mouseDown(remove, { detail: 2 }), false, 'the second down must not focus Delete');
+  assert.equal(fireEvent.click(remove, { detail: 2 }), false);
+  assert.deepEqual(calls, []);
+  assert.equal(document.activeElement, cancel);
+  fireEvent.click(remove, { detail: 1 });
+  assert.deepEqual(calls, ['delete']);
+}));

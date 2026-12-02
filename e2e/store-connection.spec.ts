@@ -5,7 +5,7 @@ import { test, expect, expectPads } from './browser';
 import { recordStoreTransitions } from './store-transition-probe';
 import { corruptSoundArchive } from '../src/lib/unipack/corruptArchive.testUtils.mjs';
 import { seedSavedPacks, storedPackRecords } from './saved-packs';
-import { expectConfirmationKeyboard, holdConfirmationExits, observeConfirmationKeys } from './confirm-dialog';
+import { expectClosingConfirmationReleasesPointer, expectConfirmationKeyboard, holdConfirmationExits, observeConfirmationKeys, waitForConfirmationEntrance } from './confirm-dialog';
 
 // The item has no address, so the store downloads it, straight from the browser, by its code.
 const STORE_PACK_DOWNLOAD = (url: URL) => url.pathname.endsWith('/downloadUniPackLegacy') && url.searchParams.get('code') === 'browser-pack';
@@ -20,6 +20,14 @@ test('shared install confirmation contains keyboard focus and restores its opene
   await expect(page.locator('body')).toBeFocused();
   await expect(page.locator('[data-pad]')).toHaveCount(0);
   expect(await storedPackRecords(page)).toEqual([]);
+});
+
+test('a closed shared install releases the covered deletion even when its fade-out is held', async ({ page, context }, info) => {
+  const { deletion, lowerCancel } = await openOverlappingConfirmations(page, context, { holdExits: true });
+  await page.keyboard.press('Escape');
+  await expectClosingConfirmationReleasesPointer(page, 'Confirm install', lowerCancel, info);
+  await expect(deletion).toHaveCount(0);
+  expect((await storedPackRecords(page)).map(pack => pack.id)).toEqual(['saved-before-link']);
 });
 
 for (const answer of ['Enter', 'Escape']) test(`overlapping confirmations give only the shared install dialog ${answer}`, async ({ page, context }, info) => {
@@ -55,8 +63,8 @@ for (const answer of ['Enter', 'Escape']) test(`overlapping confirmations give o
 });
 
 // The deletion opens on Delete, under where the install dialog's buttons are painted.
-for (const answer of ['Enter Enter', 'double click Install', 'double click Cancel']) test(`a second press meant for the shared install dialog never answers the deletion under it: ${answer}`, async ({ page, context }, info) => {
-  const { deletion, lowerCancel, installation } = await openOverlappingConfirmations(page, context);
+for (const holdExits of [false, true]) for (const answer of ['Enter Enter', 'double click Install', 'double click Cancel']) test(`a second press meant for the shared install dialog never answers the deletion under it: ${answer}, held exit=${holdExits}`, async ({ page, context }, info) => {
+  const { deletion, lowerCancel, installation } = await openOverlappingConfirmations(page, context, { holdExits });
   const install = installation.getByRole('button', { name: 'Install', exact: true });
   await expect(install).toBeFocused();
   if (answer === 'Enter Enter') {
@@ -77,6 +85,31 @@ for (const answer of ['Enter Enter', 'double click Install', 'double click Cance
   }
   await info.attach('after-second-press', { body: await page.screenshot(), contentType: 'image/png' });
   expect((await storedPackRecords(page)).map(pack => pack.id)).toContain('saved-before-link');
+});
+
+for (const holdExits of [false, true]) test(`a slow second click after the closing pointer guard never answers the covered deletion: held exit=${holdExits}`, async ({ page, context }, info) => {
+  await page.addInitScript(() => {
+    const clicks: { time: number; detail: number }[] = [];
+    Object.assign(window, { slowConfirmationClicks: clicks });
+    window.addEventListener('click', event => clicks.push({ time: performance.now(), detail: event.detail }), true);
+  });
+  const { deletion, lowerCancel, installation } = await openOverlappingConfirmations(page, context, { holdExits });
+  await page.evaluate(() => { (Reflect.get(window, 'slowConfirmationClicks') as unknown[]).length = 0; });
+  await installation.getByRole('button', { name: 'Cancel', exact: true }).dblclick({ delay: 600 });
+  const clicks = await page.evaluate(() => Reflect.get(window, 'slowConfirmationClicks') as { time: number; detail: number }[]);
+  await info.attach('slow-confirmation-clicks', { body: JSON.stringify(clicks), contentType: 'application/json' });
+  expect(clicks.map(click => click.detail)).toEqual([1, 2]);
+  expect(clicks[1].time - clicks[0].time).toBeGreaterThanOrEqual(500);
+  if (holdExits) {
+    expect(await page.evaluate(() => Reflect.get(window, 'heldConfirmationExits'))).toBeGreaterThan(0);
+    await expect(page.locator('[role="alertdialog"][aria-label="Confirm install"]')).toHaveCount(1);
+  }
+  await expect(deletion).toBeVisible();
+  await expect(lowerCancel).toBeFocused();
+  expect((await storedPackRecords(page)).map(pack => pack.id)).toEqual(['saved-before-link']);
+  // The next independent click reaches the uncovered dialog normally.
+  await lowerCancel.click();
+  await expect(deletion).toHaveCount(0);
 });
 
 for (const answer of ['Enter', 'Escape']) test(`connection help and shared confirmation share focus and visible order on ${answer}`, async ({ page, context, checkedPage }, info) => {
@@ -294,6 +327,7 @@ async function openOverlappingConfirmations(page: Page, context: BrowserContext,
   await expect(deletion).toBeVisible();
   const installation = page.getByRole('alertdialog', { name: 'Confirm install', exact: true });
   await expect(installation).toBeVisible();
+  if (holdExits) await waitForConfirmationEntrance(installation);
   return { opener, deletion, lowerCancel, installation };
 }
 

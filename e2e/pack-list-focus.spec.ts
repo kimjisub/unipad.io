@@ -4,7 +4,7 @@ import { delayImportStages, expectImportStageDelays, readImportStages } from './
 import { test, expect, expectPads } from './browser';
 import { importSavedPacks } from './saved-packs';
 import { measureElements, reachable } from './layout';
-import { expectConfirmationKeyboard, observeConfirmationKeys } from './confirm-dialog';
+import { expectClosingConfirmationReleasesPointer, expectConfirmationKeyboard, holdConfirmationExits, observeConfirmationKeys, waitForConfirmationEntrance } from './confirm-dialog';
 
 test('deletion confirmation contains keyboard focus and restores its opener', async ({ page }, info) => {
   await observeConfirmationKeys(page);
@@ -16,6 +16,19 @@ test('deletion confirmation contains keyboard focus and restores its opener', as
   await expect(opener).toBeFocused();
   await expect(page.getByRole('option', { selected: true })).toContainText('Chain Release v1 manual');
   await expect(page.getByRole('option')).toHaveCount(2);
+});
+
+for (const answer of ['Enter', 'Escape']) test(`a closed deletion releases list clicks even when its fade-out is held: ${answer}`, async ({ page }, info) => {
+  await holdConfirmationExits(page);
+  await importFocusPacks(page);
+  await page.getByRole('button', { name: 'Delete UniPack', exact: true }).click();
+  const dialog = page.getByRole('alertdialog', { name: 'Confirm deletion', exact: true });
+  await waitForConfirmationEntrance(dialog);
+  await page.keyboard.press(answer);
+  const row = page.getByRole('option', { name: 'Browser Test Pack by UniPad Tests', exact: true });
+  await expectClosingConfirmationReleasesPointer(page, 'Confirm deletion', row, info);
+  await expect(row).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('option')).toHaveCount(answer === 'Enter' ? 1 : 2);
 });
 
 const importFocusPacks = (page: Page) => importSavedPacks(page, [
