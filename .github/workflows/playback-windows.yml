@@ -14,7 +14,7 @@ on:
       home_start_diagnostics:
         description: Isolate the home analytics handover, or include its preceding home tests
         type: choice
-        options: ['off', settings-only, home-file]
+        options: ['off', settings-only, home-file, settings-series]
         default: 'off'
 
 permissions:
@@ -46,6 +46,7 @@ jobs:
       NEXT_PUBLIC_FIREBASE_APP_ID: '1:000000000000:web:fake-ci-placeholder'
       NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: 'G-FAKE-CI'
       E2E_FIREFOX_AUDIO_PROCESS: ${{ matrix.audio || 'page' }}
+      E2E_HOME_START_SERIES: ${{ inputs.home_start_diagnostics == 'settings-series' && '1' || '0' }}
       HOME_START_DIAGNOSTICS: ${{ inputs.home_start_diagnostics || 'off' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -96,6 +97,8 @@ jobs:
             pnpm exec playwright test e2e/rectangular-pad-layout.spec.ts --project=firefox-grid --grep 'phone: 8x8' --repeat-each=5
           } elseif ($env:HOME_START_DIAGNOSTICS -eq 'settings-only') {
             pnpm exec playwright test e2e/home.spec.ts --project=firefox --grep 'a web press made while analytics'
+          } elseif ($env:HOME_START_DIAGNOSTICS -eq 'settings-series') {
+            pnpm exec playwright test e2e/home.spec.ts --project=firefox --grep 'a web press made while analytics' --max-failures=1
           } elseif ($env:HOME_START_DIAGNOSTICS -eq 'home-file') {
             pnpm exec playwright test e2e/home.spec.ts --project=firefox
           } else {

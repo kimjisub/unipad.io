@@ -166,11 +166,19 @@ test('lint skips the browser failure evidence that a local browser test run leav
 test('Windows can isolate the home settings handover without changing normal coverage or retry limits', () => {
   const windows = read('.github/workflows/playback-windows.yml');
   assert.match(windows, /home_start_diagnostics:/);
-  assert.match(windows, /options: \['off', settings-only, home-file\]/);
+  assert.match(windows, /options: \['off', settings-only, home-file, settings-series\]/);
   const matrices = [...windows.matchAll(/'(\[\{"project":[^']+\])'/g)].map(([, json]) => JSON.parse(json));
   assert.ok(matrices.some(jobs => jobs.length === 1 && jobs[0].project === 'firefox' && jobs[0].shards === 1));
   assert.match(windows, /pnpm exec playwright test e2e\/home.spec.ts --project=firefox --grep 'a web press made while analytics'/);
   assert.match(windows, /pnpm exec playwright test e2e\/home.spec.ts --project=firefox\s*$/m);
   assert.doesNotMatch(windows, /--retries|--timeout|continue-on-error/);
   assert.match(windows, /timeout-minutes: 15/);
+});
+
+test('the optional home series keeps one browser and stops at its first failure', () => {
+  const windows = read('.github/workflows/playback-windows.yml');
+  assert.match(windows, /settings-series/);
+  assert.match(windows, /E2E_HOME_START_SERIES: \$\{\{ inputs\.home_start_diagnostics == 'settings-series' && '1' \|\| '0' \}\}/);
+  assert.match(windows, /pnpm exec playwright test e2e\/home.spec.ts --project=firefox --grep 'a web press made while analytics' --max-failures=1/);
+  assert.doesNotMatch(windows, /--repeat-each=30|--retries|--timeout/);
 });

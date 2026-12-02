@@ -1,5 +1,11 @@
 import type { Page, TestInfo } from '@playwright/test';
 
+/** Fresh contexts share one worker/browser in the opt-in series; failures are never retried. */
+export function homeStartSettingsCases(series = process.env.E2E_HOME_START_SERIES === '1'): string[] {
+  const title = 'a web press made while analytics is still fetching its settings is recorded on /play';
+  return Array.from({ length: series ? 30 : 1 }, (_, index) => series ? `${title} (context ${index + 1}/30)` : title);
+}
+
 /** Runs before application scripts; observes the original calls without retrying or completing them. */
 export function installHomeStartObserver({ binding }: { binding: string }) {
   const heldKey = 'unipad:home-start-held-press';

@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import { test, expect } from './browser';
-import { homeStartDiagnostics } from './home-start-diagnostics';
+import { homeStartDiagnostics, homeStartSettingsCases } from './home-start-diagnostics';
 import en from '../src/i18n/messages/en.json';
 import ko from '../src/i18n/messages/ko.json';
 
@@ -437,7 +437,7 @@ test.describe('start button presses on a phone', () => {
     await webPressSentOnPlay(page, [...storeEvents, webEvent]);
   });
 
-  test('a web press made while analytics is still fetching its settings is recorded on /play', async ({ page, checkedPage }, info) => {
+  for (const name of homeStartSettingsCases()) test(name, async ({ page, checkedPage }, info) => {
     const diagnostics = await homeStartDiagnostics(page, info);
     try {
       // Firebase waits for its analytics settings before handing any event to gtag. Hold them on the home page

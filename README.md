@@ -303,6 +303,10 @@ For a home-button analytics initialization failure, manually run **Windows playb
 with `home_start_diagnostics=settings-only`. It runs the settings-fetch/document-replacement
 test alone in one Windows Firefox job, with the same timeout and no retries. If it
 needs the preceding tests, use `home-file` for the home file in its existing order.
+Use `settings-series` to run 30 fresh contexts in one browser, stopping at the first
+failure. These are separate diagnostic cases rather than retries; a failure stays a
+failure. Default runs still register the original single test. The series probes
+context-cleanup timing and its successful count does not establish a fix.
 The normal pull-request matrix stays unchanged. That test always attaches
 `home-start-initialization`: document identities, original storage calls and immediate
 exceptions, held-press reads/removals, gtag assignments, request routing, console output

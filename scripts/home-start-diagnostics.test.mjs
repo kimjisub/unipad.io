@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import test from 'node:test';
-import { homeStartDiagnostics, installHomeStartObserver } from '../e2e/home-start-diagnostics.ts';
+import { homeStartDiagnostics, homeStartSettingsCases, installHomeStartObserver } from '../e2e/home-start-diagnostics.ts';
 
 function observer({ failure } = {}) {
   const entries = [];
@@ -103,4 +103,18 @@ test('observations distinguish a replacement main document from an auxiliary fra
   const rows = JSON.parse(attachment.body);
   assert.deepEqual(rows.map(row => row.mainFrame), [true, true, false]);
   assert.deepEqual(rows.filter(row => row.mainFrame).map(row => row.document), [1, 2]);
+});
+
+
+test('the series registers fresh cases while preserving the ordinary test name and worker count', async () => {
+  const normal = homeStartSettingsCases(false);
+  const series = homeStartSettingsCases(true);
+  assert.equal(normal.length, 1);
+  assert.equal(normal[0], 'a web press made while analytics is still fetching its settings is recorded on /play');
+  assert.equal(series.length, 30);
+  assert.equal(new Set(series).size, 30);
+  assert.ok(series.every(name => name.startsWith(normal[0])));
+  const { default: config } = await import('../playwright.config.ts');
+  assert.equal(config.workers, 1);
+  assert.equal(config.retries, 0);
 });
