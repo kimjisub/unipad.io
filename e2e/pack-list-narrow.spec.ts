@@ -3,7 +3,7 @@ import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { test, expect, expectPads } from './browser';
 import { connectStore, startEachPageOnSocket } from './database';
 import { measureElements, measureReachability, reachable, resize } from './layout';
-import { expectSavedPackCount, importSavedPack, savedRecords } from './saved-packs';
+import { expectSavedPackCount, importSavedPack, savedRecords, seedSavedPacks } from './saved-packs';
 
 const viewports = [{ width: 320, height: 568 }, { width: 375, height: 667 }, { width: 430, height: 932 }];
 // Phone widths, then the wider ones where the store number and the language decide when the buttons wrap.
@@ -13,8 +13,8 @@ const widths = [
 ];
 
 const locales = [
-  { locale: 'en-US', search: 'Search unipacks', ascending: 'Sort ascending', descending: 'Sort descending', theme: 'Theme', store: 'Store', play: 'Play' },
-  { locale: 'ko-KR', search: '유니팩 검색', ascending: '오름차순 정렬', descending: '내림차순 정렬', theme: '테마', store: '스토어', play: '재생' },
+  { locale: 'en-US', sort: ['Title', 'Producer', 'Date added'], import: '+ Import', search: 'Search unipacks', ascending: 'Sort ascending', descending: 'Sort descending', theme: 'Theme', store: 'Store', play: 'Play' },
+  { locale: 'ko-KR', sort: ['제목', '제작자', '추가한 날짜'], import: '+ 가져오기', search: '유니팩 검색', ascending: '오름차순 정렬', descending: '내림차순 정렬', theme: '테마', store: '스토어', play: '재생' },
 ] as const;
 
 const packTitle = 'Browser Test Pack';
@@ -24,13 +24,13 @@ const storeCount = 128;
 /** Every control in the bar, in reading order. */
 function bar(page: Page, text: (typeof locales)[number]) {
   return {
-    sort: page.getByRole('button', { name: /^(Title|Producer|Date)$/ }),
+    sort: page.getByRole('button', { name: new RegExp(`^(${text.sort.join('|')})$`) }),
     direction: page.getByRole('button', { name: new RegExp(`^(${text.ascending}|${text.descending})$`) }),
     search: page.getByRole('textbox', { name: text.search, exact: true }),
     theme: page.getByRole('button', { name: text.theme, exact: true }),
     // The empty list shows its own store button further down the page.
     store: page.getByRole('button', { name: new RegExp(`^${text.store}`) }).first(),
-    import: page.getByRole('button', { name: '+ Import', exact: true }),
+    import: page.getByRole('button', { name: text.import, exact: true }),
   };
 }
 
@@ -273,6 +273,56 @@ for (const text of locales) {
   test.describe(text.locale, () => {
     test.use({ locale: text.locale });
 
+    for (const viewport of [{ width: 844, height: 390 }, { width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+      test(`localized pack labels fit ${viewport.width}x${viewport.height}`, async ({ page }, testInfo) => {
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await resize(page, viewport);
+        await page.goto('/play');
+        const korean = text.locale === 'ko-KR';
+        const hint = page.getByText(korean
+          ? '런치패드가 없어도 키보드나 화면의 패드를 눌러 연주할 수 있어요.'
+          : 'No Launchpad? Play with your keyboard or click the pads.', { exact: true });
+        await expect(hint).toBeVisible();
+        await testInfo.attach('empty-screen', { body: await page.screenshot(), contentType: 'image/png' });
+        const wordBreak = await hint.evaluate(el => getComputedStyle(el).wordBreak);
+        await seedSavedPacks(page, [{ id: 'labels', title: 'A long pack title for the list', producerName: 'UniPad', addedAt: 1 }]);
+        await page.reload();
+        const row = page.getByRole('option');
+        await expect(row).toHaveCount(1);
+        await row.click();
+        await expect(row).toHaveAttribute('aria-selected', 'true');
+        await testInfo.attach('selected-screen', { body: await page.screenshot(), contentType: 'image/png' });
+        expect(wordBreak).toBe(korean ? 'keep-all' : 'normal');
+        const autoplay = korean ? '자동재생' : 'Autoplay';
+        const badge = row.getByText(autoplay, { exact: true });
+        await expect(badge).toBeVisible();
+        await expect(badge).toHaveCSS('font-size', '11px');
+        await expect(row.getByText('LED', { exact: true })).toHaveCSS('font-size', '11px');
+        const bounds = await row.evaluate((el, label) => {
+          const rowBox = el.getBoundingClientRect();
+          const badge = [...el.querySelectorAll('span')].find(span => span.textContent === label)!;
+          const box = badge.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(badge);
+          return { height: rowBox.height, inside: box.left >= rowBox.left && box.right <= rowBox.right
+            && box.top >= rowBox.top && box.bottom <= rowBox.bottom, lines: range.getClientRects().length,
+          color: getComputedStyle(badge).color };
+        }, autoplay);
+        expect(bounds.height).toBe(72);
+        expect(bounds.inside).toBe(true);
+        expect(bounds.lines).toBe(1);
+        expect(bounds.color).not.toMatch(/^rgba/);
+        await expect(page.getByText(autoplay, { exact: true })).toHaveCount(2);
+        const labels = korean ? ['제목', '제작자', '추가한 날짜'] : ['Title', 'Producer', 'Date added'];
+        await page.getByRole('button', { name: labels[2], exact: true }).click();
+        for (const label of labels) {
+          await expect(page.getByRole('button', { name: label, exact: true }).last()).toBeInViewport();
+        }
+        await page.keyboard.press('Escape');
+        await expectFileChooser(page, page.getByRole('button', { name: korean ? '+ 가져오기' : '+ Import', exact: true }));
+      });
+    }
+
     test('every control works on a phone-width screen with no saved packs', async ({ page, context }) => {
       // Check controls independently of decorative motion; set this before the app mounts.
       await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -327,12 +377,12 @@ for (const text of locales) {
         await expect(row).toBeVisible();
 
         await controls.sort.click();
-        await page.getByRole('button', { name: 'Title', exact: true }).last().click();
+        await page.getByRole('button', { name: text.sort[0], exact: true }).last().click();
         const direction = await controls.direction.getAttribute('aria-label');
         await controls.direction.click();
         await expect(controls.direction).not.toHaveAttribute('aria-label', direction!);
         await controls.sort.click();
-        await page.getByRole('button', { name: 'Date', exact: true }).last().click();
+        await page.getByRole('button', { name: text.sort[2], exact: true }).last().click();
 
         await expectFileChooser(page, controls.theme);
         await expectStoreOpens(page, controls.store);

@@ -254,7 +254,11 @@ export function MainScreen({
       })
   );
 
-  const sortLabel = sortMethod === 'title' ? 'Title' : sortMethod === 'producer' ? 'Producer' : 'Date';
+  const sortLabels: Record<SortMethod, string> = {
+    title: t('sortTitle'),
+    producer: t('sortProducer'),
+    date: t('sortDateAdded'),
+  };
 
   return (
     <div className="h-screen supports-[height:100dvh]:h-dvh flex flex-col md:flex-row bg-[var(--background)] text-white overflow-hidden relative">
@@ -309,7 +313,7 @@ export function MainScreen({
                   className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-xs text-white/50 transition-colors"
                   onClick={() => setShowSortMenu(!showSortMenu)}
                 >
-                  {sortLabel}
+                  {sortLabels[sortMethod]}
                   <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                   </svg>
@@ -326,7 +330,7 @@ export function MainScreen({
                           }`}
                           onClick={() => { changeSort(m, m !== 'date'); setShowSortMenu(false); }}
                         >
-                          {m === 'title' ? 'Title' : m === 'producer' ? 'Producer' : 'Date'}
+                          {sortLabels[m]}
                           {sortMethod === m && <span className="w-1.5 h-1.5 rounded-full bg-accent" />}
                         </button>
                       ))}
@@ -402,7 +406,7 @@ export function MainScreen({
               onClick={onImport}
             >
               <span className="absolute -inset-[1px] rounded-xl bg-gradient-to-r from-accent via-secondary to-accent opacity-40 blur-sm -z-10 group-hover:opacity-60 transition-opacity" />
-              + Import
+              + {t('import')}
             </button>
           </div>
         </div>
@@ -856,13 +860,13 @@ function UnipackListItem({
             {pack.keyLedExist && (
               <span className="flex items-center gap-0.5">
                 <span className="w-1 h-1 rounded-full bg-green-400/80 shadow-[0_0_4px_rgba(74,222,128,0.4)]" />
-                <span className="text-[9px] font-medium text-green-400/60">{tBadge('led')}</span>
+                <span className="text-[11px] font-medium text-green-400">{tBadge('led')}</span>
               </span>
             )}
             {pack.autoPlayExist && (
               <span className="flex items-center gap-0.5">
                 <span className="w-1 h-1 rounded-full bg-[var(--secondary)] shadow-[0_0_4px_rgba(0,184,212,0.4)]" />
-                <span className="text-[9px] font-medium text-[var(--secondary)]/60">{tBadge('autoPlayShort')}</span>
+                <span className="text-[11px] font-medium text-[var(--secondary)]">{tBadge('autoPlay')}</span>
               </span>
             )}
           </div>
@@ -901,7 +905,7 @@ function EmptyState({ onImport, onOpenStore }: { onImport: () => void; onOpenSto
   const t = useTranslations('play.main');
 
   return (
-    <div className="flex-1 flex flex-col items-center justify-center gap-5 py-16">
+    <div className="flex-1 flex flex-col items-center justify-center gap-5 py-16 [&:lang(ko)]:break-keep">
       {/* Pad grid icon */}
       <div className="w-16 h-16 rounded-2xl bg-white/[0.03] backdrop-blur-md border border-white/[0.08] flex items-center justify-center relative">
         <div className="grid grid-cols-3 gap-1">

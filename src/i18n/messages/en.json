@@ -240,7 +240,7 @@
     },
     "badge": {
       "led": "LED",
-      "autoPlay": "AutoPlay",
+      "autoPlay": "Autoplay",
       "autoPlayShort": "AP"
     },
     "main": {
@@ -249,6 +249,10 @@
       "searchAriaLabel": "Search unipacks",
       "sortAscending": "Sort ascending",
       "sortDescending": "Sort descending",
+      "sortTitle": "Title",
+      "sortProducer": "Producer",
+      "sortDateAdded": "Date added",
+      "import": "Import",
       "packListAriaLabel": "UniPack list",
       "theme": "Theme",
       "store": "Store",
