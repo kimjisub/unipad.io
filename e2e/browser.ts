@@ -121,10 +121,7 @@ export const test = base.extend<{ checkedPage: PageErrors; firefoxLogsOnFailure:
   importPressReady: [async ({ browser, browserName }, use) => {
     const context = await browser.newContext();
     try {
-      const page = await context.newPage();
-      await page.setContent(`<input type="file" accept=".zip,.uni" hidden><button onclick="${browserName === 'firefox' ? ''
-        : "new AudioContext({ latencyHint: 'interactive', sampleRate: 44100 }).resume();"} this.previousSibling.click()">Import</button>`);
-      await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Import', exact: true }).click()]);
+      await pressImportOnce(await context.newPage(), browserName);
     } finally {
       await context.close();
     }
@@ -167,6 +164,24 @@ export const test = base.extend<{ checkedPage: PageErrors; firefoxLogsOnFailure:
 });
 
 export { expect };
+
+declare global {
+  interface Window { importPressAudio?: string; importPressContext?: AudioContext }
+}
+
+/** Presses an import button the way the app's own does: it starts a sound engine, then opens a file chooser. */
+export async function pressImportOnce(page: Page, browserName: string) {
+  const startsAudio = browserName !== 'firefox';
+  await page.setContent(`<input type="file" accept=".zip,.uni" hidden><button onclick="press(this)">Import</button><script>
+    function press(button) {
+      if (${startsAudio}) {
+        new AudioContext({ latencyHint: 'interactive', sampleRate: 44100 }).resume();
+      }
+      button.previousSibling.click();
+    }
+  </script>`);
+  await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Import', exact: true }).click()]);
+}
 
 // Waits that check state, not speed. On a busy shared machine one browser round trip has stalled for 5-10 s,
 // and opening a 10 KB pack (reading the archive and decoding its sounds before the pads appear) has taken 8 s.
