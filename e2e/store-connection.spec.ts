@@ -81,6 +81,40 @@ test('a fresh click on a visible stalled install never deletes the saved pack un
   expect(saved.map(pack => pack.id)).toEqual(['saved-before-link']);
   expect(clicks).toEqual([{ trusted: true, detail: 1, button: null, closedLayer: true }]);
   await expect(deletion).toBeVisible();
+
+  // The first click was swallowed, not a new sequence in the deletion. Let the same native exit
+  // become transparent, then send only the second press at the same overlapping Install/Delete point.
+  const closedLayer = page.locator('[role="alertdialog"][aria-label="Confirm install"]').locator('..');
+  await closedLayer.evaluate(layer => {
+    for (const animation of layer.getAnimations()) {
+      (animation.effect as KeyframeEffect).setKeyframes([{ opacity: 0 }, { opacity: 0 }]);
+    }
+  });
+  await expect(closedLayer).toHaveCSS('opacity', '0');
+  await expect(closedLayer).toHaveCSS('pointer-events', 'none');
+  const secondHit = await page.evaluate(point => document.elementFromPoint(point.x, point.y)?.closest('button')?.textContent, before.point);
+  await info.attach('visible-install-second-target', { body: JSON.stringify({ point: before.point, button: secondHit }), contentType: 'application/json' });
+  expect(secondHit, 'the second press actually reaches Delete, beyond the closing layer').toBe('Delete');
+  await page.mouse.move(before.point.x, before.point.y);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  // Keep actual data loss in the failing baseline result, after its storage transaction settles.
+  if (await deletion.count() === 0) await expect.poll(async () => (await storedPackRecords(page)).length).toBe(0);
+  const afterSecond = {
+    clicks: await page.evaluate(() => Reflect.get(window, 'freshInstallClicks')),
+    savedIds: (await storedPackRecords(page)).map(pack => pack.id),
+  };
+  await info.attach('visible-install-after-second-click', { body: JSON.stringify(afterSecond), contentType: 'application/json' });
+  await info.attach('visible-install-after-second-screen', { body: await page.screenshot(), contentType: 'image/png' });
+  expect(afterSecond.clicks).toEqual([
+    { trusted: true, detail: 1, button: null, closedLayer: true },
+    { trusted: true, detail: 2, button: 'Delete', closedLayer: false },
+  ]);
+  expect(afterSecond.savedIds).toEqual(['saved-before-link']);
+  await expect(deletion).toBeVisible();
+  // A fresh click delivered to the open dialog can still cancel it.
+  await deletion.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(deletion).toHaveCount(0);
 });
 
 for (const answer of ['Enter', 'Escape']) test(`overlapping confirmations give only the shared install dialog ${answer}`, async ({ page, context }, info) => {
@@ -142,24 +176,45 @@ for (const holdExits of [false, true]) for (const answer of ['Enter Enter', 'dou
 
 for (const holdExits of [false, true]) test(`a slow second click after the closing pointer guard never answers the covered deletion: held exit=${holdExits}`, async ({ page, context }, info) => {
   await page.addInitScript(() => {
-    const clicks: { time: number; detail: number }[] = [];
+    const clicks: { time: number; detail: number; trusted: boolean; button: string | null }[] = [];
     Object.assign(window, { slowConfirmationClicks: clicks });
-    window.addEventListener('click', event => clicks.push({ time: performance.now(), detail: event.detail }), true);
+    window.addEventListener('click', event => clicks.push({
+      time: performance.now(), detail: event.detail, trusted: event.isTrusted,
+      button: (event.target as Element).closest('button')?.textContent ?? null,
+    }), true);
   });
   const { deletion, lowerCancel, installation } = await openOverlappingConfirmations(page, context, { holdExits });
   await page.evaluate(() => { (Reflect.get(window, 'slowConfirmationClicks') as unknown[]).length = 0; });
-  await installation.getByRole('button', { name: 'Cancel', exact: true }).dblclick({ delay: 600 });
-  const clicks = await page.evaluate(() => Reflect.get(window, 'slowConfirmationClicks') as { time: number; detail: number }[]);
-  await info.attach('slow-confirmation-clicks', { body: JSON.stringify(clicks), contentType: 'application/json' });
-  expect(clicks.map(click => click.detail)).toEqual([1, 2]);
-  expect(clicks[1].time - clicks[0].time).toBeGreaterThanOrEqual(500);
+  await installation.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(installation).toHaveCount(0);
+  await page.waitForTimeout(600);
   if (holdExits) {
-    // The exit starts on Motion's next frame, which can arrive after both clicks return.
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'heldConfirmationExits')), {
       message: 'the native confirmation fade-out must actually be held',
     }).toBeGreaterThan(0);
-    await expect(page.locator('[role="alertdialog"][aria-label="Confirm install"]')).toHaveCount(1);
+    const layer = page.locator('[role="alertdialog"][aria-label="Confirm install"]').locator('..');
+    await expect(layer).toHaveCSS('opacity', '0');
+    await expect(layer).toHaveCSS('pointer-events', 'none');
+  } else {
+    await expect(page.locator('[role="alertdialog"][aria-label="Confirm install"]')).toHaveCount(0);
   }
+  const target = await deletion.getByRole('button', { name: 'Delete', exact: true }).evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    const point = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    return { point, targetHit: button.contains(document.elementFromPoint(point.x, point.y)) };
+  });
+  await info.attach('slow-second-click-target', { body: JSON.stringify(target), contentType: 'application/json' });
+  expect(target.targetHit, 'the second click reaches the uncovered Delete button').toBe(true);
+  await page.mouse.move(target.point.x, target.point.y);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  const clicks = await page.evaluate(() => Reflect.get(window, 'slowConfirmationClicks') as { time: number; detail: number; trusted: boolean; button: string | null }[]);
+  await info.attach('slow-confirmation-clicks', { body: JSON.stringify(clicks), contentType: 'application/json' });
+  expect(clicks.map(click => ({ detail: click.detail, trusted: click.trusted, button: click.button }))).toEqual([
+    { detail: 1, trusted: true, button: 'Cancel' },
+    { detail: 2, trusted: true, button: 'Delete' },
+  ]);
+  expect(clicks[1].time - clicks[0].time).toBeGreaterThanOrEqual(500);
   await expect(deletion).toBeVisible();
   await expect(lowerCancel).toBeFocused();
   expect((await storedPackRecords(page)).map(pack => pack.id)).toEqual(['saved-before-link']);

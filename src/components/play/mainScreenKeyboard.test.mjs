@@ -455,6 +455,37 @@ test('an uncovered confirmation ignores the second click after the pointer guard
   assert.deepEqual(calls, ['delete']);
 }));
 
+test('a first click swallowed by the closing layer cannot release the uncovered confirmation double-click guard', () => withStalledExits(async () => {
+  const calls = [];
+  const view = render(overlappingConfirmations(calls, true));
+  const closingLayer = view.getByRole('alertdialog', { name: 'Upper' }).parentElement;
+  view.rerender(overlappingConfirmations(calls, false));
+  const lower = view.getByRole('alertdialog', { name: 'Lower' });
+  const remove = within(lower).getByRole('button', { name: 'Delete' });
+  // Capture listeners see both events before the closing layer swallows them.
+  fireEvent.mouseDown(closingLayer, { detail: 1 });
+  fireEvent.click(closingLayer, { detail: 1 });
+  assert.equal(fireEvent.mouseDown(remove, { detail: 2 }), false);
+  assert.equal(fireEvent.click(remove, { detail: 2 }), false);
+  assert.deepEqual(calls, []);
+  // An independent click that really reaches the uncovered dialog still works.
+  fireEvent.mouseDown(remove, { detail: 1 });
+  fireEvent.click(remove, { detail: 1 });
+  assert.deepEqual(calls, ['delete']);
+}));
+
+test('a fresh click inside the uncovered confirmation permits its own later clicks', () => withStalledExits(async () => {
+  const calls = [];
+  const view = render(overlappingConfirmations(calls, true));
+  view.rerender(overlappingConfirmations(calls, false));
+  const lower = view.getByRole('alertdialog', { name: 'Lower' });
+  fireEvent.mouseDown(within(lower).getByText('Delete?'), { detail: 1 });
+  fireEvent.click(within(lower).getByText('Delete?'), { detail: 1 });
+  fireEvent.mouseDown(within(lower).getByRole('button', { name: 'Delete' }), { detail: 2 });
+  fireEvent.click(within(lower).getByRole('button', { name: 'Delete' }), { detail: 2 });
+  assert.deepEqual(calls, ['delete']);
+}));
+
 for (const reopen of [false, true]) test(`a visible stalled exit keeps its pointer guard until transparent, with reopen=${reopen}`, () => withStalledExits(async () => {
   const screen = upper => overlappingConfirmations([], upper);
   const view = render(screen(true));

@@ -10,7 +10,7 @@ interface ModalEntry {
   focusUncovered?: () => void;
   /** Set when a dialog above closes, until a fresh key press: a key held for that dialog must not repeat here. */
   ignoreRepeats: boolean;
-  /** Ignore later clicks of the sequence that answered the dialog above, until a fresh click. */
+  /** Ignore later clicks of the sequence that answered the dialog above, until a fresh click inside this dialog. */
   ignoreDoubleClicks: boolean;
   restoreFocus?: () => void;
 }
@@ -131,7 +131,8 @@ export function useModalKeyboard({
     const keepClickSequence = (event: MouseEvent) => {
       if (openModals.at(-1) !== entry || !entry.ignoreDoubleClicks) return;
       if (event.detail <= 1) {
-        entry.ignoreDoubleClicks = false;
+        // A first click swallowed by a closing layer never starts a sequence in this dialog.
+        if (event.target instanceof window.Node && element.contains(event.target)) entry.ignoreDoubleClicks = false;
         return;
       }
       // A slow double click can outlast the closing layer's pointer guard. Do not let its
