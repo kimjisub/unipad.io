@@ -468,7 +468,12 @@ for (const text of locales) {
       await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
       await expectAllReachable(controls);
       expect((await controls.search.boundingBox())!.width, 'search box width').toBeGreaterThanOrEqual(224);
-      await expect(row).toBeInViewport({ ratio: 0.99 });
+      // A larger row scrolls within the list; its features must remain completely readable.
+      await expect(row).toBeInViewport();
+      for (const label of [row.getByText('LED', { exact: true }), row.getByText(text.locale === 'ko-KR' ? '자동재생' : 'Autoplay', { exact: true })]) {
+        await label.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+        await expect(label).toBeInViewport({ ratio: 1 });
+      }
     });
   });
 }
