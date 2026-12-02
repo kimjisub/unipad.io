@@ -319,21 +319,6 @@ so the workflow installs the Scream virtual sound card and starts Windows Audio 
 Without an output, Firefox never starts Web Audio: the output-signal and auto-play
 tests then fail on "the browser did not start the audio output of the opened pack".
 
-For a home-button analytics initialization failure, manually run **Windows playback**
-with `home_start_diagnostics=settings-only`. It runs the settings-fetch/document-replacement
-test alone in one Windows Firefox job, with the same timeout and no retries. If it
-needs the preceding tests, use `home-file` for the home file in its existing order.
-Use `settings-series` to run 30 fresh contexts in one browser, stopping at the first
-failure. These are separate diagnostic cases rather than retries; a failure stays a
-failure. Default runs still register the original single test. The series probes
-context-cleanup timing and its successful count does not establish a fix.
-The normal pull-request matrix stays unchanged. That test always attaches
-`home-start-initialization`: document identities, original storage calls and immediate
-exceptions, held-press reads/removals, gtag assignments, request routing, console output
-and the final data-layer/recording-sink identities. These observations do not call the
-SDK support probe again or retry/complete native requests. They identify the native
-operations preceding initialization; SDK-private function results are not directly observed.
-
 For a native Firefox input comparison, manually run **Windows playback** on the branch
 with `firefox_comparison=true`. It runs only the compact-phone and phone 8×8 square
 and rectangular grid cases, five times per audio path, in separate Windows jobs.

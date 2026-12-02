@@ -1,6 +1,5 @@
 import type { Page, Route } from '@playwright/test';
 import { test, expect } from './browser';
-import { homeStartDiagnostics, homeStartSettingsCases } from './home-start-diagnostics';
 import { firebaseStorageProbeSource } from './firebase-storage-probe';
 import en from '../src/i18n/messages/en.json';
 import ko from '../src/i18n/messages/ko.json';
@@ -308,7 +307,6 @@ test.describe('start button presses on a phone', () => {
         }
         return push(...entries);
       };
-      Reflect.set(window, 'homeStartRecorder', { layer, push: layer.push });
     }, { key: EVENTS_KEY, reachedKey: FAILED_KEY, failing });
     // The stores open in a new tab; answer them locally so nothing leaves the test.
     await page.context().route(storeHosts, route => route.fulfill({ contentType: 'text/html', body: '<title>store</title>' }));
@@ -482,40 +480,32 @@ test.describe('start button presses on a phone', () => {
     }
   });
 
-  for (const name of homeStartSettingsCases()) test(name, async ({ page, checkedPage }, info) => {
-    const diagnostics = await homeStartDiagnostics(page, info);
-    try {
-      // Firebase waits for its analytics settings before handing any event to gtag. Hold them on the home page
-      // only: a record still waiting there when the web button replaces the page would be lost with it.
-      const held: Route[] = [];
-      let holding = true;
-      await page.context().route('https://firebase.googleapis.com/**', route => {
-        diagnostics.record({ event: 'settings:route', holding, referer: route.request().headers().referer });
-        if (holding) held.push(route);
-        else void route.fallback();
-      });
-      await prepare(page);
-      await page.goto('/');
-      // Analytics has not started: it passes no settings to gtag until Firebase has its own.
-      await heroBound(page);
-      await expect.poll(() => held.length).toBeGreaterThan(0);
-      expect(await page.evaluate(() => ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? [])
-        .some(entry => entry[0] === 'config'))).toBe(false);
-      const c = heroControls(page, locales[0]);
+  test('a web press made while analytics is still fetching its settings is recorded on /play', async ({ page, checkedPage }) => {
+    // Firebase waits for its analytics settings before handing any event to gtag. Hold them on the home page
+    // only: a record still waiting there when the web button replaces the page would be lost with it.
+    const held: Route[] = [];
+    let holding = true;
+    await page.context().route('https://firebase.googleapis.com/**', route => {
+      if (holding) held.push(route);
+      else void route.fallback();
+    });
+    await prepare(page);
+    await page.goto('/');
+    // Analytics has not started: it passes no settings to gtag until Firebase has its own.
+    await heroBound(page);
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    expect(await page.evaluate(() => ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? [])
+      .some(entry => entry[0] === 'config'))).toBe(false);
+    const c = heroControls(page, locales[0]);
 
-      // Pressed as soon as the first screen listens, while the settings are still held.
-      await checkedPage.navigate(async () => {
-        holding = false;
-        await c.play.click();
-      }, { waitForDocument: true });
-      await expect(page).toHaveURL('/play');
-      // The home page is gone; answer nothing it asked, and leave no request hanging in the browser.
-      for (const route of held.splice(0)) await route.abort().catch(() => {});
-      await webPressSentOnPlay(page, [webEvent]);
-    } finally {
-      try { await diagnostics.snapshot('after-press'); }
-      catch (error) { diagnostics.record({ event: 'snapshot:failed', message: String(error) }); }
-      finally { await diagnostics.attach(); }
-    }
+    // Pressed as soon as the first screen listens, while the settings are still held.
+    await checkedPage.navigate(async () => {
+      holding = false;
+      await c.play.click();
+    }, { waitForDocument: true });
+    await expect(page).toHaveURL('/play');
+    // The home page is gone; answer nothing it asked, and leave no request hanging in the browser.
+    for (const route of held.splice(0)) await route.abort().catch(() => {});
+    await webPressSentOnPlay(page, [webEvent]);
   });
 });
