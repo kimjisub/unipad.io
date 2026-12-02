@@ -144,13 +144,21 @@ export async function importSavedPacks(page: Page, files: readonly PackFile[], o
 export interface SeededPack { id: string; title: string; producerName: string; addedAt: number; bookmark?: boolean }
 
 /**
- * Writes saved packs straight into the app's own database, each with the basic fixture as its
- * archive, so a list test skips importing and playing a pack. Waits for the app to create the
+ * Writes saved packs straight into the app's own database, using the basic fixture or its
+ * info-only variant, so a list test skips importing a pack. Waits for the app to create the
  * database first: opening it here before then would create an empty one at the wrong version.
  */
-export async function seedSavedPacks(page: Page, packs: readonly SeededPack[]) {
-  const archive = Array.from(readFileSync(resolve('e2e/fixtures/basic.uni')));
-  await expect.poll(() => withExistingPackDatabase(page, ['unipacks', 'unipackMetadata', 'unipackChunks'], database => database.evaluate((db, { archive, packs }) => {
+export async function seedSavedPacks(page: Page, packs: readonly SeededPack[], { infoOnly = false } = {}) {
+  let bytes: Uint8Array = readFileSync(resolve('e2e/fixtures/basic.uni'));
+  if (infoOnly) {
+    // Focus/layering setup needs the player, not sound decoding during a shared lookup deadline.
+    const zip = await JSZip.loadAsync(bytes);
+    for (const path of Object.keys(zip.files)) if (path !== 'info' && path !== 'keySound') zip.remove(path);
+    zip.file('keySound', '', { date: new Date('2020-01-01T00:00:00Z') });
+    bytes = await zip.generateAsync({ type: 'uint8array' });
+  }
+  const archive = Array.from(bytes);
+  await expect.poll(() => withExistingPackDatabase(page, ['unipacks', 'unipackMetadata', 'unipackChunks'], database => database.evaluate((db, { archive, packs, infoOnly }) => {
     if (!db) return false;
     return new Promise<boolean>((resolve, reject) => {
       const transaction = db.transaction(['unipacks', 'unipackMetadata', 'unipackChunks'], 'readwrite');
@@ -160,14 +168,14 @@ export async function seedSavedPacks(page: Page, packs: readonly SeededPack[]) {
         transaction.objectStore('unipackChunks').put({ packId: id, index: 0, data });
         transaction.objectStore('unipackMetadata').put({
           id, title, fileName: 'basic', producerName, buttonX: 8, buttonY: 8, chain: 1,
-          keyLedExist: true, autoPlayExist: true, soundCount: 2, ledCount: 2, openCount: 0,
+          keyLedExist: !infoOnly, autoPlayExist: !infoOnly, soundCount: infoOnly ? 0 : 2, ledCount: infoOnly ? 0 : 2, openCount: 0,
           bookmark, addedAt, lastOpenedAt: addedAt,
         });
       }
       transaction.oncomplete = () => resolve(true);
       transaction.onabort = () => reject(transaction.error);
     });
-  }, { archive, packs })), { timeout: stateTimeout }).toBe(true);
+  }, { archive, packs, infoOnly })), { timeout: stateTimeout }).toBe(true);
 }
 
 /** A saved theme as the list shows it; its archive is left empty, which the list never reads. */

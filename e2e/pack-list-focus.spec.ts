@@ -26,7 +26,7 @@ for (const answer of ['Enter', 'Escape']) test(`a closed deletion releases list 
   await waitForConfirmationEntrance(dialog);
   await page.keyboard.press(answer);
   const row = page.getByRole('option', { name: 'Browser Test Pack by UniPad Tests', exact: true });
-  await expectClosingConfirmationReleasesPointer(page, 'Confirm deletion', row, info);
+  await expectClosingConfirmationReleasesPointer(page, 'Confirm deletion', row, info, { screenshot: answer === 'Enter' });
   await expect(row).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('option')).toHaveCount(answer === 'Enter' ? 1 : 2);
 });

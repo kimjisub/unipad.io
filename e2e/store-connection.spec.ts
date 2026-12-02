@@ -6,6 +6,10 @@ import { recordStoreTransitions } from './store-transition-probe';
 import { corruptSoundArchive } from '../src/lib/unipack/corruptArchive.testUtils.mjs';
 import { seedSavedPacks, storedPackRecords } from './saved-packs';
 import { expectClosingConfirmationReleasesPointer, expectConfirmationKeyboard, holdConfirmationExits, observeConfirmationKeys, waitForConfirmationEntrance } from './confirm-dialog';
+import { attachSharedLinkState, expectSharedLinkReady, observeSharedLink, type SharedLinkProbe } from './shared-link-probe';
+
+test.beforeEach(async ({ page }) => observeSharedLink(page));
+test.afterEach(async ({ page }, info) => attachSharedLinkState(page, info));
 
 // The item has no address, so the store downloads it, straight from the browser, by its code.
 const STORE_PACK_DOWNLOAD = (url: URL) => url.pathname.endsWith('/downloadUniPackLegacy') && url.searchParams.get('code') === 'browser-pack';
@@ -117,7 +121,7 @@ for (const answer of ['Enter', 'Escape']) test(`connection help and shared confi
   await page.exposeFunction('releaseMixedDialogLookup', () => database.releaseReplies());
   await context.route(STORE_PACK_DOWNLOAD, route => route.fulfill({ body: readFileSync('e2e/fixtures/basic.uni'), contentType: 'application/octet-stream' }));
   await verifyDatabase(page);
-  await seedSavedPacks(page, [{ id: 'saved-before-link', title: 'Saved before link', producerName: 'Tests', addedAt: 1 }]);
+  await seedSavedPacks(page, [{ id: 'saved-before-link', title: 'Saved before link', producerName: 'Tests', addedAt: 1 }], { infoOnly: true });
   database.holdReplies();
   // Act on each rendered setup button in the document, without a browser round trip between
   // renders. The real five-second lookup clock still runs; no app state or timers are replaced.
@@ -126,13 +130,25 @@ for (const answer of ['Enter', 'Escape']) test(`connection help and shared confi
       let step = 0;
       const observer = new MutationObserver(advance);
       observer.observe(document, { childList: true, subtree: true });
+      const lookupStarted = () => queueMicrotask(advance);
+      window.addEventListener('shared-link-lookup-started', lookupStarted);
       function advance() {
+        if (step === 5) return;
+        const lookup = Reflect.get(window, 'sharedLinkProbe') as SharedLinkProbe;
         if (step === 0) {
+          if (!lookup?.requests.length) return;
           const row = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(row => row.textContent?.includes('Saved before link'));
           if (!row) return;
           step++;
+          lookup.events.push({ name: 'open-saved-pack', at: performance.now() });
           row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
         } else if (step === 1) {
+          const directSettings = document.querySelector<HTMLButtonElement>('button[aria-label="Launchpad Settings"]');
+          if (directSettings) {
+            step = 3;
+            directSettings.click();
+            return;
+          }
           const menu = document.querySelector<HTMLButtonElement>('button[aria-label="Open menu"]');
           if (!menu) return;
           step++;
@@ -151,9 +167,13 @@ for (const answer of ['Enter', 'Escape']) test(`connection help and shared confi
           const close = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent === 'Close help');
           const region = close?.closest('[role="dialog"]')?.querySelector<HTMLElement>('[role="region"]');
           if (!region) return;
+          step = 5;
+          lookup.events.push({ name: 'help-ready', at: performance.now() });
           region.focus();
           observer.disconnect();
+          window.removeEventListener('shared-link-lookup-started', lookupStarted);
           // Return the held network response at this render, before another driver round trip.
+          lookup.events.push({ name: 'release-held-response', at: performance.now() });
           void (Reflect.get(window, 'releaseMixedDialogLookup') as () => Promise<void>)().then(resolve);
         }
       }
@@ -162,6 +182,7 @@ for (const answer of ['Enter', 'Escape']) test(`connection help and shared confi
   });
   await page.goto('/play?code=browser-pack');
   await page.evaluate(() => Reflect.get(window, 'mixedDialogsReady') as Promise<void>);
+  await expectSharedLinkReady(page);
   const help = page.getByRole('dialog', { name: 'Connection and light help', exact: true });
   const previous = help.getByRole('region');
   const confirmation = page.getByRole('alertdialog', { name: 'Confirm install', exact: true });
@@ -326,6 +347,7 @@ async function openOverlappingConfirmations(page: Page, context: BrowserContext,
   const lowerCancel = deletion.getByRole('button', { name: 'Cancel', exact: true });
   await expect(deletion).toBeVisible();
   const installation = page.getByRole('alertdialog', { name: 'Confirm install', exact: true });
+  await expectSharedLinkReady(page);
   await expect(installation).toBeVisible();
   if (holdExits) await waitForConfirmationEntrance(installation);
   return { opener, deletion, lowerCancel, installation };
@@ -343,6 +365,7 @@ async function openConnectedSharedLink(page: Page) {
   // link's bounded lookup so a slow first connection is not an outage test.
   await verifyDatabase(page);
   await page.goto('/play?code=browser-pack');
+  await expectSharedLinkReady(page);
 }
 
 test.afterEach(async ({ page }, testInfo) => {
