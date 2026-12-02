@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { test, expect } from './browser';
 import en from '../src/i18n/messages/en.json';
 import ko from '../src/i18n/messages/ko.json';
@@ -267,15 +267,23 @@ test.describe('start button presses on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, locale: 'ko-KR' });
 
   const EVENTS_KEY = 'e2e:home-start-events';
+  const FAILED_KEY = 'e2e:home-start-failed';
   const storeHosts = /^https:\/\/(play\.google\.com|apps\.apple\.com)\//;
 
   /**
    * Keeps every home start event Firebase hands to gtag in session storage: the web button opens /play
    * as a new document, and the record must be made before the home page goes away. Only the event name
-   * and the names of its parameters are kept. `failing` makes gtag throw on those events instead.
+   * and the names of its parameters are kept. `failing` makes gtag throw on those events instead, after
+   * noting the event name under `reachedKey`, so a test sees the failure was really met. `heroBound` is
+   * set on the window once the first screen listens for presses.
    */
   async function prepare(page: Page, { failing = false } = {}) {
-    await page.addInitScript(({ key, failing }) => {
+    await page.addInitScript(({ key, reachedKey, failing }) => {
+      const listen = EventTarget.prototype.addEventListener;
+      EventTarget.prototype.addEventListener = function (this: EventTarget, ...args: Parameters<EventTarget['addEventListener']>) {
+        if ((this as Element).id === 'hero' && args[0] === 'click') Reflect.set(window, 'heroBound', true);
+        return listen.apply(this, args);
+      };
       // Registered on the window, so it runs after every handler on the page.
       addEventListener('click', event => {
         const link = (event.target as Element).closest('a');
@@ -287,14 +295,17 @@ test.describe('start button presses on a phone', () => {
         for (const entry of entries) {
           const [command, name, params] = Array.from(entry);
           if (command !== 'event' || typeof name !== 'string' || !name.startsWith('home_')) continue;
-          if (failing) throw new Error(`analytics failed: ${name}`);
+          if (failing) {
+            sessionStorage.setItem(reachedKey, JSON.stringify([...JSON.parse(sessionStorage.getItem(reachedKey) ?? '[]'), name]));
+            throw new Error(`analytics failed: ${name}`);
+          }
           const events = JSON.parse(sessionStorage.getItem(key) ?? '[]');
           events.push({ name, params: Object.keys((params as object | undefined) ?? {}).sort() });
           sessionStorage.setItem(key, JSON.stringify(events));
         }
         return push(...entries);
       };
-    }, { key: EVENTS_KEY, failing });
+    }, { key: EVENTS_KEY, reachedKey: FAILED_KEY, failing });
     // The stores open in a new tab; answer them locally so nothing leaves the test.
     await page.context().route(storeHosts, route => route.fulfill({ contentType: 'text/html', body: '<title>store</title>' }));
   }
@@ -364,6 +375,39 @@ test.describe('start button presses on a phone', () => {
       await openStore(page, c.appStore, APP_STORE_URL, browserName);
       await checkedPage.navigate(() => c.play.click(), { waitForDocument: true });
       await expect(page).toHaveURL('/play');
+      if (condition === 'failing') {
+        // Every press met the failing record, and none was recorded.
+        expect(await page.evaluate(key => JSON.parse(sessionStorage.getItem(key) ?? '[]'), FAILED_KEY))
+          .toEqual(['home_google_play_click', 'home_app_store_click', 'home_web_click']);
+        expect(await recorded(page)).toEqual([]);
+      }
     });
   }
+
+  test('a press is recorded at once while remote config is still loading', async ({ page, checkedPage, browserName }) => {
+    // Remote config can take up to its 10 s fetch timeout. Hold it for the whole test: the record must not
+    // wait for it, or the web button, which replaces the page, loses its press.
+    const held: Route[] = [];
+    await page.context().route('**/firebaseremoteconfig.googleapis.com/**', route => { held.push(route); });
+    await prepare(page);
+    await page.goto('/');
+    // The first screen listens and analytics has started; the page view is not awaited, as it still waits
+    // for remote config.
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'heroBound') === true
+      && ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? []).some(entry => entry[0] === 'config'))).toBe(true);
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    expect(await page.evaluate(() => ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? [])
+      .some(entry => entry[0] === 'event' && entry[1] === 'page_view'))).toBe(false);
+    const c = heroControls(page, locales[0]);
+
+    await openStore(page, c.googlePlay, GOOGLE_PLAY_URL, browserName);
+    await openStore(page, c.appStore, APP_STORE_URL, browserName);
+    await checkedPage.navigate(() => c.play.click(), { waitForDocument: true });
+    await expect(page).toHaveURL('/play');
+    expect(await recorded(page)).toEqual([
+      { name: 'home_google_play_click', params: ['send_to'] },
+      { name: 'home_app_store_click', params: ['send_to'] },
+      { name: 'home_web_click', params: ['send_to'] },
+    ]);
+  });
 });
