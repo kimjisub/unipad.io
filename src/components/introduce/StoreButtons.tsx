@@ -2,6 +2,7 @@ import { useTranslations } from 'next-intl';
 
 import { AndroidLogo } from '@/components/icons/AndroidLogo';
 import { AppleLogo } from '@/components/icons/AppleLogo';
+import type { HomeStartLink } from '@/lib/analytics/homeStartClicks';
 import { APP_STORE_URL, GOOGLE_PLAY_URL } from '@/lib/constants';
 
 const LARGE_BUTTON_BASE_CLASS =
@@ -47,17 +48,19 @@ const captionClass = {
 /** Google Play와 App Store로 가는 같은 무게의 버튼 두 개. 자리가 모자라면 위아래로 쌓인다. */
 export function StoreButtons({ variant = 'surface', layout = 'plain', className = '' }: StoreButtonsProps) {
 	const t = useTranslations('stores');
-	const stores = [
-		{ key: 'googlePlay', caption: t('android'), name: t('googlePlay'), href: GOOGLE_PLAY_URL, Logo: AndroidLogo },
-		{ key: 'appStore', caption: t('ios'), name: t('appStore'), href: APP_STORE_URL, Logo: AppleLogo },
+	// startLink: 첫 화면에서 이 버튼을 누른 기록의 이름. 기록은 첫 화면 안의 버튼만 남긴다.
+	const stores: { key: string; startLink: HomeStartLink; caption: string; name: string; href: string; Logo: typeof AndroidLogo }[] = [
+		{ key: 'googlePlay', startLink: 'google_play', caption: t('android'), name: t('googlePlay'), href: GOOGLE_PLAY_URL, Logo: AndroidLogo },
+		{ key: 'appStore', startLink: 'app_store', caption: t('ios'), name: t('appStore'), href: APP_STORE_URL, Logo: AppleLogo },
 	];
 
 	return (
 		<div className={`grid grid-cols-[repeat(auto-fit,minmax(min(100%,9.5rem),1fr))] gap-2.5 sm:flex sm:flex-wrap ${className}`}>
-			{stores.map(({ key, caption, name, href, Logo }) => (
+			{stores.map(({ key, startLink, caption, name, href, Logo }) => (
 				<a
 					key={key}
 					href={href}
+					data-start-link={startLink}
 					target="_blank"
 					rel="noopener noreferrer"
 					className={`${LARGE_BUTTON_BASE_CLASS} ${layoutClass[layout]} ${variantClass[variant]} min-w-0`}

@@ -87,6 +87,8 @@ for (const locale of ['ko', 'en']) {
       [`${all.stores.ios}${all.stores.appStore}`, 'https://apps.apple.com/app/id6760479102', '_blank'],
       [all.hero.guide, '/docs/get-started', null],
     ]);
+    const startLinks = [...view.container.querySelectorAll('a')].map((a) => a.getAttribute('data-start-link'));
+    assert.deepEqual(startLinks, ['web', 'google_play', 'app_store', null], 'the three start buttons are recorded by name');
   });
 }
 
