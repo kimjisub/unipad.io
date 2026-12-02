@@ -6,7 +6,7 @@ import { recordStoreTransitions } from './store-transition-probe';
 import { corruptSoundArchive } from '../src/lib/unipack/corruptArchive.testUtils.mjs';
 import { seedSavedPacks, storedPackRecords } from './saved-packs';
 import { expectClosingConfirmationReleasesPointer, expectConfirmationKeyboard, holdConfirmationExits, observeConfirmationKeys, waitForConfirmationEntrance } from './confirm-dialog';
-import { attachSharedLinkState, expectSharedLinkReady, observeSharedLink, type SharedLinkProbe } from './shared-link-probe';
+import { attachSharedLinkState, expectSharedLinkReady, expectSharedLinkRestored, observeSharedLink, sharedLinkState, type SharedLinkProbe } from './shared-link-probe';
 
 test.beforeEach(async ({ page }) => observeSharedLink(page));
 test.afterEach(async ({ page }, info) => attachSharedLinkState(page, info));
@@ -17,7 +17,7 @@ const STORE_PACK_DOWNLOAD = (url: URL) => url.pathname.endsWith('/downloadUniPac
 test('shared install confirmation contains keyboard focus and restores its opener', async ({ page, context }, info) => {
   await observeConfirmationKeys(page);
   await connectStore(context);
-  await openConnectedSharedLink(page);
+  await openNewSharedLink(page);
   const dialog = page.getByRole('alertdialog', { name: 'Confirm install', exact: true });
   // This confirmation opens from navigation, so its previous focus is the document body.
   await expectConfirmationKeyboard(page, dialog, info);
@@ -363,7 +363,7 @@ async function verifyDatabase(page: Page) {
   });
 }
 
-async function openConnectedSharedLink(page: Page) {
+async function openNewSharedLink(page: Page) {
   // Route registration alone does not put the SDK online. Warm it before the
   // link's bounded lookup so a slow first connection is not an outage test.
   await verifyDatabase(page);
@@ -452,7 +452,7 @@ for (const firstHandshakeDelayMs of [0, 6000]) {
   test(`a connected shared link still asks before installing and plays the downloaded pack (first handshake delay: ${firstHandshakeDelayMs}ms)`, async ({ page, context }) => {
     await connectStore(context, firstHandshakeDelayMs);
     await context.route(STORE_PACK_DOWNLOAD, route => route.fulfill({ body: readFileSync('e2e/fixtures/basic.uni'), contentType: 'application/octet-stream' }));
-    await openConnectedSharedLink(page);
+    await openNewSharedLink(page);
     // Observe the late database reply before checking which view the link chose.
     await expect(page.getByRole('button', { name: /^Store/ })).toContainText('42', { timeout: 15000 });
     const confirmation = page.getByRole('alertdialog', { name: 'Confirm install', exact: true });
@@ -511,7 +511,7 @@ test('a shared pack that cannot open leaves the link out of the address', async 
     expect(failures).toBe(opened);
   };
 
-  await openConnectedSharedLink(page);
+  await openNewSharedLink(page);
   await page.getByRole('alertdialog', { name: 'Confirm install', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
   try {
     await expect(error).toContainText('1 sound file cannot be read');
@@ -520,9 +520,12 @@ test('a shared pack that cannot open leaves the link out of the address', async 
   }
   await expectNoReopen(1);
 
-  // The same link again finds the pack already downloaded and opens it without asking.
-  await openConnectedSharedLink(page);
+  // A saved link restores locally, without the new-install path's /store lookup.
+  await page.goto('/play?code=browser-pack');
+  await expectSharedLinkRestored(page);
   await expect(error).toContainText('1 sound file cannot be read');
+  await expect(page.getByRole('alertdialog', { name: 'Confirm install', exact: true })).toHaveCount(0);
+  expect((await sharedLinkState(page)).requests).toEqual([]);
   await expectNoReopen(2);
 });
 
@@ -533,7 +536,7 @@ test('Enter on the shared link confirmation\'s Cancel button installs nothing', 
     downloads += 1;
     return route.fulfill({ body: readFileSync('e2e/fixtures/basic.uni'), contentType: 'application/octet-stream' });
   });
-  await openConnectedSharedLink(page);
+  await openNewSharedLink(page);
   const confirmation = page.getByRole('alertdialog', { name: 'Confirm install', exact: true });
   await expect(confirmation.getByRole('button', { name: 'Install', exact: true })).toBeFocused();
   await confirmation.getByRole('button', { name: 'Cancel', exact: true }).focus();
@@ -552,7 +555,7 @@ test('ends a stalled shared pack download and retries it', async ({ page, contex
     if (stalled) return;
     return route.fulfill({ body: readFileSync('e2e/fixtures/basic.uni'), contentType: 'application/octet-stream' });
   });
-  await openConnectedSharedLink(page);
+  await openNewSharedLink(page);
   await page.getByRole('alertdialog', { name: 'Confirm install', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
   const row = page.getByRole('dialog', { name: 'Store', exact: true }).locator('[data-store-code="browser-pack"]');
   try {

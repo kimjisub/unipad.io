@@ -99,10 +99,15 @@ export async function sharedLinkState(page: Page): Promise<SharedLinkProbe> {
   return page.evaluate(() => Reflect.get(window, 'sharedLinkProbe'));
 }
 
-/** A previous document's cached store count cannot establish this lookup's readiness. */
-export async function expectSharedLinkReady(page: Page) {
+/** Both new and saved shared links wait for this document's local restoration. */
+export async function expectSharedLinkRestored(page: Page) {
   await expect.poll(async () => (await sharedLinkState(page)).restoredAt,
     { message: 'the current shared-link document finishes reading its saved settings' }).toBeDefined();
+}
+
+/** A previous document's cached store count cannot establish a new pack lookup's readiness. */
+export async function expectSharedLinkReady(page: Page) {
+  await expectSharedLinkRestored(page);
   await expect.poll(async () => {
     const probe = await sharedLinkState(page);
     return probe.requests.length > 0 || probe.expired;
