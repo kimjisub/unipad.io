@@ -831,7 +831,7 @@ function UnipackListItem({
       </motion.div>
 
       {/* Content area */}
-      <div className={`flex-1 flex items-center px-4 min-w-0 transition-colors rounded-r-xl ${
+      <div className={`flex-1 flex items-center px-2 sm:px-4 min-w-0 transition-colors rounded-r-xl ${
         isSelected
           ? 'bg-accent/[0.08] border-y border-r border-accent/25'
           : 'bg-white/[0.02] border-y border-r border-transparent hover:bg-white/[0.04] hover:border-white/[0.08]'
@@ -845,26 +845,26 @@ function UnipackListItem({
           {pack.buttonX}×{pack.buttonY}
         </div>
 
-        <div className="flex-1 min-w-0 ml-3">
+        <div className="flex-1 min-w-0 ml-2 sm:ml-3">
           <div className={`text-sm font-semibold truncate ${isSelected ? 'text-white' : 'text-white/85'}`}>{packDisplayTitle(pack)}</div>
           <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
             <span className={`text-xs truncate ${isSelected ? 'text-white/45' : 'text-white/35'}`}>{pack.producerName}</span>
           </div>
-          <div className="flex items-center gap-2 mt-0.5">
-            <span className="text-[10px] text-white/25">{t('chainCountShort', { count: pack.chain })}</span>
+          <div className="flex items-center gap-1 sm:gap-2 mt-0.5 whitespace-nowrap">
+            <span className="shrink-0 text-[10px] text-white/25">{t('chainCountShort', { count: pack.chain })}</span>
             {pack.bookmark && (
-              <svg className="w-3 h-3 text-accent/60" fill="currentColor" viewBox="0 0 24 24">
+              <svg className="w-3 h-3 shrink-0 text-accent/60" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0111.186 0z" />
               </svg>
             )}
             {pack.keyLedExist && (
-              <span className="flex items-center gap-0.5">
+              <span className="flex shrink-0 items-center gap-0.5">
                 <span className="w-1 h-1 rounded-full bg-green-400/80 shadow-[0_0_4px_rgba(74,222,128,0.4)]" />
                 <span className="text-[11px] font-medium text-green-400">{tBadge('led')}</span>
               </span>
             )}
             {pack.autoPlayExist && (
-              <span className="flex items-center gap-0.5">
+              <span className="flex shrink-0 items-center gap-0.5">
                 <span className="w-1 h-1 rounded-full bg-[var(--secondary)] shadow-[0_0_4px_rgba(0,184,212,0.4)]" />
                 <span className="text-[11px] font-medium text-[var(--secondary)]">{tBadge('autoPlay')}</span>
               </span>
@@ -905,7 +905,7 @@ function EmptyState({ onImport, onOpenStore }: { onImport: () => void; onOpenSto
   const t = useTranslations('play.main');
 
   return (
-    <div className="flex-1 flex flex-col items-center justify-center gap-5 py-16 [&:lang(ko)]:break-keep">
+    <div className="flex-1 flex flex-col items-center justify-center gap-5 py-16">
       {/* Pad grid icon */}
       <div className="w-16 h-16 rounded-2xl bg-white/[0.03] backdrop-blur-md border border-white/[0.08] flex items-center justify-center relative">
         <div className="grid grid-cols-3 gap-1">
@@ -923,10 +923,10 @@ function EmptyState({ onImport, onOpenStore }: { onImport: () => void; onOpenSto
         </div>
       </div>
       <div className="text-center space-y-1">
-        <p className="text-white/40 text-sm font-medium">{t('emptyTitle')}</p>
-        <p className="text-white/25 text-xs">{t('emptyHint')}</p>
+        <p className="text-white/40 text-sm font-medium [&:lang(ko)]:break-keep">{t('emptyTitle')}</p>
+        <p className="text-white/25 text-xs [&:lang(ko)]:break-keep">{t('emptyHint')}</p>
       </div>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap justify-center gap-2 w-full">
         <button
           className="relative px-5 py-2.5 rounded-xl text-xs font-semibold text-white transition-all hover:scale-[1.02] active:scale-[0.97] group"
           style={{ background: 'var(--accent)' }}
@@ -945,7 +945,7 @@ function EmptyState({ onImport, onOpenStore }: { onImport: () => void; onOpenSto
         )}
       </div>
       <div className="text-center space-y-1.5 max-w-xs px-4">
-        <p className="text-white/30 text-xs">{t('emptyNoLaunchpad')}</p>
+        <p className="text-white/30 text-xs [&:lang(ko)]:break-keep">{t('emptyNoLaunchpad')}</p>
         <a
           href={GET_STARTED_PATH}
           target="_blank"

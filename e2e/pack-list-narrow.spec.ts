@@ -324,6 +324,63 @@ for (const text of locales) {
       });
     }
 
+    test('bookmarked pack feature labels fit at 320px with 125% text', async ({ page }, testInfo) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await resize(page, { width: 320, height: 640 });
+      await page.goto('/play');
+      await seedSavedPacks(page, [{ id: 'labels', title: 'Selected pack', producerName: 'UniPad', addedAt: 1, bookmark: true }]);
+      await page.reload();
+      await page.addStyleTag({ content: 'html { font-size: 125% !important; }' });
+      const row = page.getByRole('option');
+      await row.click();
+      await expect(row).toHaveAttribute('aria-selected', 'true');
+      await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+      const measurements = await row.evaluate(el => {
+        const row = el.getBoundingClientRect();
+        const labels = [...el.querySelectorAll('span')].filter(span => span.childElementCount === 0);
+        return labels.map(label => {
+          const range = document.createRange();
+          range.selectNodeContents(label);
+          return { text: label.textContent, inside: [...range.getClientRects()].every(rect =>
+            rect.left >= row.left && rect.right <= row.right && rect.top >= row.top && rect.bottom <= row.bottom) };
+        });
+      });
+      await testInfo.attach('bookmarked-pack', { body: await page.screenshot(), contentType: 'image/png' });
+      await testInfo.attach('feature-label-bounds', { body: JSON.stringify(measurements), contentType: 'application/json' });
+      expect(measurements.length).toBeGreaterThanOrEqual(3);
+      expect(measurements.every(label => label.inside), JSON.stringify(measurements)).toBe(true);
+      const bookmark = await row.locator('svg').last().boundingBox();
+      expect(bookmark!.width, 'bookmark retains its icon width').toBeGreaterThanOrEqual(12);
+    });
+
+    test('empty actions stay within the list at 320px with 200% text', async ({ page }, testInfo) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await resize(page, { width: 320, height: 800 });
+      await page.goto('/play');
+      const korean = text.locale === 'ko-KR';
+      const importButton = page.getByRole('button', { name: korean ? '유니팩 가져오기' : 'Import UniPack', exact: true });
+      const browseButton = page.getByRole('button', { name: korean ? '스토어 열기' : 'Browse Store', exact: true });
+      await expect(importButton).toBeVisible();
+      await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+      const measurements = await importButton.evaluate(el => {
+        const list = el.closest('[role="listbox"]') ?? el.parentElement!.parentElement!.parentElement!;
+        const bounds = list.getBoundingClientRect();
+        return [...el.parentElement!.querySelectorAll('button')].map(button => {
+          const rect = button.getBoundingClientRect();
+          return { text: button.textContent, left: rect.left, right: rect.right,
+            inside: rect.left >= bounds.left && rect.right <= bounds.right };
+        });
+      });
+      // The empty screen is taller than this viewport at 200%; scroll before capturing.
+      await importButton.scrollIntoViewIfNeeded();
+      await testInfo.attach('empty-actions', { body: await page.screenshot(), contentType: 'image/png' });
+      await testInfo.attach('empty-action-bounds', { body: JSON.stringify(measurements), contentType: 'application/json' });
+      expect(measurements).toHaveLength(2);
+      expect(measurements.every(button => button.inside), JSON.stringify(measurements)).toBe(true);
+      await expectFileChooser(page, importButton);
+      await expectStoreOpens(page, browseButton);
+    });
+
     test('every control works on a phone-width screen with no saved packs', async ({ page, context }) => {
       // Check controls independently of decorative motion; set this before the app mounts.
       await page.emulateMedia({ reducedMotion: 'reduce' });
