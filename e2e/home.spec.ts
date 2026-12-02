@@ -338,12 +338,8 @@ test.describe('start button presses on a phone', () => {
   const heroListening = (page: Page) => expect.poll(() => page.evaluate(() => Reflect.get(window, 'heroBound') === true
     && ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? []).some(entry => entry[0] === 'config'))).toBe(true);
 
-  /** The page view is logged once analytics has started, after the page's scripts took over its links. */
-  const pageViewLogged = (page: Page) => expect.poll(() => page.evaluate(() =>
-    ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? [])
-      .some(entry => entry[0] === 'event' && entry[1] === 'page_view')), {
-    message: 'No page view was queued. Build with the fake Firebase configuration in the README.',
-  }).toBe(true);
+  /** The click handler is ready even when Firebase cannot finish starting. */
+  const heroBound = (page: Page) => expect.poll(() => page.evaluate(() => Reflect.get(window, 'heroBound') === true)).toBe(true);
 
   /**
    * Presses a store button and checks the press went through: the browser saw it uncancelled, and the store
@@ -361,9 +357,15 @@ test.describe('start button presses on a phone', () => {
   }
 
   test('each press of the three start buttons is recorded once, and only on the first screen', async ({ page, checkedPage, browserName }) => {
+    // Page views wait for Remote Config; start-button records must be independent of it.
+    const held: Route[] = [];
+    await page.context().route('**/firebaseremoteconfig.googleapis.com/**', route => { held.push(route); });
     await prepare(page);
     await page.goto('/');
-    await pageViewLogged(page);
+    await heroListening(page);
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    expect(await page.evaluate(() => ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? [])
+      .some(entry => entry[0] === 'event' && entry[1] === 'page_view'))).toBe(false);
     const c = heroControls(page, locales[0]);
 
     // The same store buttons further down the page are not the first screen's.
@@ -388,9 +390,10 @@ test.describe('start button presses on a phone', () => {
       }
       await prepare(page, { failing: condition === 'failing' });
       await page.goto('/');
-      // Firebase still queues events with its built-in settings when its servers are unreachable,
-      // so the page view also shows here that the page's scripts took over the links.
-      await pageViewLogged(page);
+      // A blocked service need never queue a page view. Navigation needs only the click handler;
+      // the failing-sink case also waits for analytics so every press reaches that sink.
+      if (condition === 'blocked') await heroBound(page);
+      else await heroListening(page);
       const c = heroControls(page, locales[0]);
 
       await openStore(page, c.googlePlay, GOOGLE_PLAY_URL, browserName);
@@ -444,7 +447,7 @@ test.describe('start button presses on a phone', () => {
     await prepare(page);
     await page.goto('/');
     // Analytics has not started: it passes no settings to gtag until Firebase has its own.
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'heroBound') === true)).toBe(true);
+    await heroBound(page);
     await expect.poll(() => held.length).toBeGreaterThan(0);
     expect(await page.evaluate(() => ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? [])
       .some(entry => entry[0] === 'config'))).toBe(false);
