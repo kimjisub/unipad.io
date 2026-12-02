@@ -1,6 +1,7 @@
 import type { Page, Route } from '@playwright/test';
 import { test, expect } from './browser';
 import { homeStartDiagnostics, homeStartSettingsCases } from './home-start-diagnostics';
+import { firebaseStorageProbeSource } from './firebase-storage-probe';
 import en from '../src/i18n/messages/en.json';
 import ko from '../src/i18n/messages/ko.json';
 
@@ -435,6 +436,50 @@ test.describe('start button presses on a phone', () => {
     await expect(page).toHaveURL('/play');
     // /play holds remote config too, and still sends the press.
     await webPressSentOnPlay(page, [...storeEvents, webEvent]);
+  });
+
+  test('analytics support can reopen its empty probe while another connection is still open', async ({ page }, info) => {
+    // The Windows failure had a pending probe deletion followed by an unfinished probe open.
+    // Keep a real native connection open to make that queue barrier deterministic, without fake
+    // open results, clock changes or an extended deadline. This page runs no application scripts.
+    await page.route('**/sdk-storage-probe', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Storage probe</title>' }));
+    await page.goto('/sdk-storage-probe');
+    await page.evaluate(source => {
+      const script = document.createElement('script');
+      script.textContent = `window.runFirebaseProbe = (${source});`;
+      document.head.append(script);
+      const validate = Reflect.get(window, 'runFirebaseProbe') as () => Promise<boolean>;
+      const original = IDBFactory.prototype.open;
+      let first = true;
+      let release = () => {};
+      IDBFactory.prototype.open = function (...args: Parameters<IDBFactory['open']>) {
+        const request = original.apply(this, args);
+        if (first && args[0] === 'validate-browser-context-for-indexeddb-analytics-module') {
+          first = false;
+          request.addEventListener('success', () => {
+            const database = request.result;
+            const close = database.close.bind(database);
+            database.close = () => {};
+            release = () => { database.close = close; close(); };
+          });
+        }
+        return request;
+      };
+      Reflect.set(window, 'releaseFirebaseProbe', () => { IDBFactory.prototype.open = original; release(); });
+      const state = { first: false, second: false, errors: [] as string[] };
+      Reflect.set(window, 'firebaseProbeState', state);
+      void validate().then(value => {
+        state.first = value;
+        return validate();
+      }).then(value => { state.second = value; }, error => { state.errors.push(String(error)); });
+    }, firebaseStorageProbeSource());
+    try {
+      await expect.poll(() => page.evaluate(() => Reflect.get(window, 'firebaseProbeState')))
+        .toEqual({ first: true, second: true, errors: [] });
+    } finally {
+      await info.attach('native-probe-state', { body: JSON.stringify(await page.evaluate(() => Reflect.get(window, 'firebaseProbeState'))), contentType: 'application/json' });
+      await page.evaluate(() => (Reflect.get(window, 'releaseFirebaseProbe') as () => void)());
+    }
   });
 
   for (const name of homeStartSettingsCases()) test(name, async ({ page, checkedPage }, info) => {

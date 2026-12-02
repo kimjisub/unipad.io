@@ -128,6 +128,26 @@ waits for the real Performance fallback, and checks both a stationary guide and
 language switching. Existing controls still require unrelated fetch failures and
 unhandled rejections to be reported.
 
+### Firebase support-check storage
+
+`patches/@firebase__util@1.15.3.patch` keeps the SDK's empty IndexedDB support-check
+database after closing each probe connection. Analytics, Performance and Messaging
+can probe it concurrently. Deleting it between those probes can leave a pending
+deletion across document replacement, which blocks the next document's support
+check and analytics initialization. Each check still opens and closes the real
+database and preserves its errors; no support check is skipped or forced successful.
+The retained database has no object stores or records and stores no identifier.
+
+The pinned patch covers browser and Node ESM/CommonJS entry points. A native
+browser regression holds a probe connection open and requires the next check to
+complete; the original deletion queues that check indefinitely. Unit tests retain
+native denial, immediate exceptions and pending-request behavior in all four bundles.
+Remove the patch after an upstream change fixes this boundary and these checks pass:
+
+```bash
+pnpm test:e2e e2e/home.spec.ts --grep 'analytics support can reopen|start button presses on a phone'
+```
+
 ### Browser playback checks
 
 In a Git checkout, `pnpm build` records the commit and a content fingerprint of tracked and
