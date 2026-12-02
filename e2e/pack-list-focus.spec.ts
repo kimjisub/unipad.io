@@ -31,6 +31,30 @@ for (const answer of ['Enter', 'Escape']) test(`a closed deletion releases list 
   await expect(page.getByRole('option')).toHaveCount(answer === 'Enter' ? 1 : 2);
 });
 
+test('a reopened deletion keeps pointer input after a visible stalled exit', async ({ page }, info) => {
+  await holdConfirmationExits(page, { transparent: false });
+  await importFocusPacks(page);
+  const opener = page.getByRole('button', { name: 'Delete UniPack', exact: true });
+  await opener.click();
+  const dialog = page.getByRole('alertdialog', { name: 'Confirm deletion', exact: true });
+  await waitForConfirmationEntrance(dialog);
+  await expect(dialog).toHaveCSS('transform', 'none');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'heldConfirmationExits'))).toBeGreaterThan(0);
+  await page.waitForTimeout(550);
+  await expect(opener).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeVisible();
+  await waitForConfirmationEntrance(dialog);
+  await page.waitForTimeout(150);
+  await expect(dialog.locator('..')).toHaveCSS('pointer-events', 'auto');
+  await info.attach('reopened-confirmation', { body: await page.screenshot(), contentType: 'image/png' });
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click({ timeout: 2000 });
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('option')).toHaveCount(2);
+});
+
 const importFocusPacks = (page: Page) => importSavedPacks(page, [
   resolve('e2e/fixtures/basic.uni'),
   resolve('meta/unipack-conformance/chain-release-v1/packs/manual.uni'),

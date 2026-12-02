@@ -22,6 +22,7 @@ const paintedLayers = new Set<HTMLElement>();
 const focusable = 'button:not(:disabled), [href], [tabindex="0"]';
 // Keep the closing layer briefly for the second click of a double click, even if its exit stalls.
 const CLOSING_POINTER_GUARD_MS = 500;
+const CLOSING_VISIBILITY_POLL_MS = 100;
 const pointerEvents = ['pointerdown', 'mousedown', 'click', 'dblclick', 'auxclick', 'contextmenu'] as const;
 
 interface ModalKeyboardOptions {
@@ -49,7 +50,8 @@ interface ModalKeyboardOptions {
  * Inside `AnimatePresence`, a dialog that starts to close hands focus and keys to what it covered
  * at once and leaves the accessibility tree, while its exit animation keeps it painted. Keys never
  * wait for that animation, which a busy device can hold for seconds. A brief pointer guard keeps
- * a double click from landing underneath; a stalled exit cannot block later clicks indefinitely.
+ * a double click from landing underneath. A transparent stalled exit releases later clicks, but a
+ * painted closing dialog must still catch them so its visible button cannot press another below it.
  */
 export function useModalKeyboard({
   dialogRef, layerRef, initialFocusRef, returnFocusRef, uncoveredFocusRef, returnFocusTarget, ignoreRepeatedActivation,
@@ -83,9 +85,13 @@ export function useModalKeyboard({
     layer.setAttribute('aria-hidden', 'true');
     // Inert contents let the pointer fall through to the layer itself during the double-click guard.
     const originalPointerEvents = layer.style.pointerEvents;
-    const pointerGuard = setTimeout(() => {
-      layer.style.pointerEvents = 'none';
-    }, CLOSING_POINTER_GUARD_MS);
+    const releaseWhenTransparent = () => {
+      // A painted Install button must never expose a Delete button at the same point.
+      // Opacity can reach zero while the exit lifecycle remains stalled.
+      if (window.getComputedStyle(layer).opacity === '0') layer.style.pointerEvents = 'none';
+      else pointerGuard = setTimeout(releaseWhenTransparent, CLOSING_VISIBILITY_POLL_MS);
+    };
+    let pointerGuard = setTimeout(releaseWhenTransparent, CLOSING_POINTER_GUARD_MS);
     const swallow = (event: Event) => {
       event.preventDefault();
       event.stopPropagation();

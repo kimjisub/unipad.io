@@ -34,6 +34,55 @@ test('a closed shared install releases the covered deletion even when its fade-o
   expect((await storedPackRecords(page)).map(pack => pack.id)).toEqual(['saved-before-link']);
 });
 
+test('a fresh click on a visible stalled install never deletes the saved pack underneath', async ({ page, context }, info) => {
+  await page.addInitScript(() => {
+    const clicks: { trusted: boolean; detail: number; button: string | null; closedLayer: boolean }[] = [];
+    Object.assign(window, { freshInstallClicks: clicks });
+    window.addEventListener('click', event => clicks.push({
+      trusted: event.isTrusted, detail: event.detail,
+      button: (event.target as Element).closest('button')?.textContent ?? null,
+      closedLayer: (event.target as Element).closest('[aria-hidden="true"]') !== null,
+    }), true);
+  });
+  const { deletion, installation } = await openOverlappingConfirmations(page, context, { holdExits: true, visibleExit: true });
+  await expect(installation).toHaveCSS('transform', 'none');
+  await page.keyboard.press('Escape');
+  await expect(installation).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'heldConfirmationExits'))).toBeGreaterThan(0);
+  await page.waitForTimeout(750);
+  const before = await page.evaluate(() => {
+    const installation = document.querySelector('[role="alertdialog"][aria-label="Confirm install"]')!;
+    const deletion = document.querySelector('[role="alertdialog"][aria-label="Confirm deletion"]')!;
+    const button = (dialog: Element, label: string) => Array.from(dialog.querySelectorAll('button')).find(button => button.textContent === label)!;
+    const install = button(installation, 'Install').getBoundingClientRect();
+    const remove = button(deletion, 'Delete').getBoundingClientRect();
+    const overlap = { left: Math.max(install.left, remove.left), right: Math.min(install.right, remove.right),
+      top: Math.max(install.top, remove.top), bottom: Math.min(install.bottom, remove.bottom) };
+    const point = { x: (overlap.left + overlap.right) / 2, y: (overlap.top + overlap.bottom) / 2 };
+    const layer = installation.parentElement!;
+    const hit = document.elementFromPoint(point.x, point.y);
+    (Reflect.get(window, 'freshInstallClicks') as unknown[]).length = 0;
+    return { overlap, point, opacity: getComputedStyle(layer).opacity, pointerEvents: getComputedStyle(layer).pointerEvents,
+      hit: hit?.outerHTML.slice(0, 400), held: Reflect.get(window, 'heldConfirmationExits') };
+  });
+  expect(before.overlap.right).toBeGreaterThan(before.overlap.left);
+  expect(before.overlap.bottom).toBeGreaterThan(before.overlap.top);
+  expect(Number(before.opacity)).toBeGreaterThan(0);
+  expect(before.held).toBeGreaterThan(0);
+  await info.attach('visible-install-before-click', { body: JSON.stringify(before), contentType: 'application/json' });
+  await info.attach('visible-install-before-screen', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.mouse.click(before.point.x, before.point.y);
+  const clicks = await page.evaluate(() => Reflect.get(window, 'freshInstallClicks') as { trusted: boolean; detail: number; button: string | null; closedLayer: boolean }[]);
+  // If the wrong button fired, wait for its deletion to settle so the failure records actual data loss.
+  if (clicks.some(click => click.button === 'Delete')) await expect.poll(async () => (await storedPackRecords(page)).length).toBe(0);
+  const saved = await storedPackRecords(page);
+  await info.attach('visible-install-after-click', { body: JSON.stringify({ clicks, savedIds: saved.map(pack => pack.id) }), contentType: 'application/json' });
+  await info.attach('visible-install-after-screen', { body: await page.screenshot(), contentType: 'image/png' });
+  expect(saved.map(pack => pack.id)).toEqual(['saved-before-link']);
+  expect(clicks).toEqual([{ trusted: true, detail: 1, button: null, closedLayer: true }]);
+  await expect(deletion).toBeVisible();
+});
+
 for (const answer of ['Enter', 'Escape']) test(`overlapping confirmations give only the shared install dialog ${answer}`, async ({ page, context }, info) => {
   // A closed confirmation must hand over keys even while its fade-out cannot finish.
   const { opener, deletion, lowerCancel, installation } = await openOverlappingConfirmations(page, context, { holdExits: answer === 'Escape', focusLowerCancel: true });
@@ -53,7 +102,7 @@ for (const answer of ['Enter', 'Escape']) test(`overlapping confirmations give o
       message: 'no fade-out was held: holdConfirmationExits only sees exits run through Element.animate',
     }).toBeGreaterThan(0);
     await expect(page.locator('[role="alertdialog"][aria-label="Confirm install"]')).toHaveCount(1);
-    // While it is still painted, Enter must reach the deletion's Cancel, not the closed dialog.
+    // While its exit is still mounted, Enter must reach the deletion's Cancel, not the closed dialog.
     await expect(installation).toHaveCount(0);
     await expect(lowerCancel).toBeFocused();
     await page.keyboard.press('Enter');
@@ -283,9 +332,9 @@ async function connectStore(context: BrowserContext, firstHandshakeDelayMs = 0) 
 }
 
 /** Opens a saved pack's deletion, then lets the shared link's install confirmation open over it. */
-async function openOverlappingConfirmations(page: Page, context: BrowserContext, { holdExits = false, focusLowerCancel = false } = {}) {
+async function openOverlappingConfirmations(page: Page, context: BrowserContext, { holdExits = false, focusLowerCancel = false, visibleExit = false } = {}) {
   const database = await connectStore(context);
-  if (holdExits) await holdConfirmationExits(page);
+  if (holdExits) await holdConfirmationExits(page, { transparent: !visibleExit });
   await context.route(STORE_PACK_DOWNLOAD, route => route.fulfill({ body: readFileSync('e2e/fixtures/basic.uni'), contentType: 'application/octet-stream' }));
   await verifyDatabase(page);
   await seedSavedPacks(page, [{ id: 'saved-before-link', title: 'Saved before link', producerName: 'Tests', addedAt: 1 }]);

@@ -13,11 +13,12 @@ export async function observeConfirmationKeys(page: Page) {
 }
 
 /**
- * Pauses every confirmation's native fade-out, as a busy device can, so the dialog stays painted
- * after it closes. Clocks and the app stay real; `window.heldConfirmationExits` counts the holds.
+ * Holds the native exit without completing its lifecycle. Transparent exits reproduce an invisible
+ * layer; visible exits keep the original frames to check that painted controls cannot click through.
+ * Clocks and the app stay real; `window.heldConfirmationExits` counts the holds.
  */
-export async function holdConfirmationExits(page: Page) {
-  await page.addInitScript(() => {
+export async function holdConfirmationExits(page: Page, { transparent = true } = {}) {
+  await page.addInitScript(({ transparent }) => {
     let held = 0;
     Object.defineProperty(window, 'heldConfirmationExits', { get: () => held });
     const animate = Element.prototype.animate;
@@ -26,11 +27,14 @@ export async function holdConfirmationExits(page: Page) {
       const frames = (animation.effect as KeyframeEffect | null)?.getKeyframes();
       if (frames?.at(-1)?.opacity === '0' && this.querySelector(':scope > [role="alertdialog"]')) {
         held++;
-        queueMicrotask(() => animation.pause());
+        queueMicrotask(() => {
+          animation.pause();
+          if (transparent) (animation.effect as KeyframeEffect).setKeyframes([{ opacity: 0 }, { opacity: 0 }]);
+        });
       }
       return animation;
     };
-  });
+  }, { transparent });
 }
 
 /** Exercises the shared confirmation through native keys, including both ends of the tab order. */
@@ -108,6 +112,7 @@ export async function expectClosingConfirmationReleasesPointer(page: Page, label
   await expect(closed).toHaveCount(1);
   try {
     // Input release is independent of the covered control's entrance animation and click deadline.
+    await expect(closed.locator('..')).toHaveCSS('opacity', '0');
     await expect(closed.locator('..')).toHaveCSS('pointer-events', 'none');
     const samples = await target.evaluate(async element => {
       const samples = [];
