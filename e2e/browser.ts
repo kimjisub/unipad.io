@@ -169,18 +169,32 @@ declare global {
   interface Window { importPressAudio?: string; importPressContext?: AudioContext }
 }
 
-/** Presses an import button the way the app's own does: it starts a sound engine, then opens a file chooser. */
+/**
+ * Presses an import button the way the app's own does and returns once the sound engine it starts runs.
+ * The file chooser opens before that: in WebKit the engine was still suspended there 3 times in 4 and ran
+ * about 80 ms later, so closing the page at the chooser ended a start that had not finished. A refused start
+ * fails here at once, and one that never ends within the state wait, each with what the engine last reported.
+ */
 export async function pressImportOnce(page: Page, browserName: string) {
   const startsAudio = browserName !== 'firefox';
   await page.setContent(`<input type="file" accept=".zip,.uni" hidden><button onclick="press(this)">Import</button><script>
     function press(button) {
       if (${startsAudio}) {
-        new AudioContext({ latencyHint: 'interactive', sampleRate: 44100 }).resume();
+        const context = window.importPressContext = new AudioContext({ latencyHint: 'interactive', sampleRate: 44100 });
+        window.importPressAudio = 'resume pending';
+        context.resume().then(() => { window.importPressAudio = 'resumed'; }, error => { window.importPressAudio = 'resume refused: ' + error.name; });
       }
       button.previousSibling.click();
     }
   </script>`);
   await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Import', exact: true }).click()]);
+  if (startsAudio) {
+    // Both: the reply the app waits for, then the state the browser reports.
+    const reported = () => page.evaluate(() => window.importPressAudio === 'resumed' ? `resumed, ${window.importPressContext!.state}` : window.importPressAudio);
+    const message = 'the sound engine an import press starts did not run';
+    await expect.poll(reported, { timeout: stateTimeout, message }).toMatch(/^resumed, running$|^resume refused/);
+    expect(await reported(), message).toBe('resumed, running');
+  }
 }
 
 // Waits that check state, not speed. On a busy shared machine one browser round trip has stalled for 5-10 s,
