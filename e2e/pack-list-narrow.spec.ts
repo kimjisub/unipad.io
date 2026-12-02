@@ -300,7 +300,8 @@ for (const text of locales) {
         await expect(row.getByText('LED', { exact: true })).toHaveCSS('font-size', '11px');
         const bounds = await row.evaluate((el, label) => {
           const rowBox = el.getBoundingClientRect();
-          const badge = [...el.querySelectorAll('span')].find(span => span.textContent === label)!;
+          // A wrapper range also counts its dot and nested span as separate rectangles.
+          const badge = [...el.querySelectorAll('span')].find(span => span.childElementCount === 0 && span.textContent === label)!;
           const box = badge.getBoundingClientRect();
           const range = document.createRange();
           range.selectNodeContents(badge);
