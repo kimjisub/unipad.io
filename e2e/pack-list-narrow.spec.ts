@@ -348,7 +348,7 @@ for (const text of locales) {
           });
         });
         for (const label of [row.locator('svg').last(), row.getByText('LED', { exact: true }), row.getByText(text.locale === 'ko-KR' ? '자동재생' : 'Autoplay', { exact: true })]) {
-          await label.scrollIntoViewIfNeeded();
+          await label.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
           await expect(label).toBeInViewport({ ratio: 1 });
         }
         await testInfo.attach('bookmarked-pack', { body: await page.screenshot(), contentType: 'image/png' });
