@@ -112,7 +112,24 @@ function collectPageErrors(page: Page): PageErrors {
   return collected;
 }
 
-export const test = base.extend<{ checkedPage: PageErrors; firefoxLogsOnFailure: void }, { firefoxLogDir: string | undefined }>({
+export const test = base.extend<{ checkedPage: PageErrors; firefoxLogsOnFailure: void }, { firefoxLogDir: string | undefined; importPressReady: void }>({
+  // Pressing an import button starts a sound engine (prepareAudioContext, skipped in Firefox), then opens a file
+  // chooser. The first sound engine a browser starts launches its audio service: on a busy Mac the first press
+  // took 1.2-3.2 s in Chromium, against 0.2-0.6 s for each later one, and it fell inside the time limit of
+  // whichever test pressed an import button first. Press one per worker first, the same way: Playwright times
+  // worker fixtures apart from the tests, by the project's timeout.
+  importPressReady: [async ({ browser, browserName }, use) => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await page.setContent(`<input type="file" accept=".zip,.uni" hidden><button onclick="${browserName === 'firefox' ? ''
+        : "new AudioContext({ latencyHint: 'interactive', sampleRate: 44100 }).resume();"} this.previousSibling.click()">Import</button>`);
+      await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Import', exact: true }).click()]);
+    } finally {
+      await context.close();
+    }
+    await use();
+  }, { scope: 'worker', auto: true }],
   // One folder per worker: a worker launches one browser, and a failure starts the next worker.
   firefoxLogDir: [async ({ browserName }, use, workerInfo) => {
     if (!firefoxLogsEnabled(browserName)) return await use(undefined);
