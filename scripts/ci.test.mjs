@@ -97,7 +97,7 @@ test('Windows runs the shared playback tests with the shared setup', async () =>
   assert.match(windows, /runs-on: windows-2025/);
   assert.ok(windows.includes(`uses: ${setupAction}`), 'Windows must use the shared setup');
   const matrices = [...windows.matchAll(/'(\[\{"project":[^']+\])'/g)].map(([, json]) => JSON.parse(json));
-  const normal = matrices.find(jobs => jobs.every(job => !job.audio));
+  const normal = matrices.find(jobs => jobs.some(job => job.project === 'chromium'));
   assert.ok(normal, 'the normal Windows matrix must exist');
   const jobs = normal.map(({ project, shard, shards }) => `${project} ${shard}/${shards}`);
   // Firefox alone needs about 11 of the 15 minutes for these tests, so it runs them in two halves.
@@ -160,4 +160,17 @@ test('lint skips the browser failure evidence that a local browser test run leav
   for (const folder of ['test-results/', 'playwright-report/']) {
     assert.ok(await eslint.isPathIgnored(`${folder}trace/assets/index.js`), `pnpm lint must skip ${folder}`);
   }
+});
+
+
+test('Windows can isolate the home settings handover without changing normal coverage or retry limits', () => {
+  const windows = read('.github/workflows/playback-windows.yml');
+  assert.match(windows, /home_start_diagnostics:/);
+  assert.match(windows, /options: \['off', settings-only, home-file\]/);
+  const matrices = [...windows.matchAll(/'(\[\{"project":[^']+\])'/g)].map(([, json]) => JSON.parse(json));
+  assert.ok(matrices.some(jobs => jobs.length === 1 && jobs[0].project === 'firefox' && jobs[0].shards === 1));
+  assert.match(windows, /pnpm exec playwright test e2e\/home.spec.ts --project=firefox --grep 'a web press made while analytics'/);
+  assert.match(windows, /pnpm exec playwright test e2e\/home.spec.ts --project=firefox\s*$/m);
+  assert.doesNotMatch(windows, /--retries|--timeout|continue-on-error/);
+  assert.match(windows, /timeout-minutes: 15/);
 });

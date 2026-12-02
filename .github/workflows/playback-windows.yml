@@ -11,6 +11,12 @@ on:
         type: boolean
         default: false
 
+      home_start_diagnostics:
+        description: Isolate the home analytics handover, or include its preceding home tests
+        type: choice
+        options: ['off', settings-only, home-file]
+        default: 'off'
+
 permissions:
   contents: read
 
@@ -28,7 +34,7 @@ jobs:
       matrix:
         # The comparison uses the same runner, audio driver and repeat count on both native paths.
         # Normal Firefox keeps page scrolling; the stationary grid runs separately.
-        include: ${{ fromJSON(inputs.firefox_comparison && '[{"project":"firefox-grid","shard":1,"shards":1,"audio":"page"},{"project":"firefox-grid","shard":1,"shards":1,"audio":"broker"}]' || '[{"project":"chromium","shard":1,"shards":1},{"project":"chrome","shard":1,"shards":1},{"project":"msedge","shard":1,"shards":1},{"project":"firefox","shard":1,"shards":2},{"project":"firefox","shard":2,"shards":2},{"project":"firefox-grid","shard":1,"shards":1}]') }}
+        include: ${{ fromJSON(inputs.firefox_comparison && '[{"project":"firefox-grid","shard":1,"shards":1,"audio":"page"},{"project":"firefox-grid","shard":1,"shards":1,"audio":"broker"}]' || inputs.home_start_diagnostics && inputs.home_start_diagnostics != 'off' && '[{"project":"firefox","shard":1,"shards":1}]' || '[{"project":"chromium","shard":1,"shards":1},{"project":"chrome","shard":1,"shards":1},{"project":"msedge","shard":1,"shards":1},{"project":"firefox","shard":1,"shards":2},{"project":"firefox","shard":2,"shards":2},{"project":"firefox-grid","shard":1,"shards":1}]') }}
     env:
       NEXT_TELEMETRY_DISABLED: '1'
       NEXT_PUBLIC_FIREBASE_API_KEY: 'FAKE_CI_KEY_DO_NOT_USE'
@@ -40,6 +46,7 @@ jobs:
       NEXT_PUBLIC_FIREBASE_APP_ID: '1:000000000000:web:fake-ci-placeholder'
       NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: 'G-FAKE-CI'
       E2E_FIREFOX_AUDIO_PROCESS: ${{ matrix.audio || 'page' }}
+      HOME_START_DIAGNOSTICS: ${{ inputs.home_start_diagnostics || 'off' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,6 +94,10 @@ jobs:
         run: |
           if ('${{ inputs.firefox_comparison }}' -eq 'true') {
             pnpm exec playwright test e2e/rectangular-pad-layout.spec.ts --project=firefox-grid --grep 'phone: 8x8' --repeat-each=5
+          } elseif ($env:HOME_START_DIAGNOSTICS -eq 'settings-only') {
+            pnpm exec playwright test e2e/home.spec.ts --project=firefox --grep 'a web press made while analytics'
+          } elseif ($env:HOME_START_DIAGNOSTICS -eq 'home-file') {
+            pnpm exec playwright test e2e/home.spec.ts --project=firefox
           } else {
             pnpm exec playwright test e2e/play.spec.ts e2e/multi-touch.spec.ts e2e/pad-layout.spec.ts e2e/rectangular-pad-layout.spec.ts e2e/large-text.spec.ts e2e/home.spec.ts e2e/firefox-motion.spec.ts --project=${{ matrix.project }} --shard=${{ matrix.shard }}/${{ matrix.shards }}
           }
