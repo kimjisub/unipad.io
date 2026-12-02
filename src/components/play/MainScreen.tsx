@@ -797,7 +797,7 @@ function UnipackListItem({
       tabIndex={isTabStop ? 0 : -1}
       aria-label={packAccessibleName(pack) || undefined}
       aria-selected={isSelected}
-      className="flex h-[72px] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl overflow-hidden"
+      className="flex min-h-[72px] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl overflow-hidden"
       onClick={onClick}
       onDoubleClick={onDoubleClick}
     >
@@ -805,7 +805,7 @@ function UnipackListItem({
           cannot hold controls, and Enter on the row plays the pack. */}
       <motion.div
         aria-hidden
-        className="shrink-0 h-full flex items-center justify-center gap-1.5 rounded-l-xl overflow-hidden"
+        className="shrink-0 self-stretch flex items-center justify-center gap-1.5 rounded-l-xl overflow-hidden"
         style={{ background: 'var(--accent)' }}
         initial={false}
         animate={{
@@ -831,7 +831,7 @@ function UnipackListItem({
       </motion.div>
 
       {/* Content area */}
-      <div className={`flex-1 flex items-center px-2 sm:px-4 min-w-0 transition-colors rounded-r-xl ${
+      <div className={`flex-1 flex items-center px-2 sm:px-4 py-1 min-w-0 transition-colors rounded-r-xl ${
         isSelected
           ? 'bg-accent/[0.08] border-y border-r border-accent/25'
           : 'bg-white/[0.02] border-y border-r border-transparent hover:bg-white/[0.04] hover:border-white/[0.08]'
@@ -850,7 +850,7 @@ function UnipackListItem({
           <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
             <span className={`text-xs truncate ${isSelected ? 'text-white/45' : 'text-white/35'}`}>{pack.producerName}</span>
           </div>
-          <div className="flex items-center gap-1 sm:gap-2 mt-0.5 whitespace-nowrap">
+          <div className="flex flex-wrap items-center gap-x-1 sm:gap-x-2 gap-y-0.5 mt-0.5 whitespace-nowrap">
             <span className="shrink-0 text-[10px] text-white/25">{t('chainCountShort', { count: pack.chain })}</span>
             {pack.bookmark && (
               <svg className="w-3 h-3 shrink-0 text-accent/60" fill="currentColor" viewBox="0 0 24 24">

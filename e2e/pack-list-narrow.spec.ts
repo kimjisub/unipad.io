@@ -324,34 +324,37 @@ for (const text of locales) {
       });
     }
 
-    test('bookmarked pack feature labels fit at 320px with 125% text', async ({ page }, testInfo) => {
-      await page.emulateMedia({ reducedMotion: 'reduce' });
-      await resize(page, { width: 320, height: 640 });
-      await page.goto('/play');
-      await seedSavedPacks(page, [{ id: 'labels', title: 'Selected pack', producerName: 'UniPad', addedAt: 1, bookmark: true }]);
-      await page.reload();
-      await page.addStyleTag({ content: 'html { font-size: 125% !important; }' });
-      const row = page.getByRole('option');
-      await row.click();
-      await expect(row).toHaveAttribute('aria-selected', 'true');
-      await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
-      const measurements = await row.evaluate(el => {
-        const row = el.getBoundingClientRect();
-        const labels = [...el.querySelectorAll('span')].filter(span => span.childElementCount === 0);
-        return labels.map(label => {
-          const range = document.createRange();
-          range.selectNodeContents(label);
-          return { text: label.textContent, inside: [...range.getClientRects()].every(rect =>
-            rect.left >= row.left && rect.right <= row.right && rect.top >= row.top && rect.bottom <= row.bottom) };
+    for (const textScale of [100, 125, 140, 150, 200]) {
+      test(`bookmarked pack feature labels fit at 320px with ${textScale}% text`, async ({ page }, testInfo) => {
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await resize(page, { width: 320, height: 640 });
+        await page.goto('/play');
+        await seedSavedPacks(page, [{ id: 'labels', title: 'Selected pack', producerName: 'UniPad', addedAt: 1, bookmark: true }]);
+        await page.reload();
+        await page.addStyleTag({ content: `html { font-size: ${textScale}% !important; }` });
+        const row = page.getByRole('option');
+        await row.click();
+        await expect(row).toHaveAttribute('aria-selected', 'true');
+        await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+        const measurements = await row.evaluate(el => {
+          const row = el.getBoundingClientRect();
+          const labels = [...el.querySelectorAll('span')].filter(span => span.childElementCount === 0);
+          return labels.map(label => {
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            return { text: label.textContent, inside: [...range.getClientRects()].every(rect =>
+              rect.left >= row.left && rect.right <= row.right && rect.top >= row.top && rect.bottom <= row.bottom) };
+          });
         });
+        await testInfo.attach('bookmarked-pack', { body: await page.screenshot(), contentType: 'image/png' });
+        await testInfo.attach('feature-label-bounds', { body: JSON.stringify(measurements), contentType: 'application/json' });
+        expect(measurements.length).toBeGreaterThanOrEqual(3);
+        expect(measurements.every(label => label.inside), JSON.stringify(measurements)).toBe(true);
+        const bookmark = await row.locator('svg').last().boundingBox();
+        expect(bookmark!.width, 'bookmark retains its icon width').toBeGreaterThanOrEqual(12);
+        if (textScale === 100) expect((await row.boundingBox())!.height, 'default row height').toBe(72);
       });
-      await testInfo.attach('bookmarked-pack', { body: await page.screenshot(), contentType: 'image/png' });
-      await testInfo.attach('feature-label-bounds', { body: JSON.stringify(measurements), contentType: 'application/json' });
-      expect(measurements.length).toBeGreaterThanOrEqual(3);
-      expect(measurements.every(label => label.inside), JSON.stringify(measurements)).toBe(true);
-      const bookmark = await row.locator('svg').last().boundingBox();
-      expect(bookmark!.width, 'bookmark retains its icon width').toBeGreaterThanOrEqual(12);
-    });
+    }
 
     test('empty actions stay within the list at 320px with 200% text', async ({ page }, testInfo) => {
       await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -500,7 +503,8 @@ for (const text of locales) {
           await expect(play).toBeInViewport({ ratio: 1 });
           expect(state, `play at ${viewport.width}x${viewport.height}`).toEqual({ inside: true, pressable: true });
           expect(search!.width, 'search box width').toBeGreaterThanOrEqual(180);
-          expect(pack!.height, 'first pack height').toBe(72);
+          if (textScale === 100) expect(pack!.height, 'default first pack height').toBe(72);
+          else expect(pack!.height, 'enlarged row grows with its content').toBeGreaterThanOrEqual(72);
           await expect(row).toBeInViewport({ ratio: 0.99 });
         }
         // A visible button must actually open the pack and start sound from a pad.
