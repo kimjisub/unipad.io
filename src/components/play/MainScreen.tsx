@@ -310,7 +310,7 @@ export function MainScreen({
             <>
               <div className="relative">
                 <button
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-xs text-white/50 transition-colors"
+                  className="flex items-center gap-1 px-2 md:px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-xs text-white/50 transition-colors"
                   onClick={() => setShowSortMenu(!showSortMenu)}
                 >
                   {sortLabels[sortMethod]}
