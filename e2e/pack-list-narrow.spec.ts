@@ -338,7 +338,8 @@ for (const text of locales) {
         await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
         const measurements = await row.evaluate(el => {
           const row = el.getBoundingClientRect();
-          const labels = [...el.querySelectorAll('span')].filter(span => span.childElementCount === 0);
+          // Creator names may intentionally use ellipsis; feature labels must remain whole.
+          const labels = [...el.querySelectorAll('span')].filter(span => span.childElementCount === 0 && !span.classList.contains('truncate'));
           return labels.map(label => {
             const range = document.createRange();
             range.selectNodeContents(label);
@@ -346,6 +347,10 @@ for (const text of locales) {
               rect.left >= row.left && rect.right <= row.right && rect.top >= row.top && rect.bottom <= row.bottom) };
           });
         });
+        for (const label of [row.locator('svg').last(), row.getByText('LED', { exact: true }), row.getByText(text.locale === 'ko-KR' ? '자동재생' : 'Autoplay', { exact: true })]) {
+          await label.scrollIntoViewIfNeeded();
+          await expect(label).toBeInViewport({ ratio: 1 });
+        }
         await testInfo.attach('bookmarked-pack', { body: await page.screenshot(), contentType: 'image/png' });
         await testInfo.attach('feature-label-bounds', { body: JSON.stringify(measurements), contentType: 'application/json' });
         expect(measurements.length).toBeGreaterThanOrEqual(3);
@@ -505,7 +510,8 @@ for (const text of locales) {
           expect(search!.width, 'search box width').toBeGreaterThanOrEqual(180);
           if (textScale === 100) expect(pack!.height, 'default first pack height').toBe(72);
           else expect(pack!.height, 'enlarged row grows with its content').toBeGreaterThanOrEqual(72);
-          await expect(row).toBeInViewport({ ratio: 0.99 });
+          // Enlarged rows can scroll inside the list; their complete feature labels are checked above.
+          await expect(row).toBeInViewport({ ratio: textScale === 100 ? 0.99 : 0.1 });
         }
         // A visible button must actually open the pack and start sound from a pad.
         const decoded = await page.evaluate(() => window.browserProbe.audio.decoded.length);
