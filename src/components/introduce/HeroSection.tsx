@@ -1,6 +1,7 @@
 import { ArrowRight, Play, Star } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
+import { HomeStartClicks } from '@/components/introduce/HomeStartClicks';
 import { LaunchpadDemo } from '@/components/introduce/LaunchpadDemo';
 import { LARGE_BUTTON_CLASS, StoreButtons } from '@/components/introduce/StoreButtons';
 import { Link } from '@/i18n/navigation';
@@ -9,6 +10,7 @@ import { GET_STARTED_PATH } from '@/lib/constants';
 /**
  * 첫 화면 윗부분. 제목·설명·세 시작 버튼은 서버에서 그려 움직임 없이 처음부터 보이고,
  * 스크립트가 꺼져 있어도 그대로 쓸 수 있다. 패드 그림만 브라우저에서 움직인다.
+ * 세 시작 버튼을 누른 것은 브라우저에서 분석 기록으로 남긴다(HomeStartClicks).
  */
 export const HeroSection = () => {
 	const t = useTranslations('hero');
@@ -40,6 +42,7 @@ export const HeroSection = () => {
 					<div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
 						<Link
 							href="/play"
+							data-start-link="web"
 							className={`${LARGE_BUTTON_CLASS} bg-accent px-5 text-accent-foreground hover:bg-accent/90 sm:px-6`}
 						>
 							<Play className="h-[1.125rem] w-[1.125rem] shrink-0 fill-current" aria-hidden />
@@ -74,6 +77,7 @@ export const HeroSection = () => {
 					<LaunchpadDemo hint={t('tryPads')} />
 				</div>
 			</div>
+			<HomeStartClicks rootId="hero" />
 		</section>
 	);
 };

@@ -262,3 +262,108 @@ test.describe('without scripts', () => {
     await expect(page.locator('#faq').getByRole('heading', { level: 2 })).toBeVisible();
   });
 });
+
+test.describe('start button presses on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, locale: 'ko-KR' });
+
+  const EVENTS_KEY = 'e2e:home-start-events';
+  const storeHosts = /^https:\/\/(play\.google\.com|apps\.apple\.com)\//;
+
+  /**
+   * Keeps every home start event Firebase hands to gtag in session storage: the web button opens /play
+   * as a new document, and the record must be made before the home page goes away. Only the event name
+   * and the names of its parameters are kept. `failing` makes gtag throw on those events instead.
+   */
+  async function prepare(page: Page, { failing = false } = {}) {
+    await page.addInitScript(({ key, failing }) => {
+      // Registered on the window, so it runs after every handler on the page.
+      addEventListener('click', event => {
+        const link = (event.target as Element).closest('a');
+        Reflect.set(window, 'lastPress', { href: link?.href, cancelled: event.defaultPrevented });
+      });
+      const layer: IArguments[] = ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ??= []);
+      const push = layer.push.bind(layer);
+      layer.push = (...entries: IArguments[]) => {
+        for (const entry of entries) {
+          const [command, name, params] = Array.from(entry);
+          if (command !== 'event' || typeof name !== 'string' || !name.startsWith('home_')) continue;
+          if (failing) throw new Error(`analytics failed: ${name}`);
+          const events = JSON.parse(sessionStorage.getItem(key) ?? '[]');
+          events.push({ name, params: Object.keys((params as object | undefined) ?? {}).sort() });
+          sessionStorage.setItem(key, JSON.stringify(events));
+        }
+        return push(...entries);
+      };
+    }, { key: EVENTS_KEY, failing });
+    // The stores open in a new tab; answer them locally so nothing leaves the test.
+    await page.context().route(storeHosts, route => route.fulfill({ contentType: 'text/html', body: '<title>store</title>' }));
+  }
+
+  const recorded = (page: Page) => page.evaluate(key => JSON.parse(sessionStorage.getItem(key) ?? '[]') as { name: string; params: string[] }[], EVENTS_KEY);
+
+  /** The page view is logged once analytics has started, after the page's scripts took over its links. */
+  const pageViewLogged = (page: Page) => expect.poll(() => page.evaluate(() =>
+    ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? [])
+      .some(entry => entry[0] === 'event' && entry[1] === 'page_view')), {
+    message: 'No page view was queued. Build with the fake Firebase configuration in the README.',
+  }).toBe(true);
+
+  /**
+   * Presses a store button and checks the press went through: the browser saw it uncancelled, and the store
+   * opened in a new page. Playwright's WebKit opens no page for a link to a new tab at all (tried 2026-12-02,
+   * with and without `noopener`), so there only the first part is checked.
+   */
+  async function openStore(page: Page, link: ReturnType<Page['locator']>, url: string, browserName: string) {
+    const opening = browserName === 'webkit' ? undefined : page.context().waitForEvent('page');
+    await link.click();
+    expect(await page.evaluate(() => Reflect.get(window, 'lastPress'))).toEqual({ href: url, cancelled: false });
+    if (!opening) return;
+    const opened = await opening;
+    await expect(opened).toHaveURL(url);
+    await opened.close();
+  }
+
+  test('each press of the three start buttons is recorded once, and only on the first screen', async ({ page, checkedPage, browserName }) => {
+    await prepare(page);
+    await page.goto('/');
+    await pageViewLogged(page);
+    const c = heroControls(page, locales[0]);
+
+    // The same store buttons further down the page are not the first screen's.
+    await openStore(page, page.locator('#cta').getByRole('link', { name: /Google Play/ }), GOOGLE_PLAY_URL, browserName);
+    await openStore(page, c.googlePlay, GOOGLE_PLAY_URL, browserName);
+    await openStore(page, c.appStore, APP_STORE_URL, browserName);
+    await expect.poll(() => recorded(page).then(events => events.map(e => e.name)))
+      .toEqual(['home_google_play_click', 'home_app_store_click']);
+
+    await checkedPage.navigate(() => c.play.click(), { waitForDocument: true });
+    await expect(page).toHaveURL('/play');
+    // Nothing but the event's destination goes with it: no address, pack or identifier.
+    expect(await recorded(page)).toEqual([
+      { name: 'home_google_play_click', params: ['send_to'] },
+      { name: 'home_app_store_click', params: ['send_to'] },
+      { name: 'home_web_click', params: ['send_to'] },
+    ]);
+  });
+
+  for (const condition of ['blocked', 'failing'] as const) {
+    test(`with analytics ${condition}, the three start buttons still go to their destinations`, async ({ page, context, checkedPage, browserName }) => {
+      if (condition === 'blocked') {
+        // As a blocker does: no request reaches Firebase or Google Analytics.
+        await context.route(/^https:\/\/([a-z0-9-]+\.)*(googleapis\.com|googletagmanager\.com|google-analytics\.com)\//,
+          route => route.abort('blockedbyclient'));
+      }
+      await prepare(page, { failing: condition === 'failing' });
+      await page.goto('/');
+      // Firebase still queues events with its built-in settings when its servers are unreachable,
+      // so the page view also shows here that the page's scripts took over the links.
+      await pageViewLogged(page);
+      const c = heroControls(page, locales[0]);
+
+      await openStore(page, c.googlePlay, GOOGLE_PLAY_URL, browserName);
+      await openStore(page, c.appStore, APP_STORE_URL, browserName);
+      await checkedPage.navigate(() => c.play.click(), { waitForDocument: true });
+      await expect(page).toHaveURL('/play');
+    });
+  }
+});
