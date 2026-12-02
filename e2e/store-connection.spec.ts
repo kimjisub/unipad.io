@@ -105,7 +105,10 @@ for (const holdExits of [false, true]) test(`a slow second click after the closi
   expect(clicks.map(click => click.detail)).toEqual([1, 2]);
   expect(clicks[1].time - clicks[0].time).toBeGreaterThanOrEqual(500);
   if (holdExits) {
-    expect(await page.evaluate(() => Reflect.get(window, 'heldConfirmationExits'))).toBeGreaterThan(0);
+    // The exit starts on Motion's next frame, which can arrive after both clicks return.
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'heldConfirmationExits')), {
+      message: 'the native confirmation fade-out must actually be held',
+    }).toBeGreaterThan(0);
     await expect(page.locator('[role="alertdialog"][aria-label="Confirm install"]')).toHaveCount(1);
   }
   await expect(deletion).toBeVisible();
