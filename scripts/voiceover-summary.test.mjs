@@ -9,7 +9,7 @@ function summarize(attempts) {
   const folder = mkdtempSync(join(tmpdir(), 'reader-summary-'));
   try {
     const report = { errors: [], suites: [{ specs: [{ title: 'Notice', tests: [{ projectName: 'webkit', results: attempts.map(([status, phase], retry) => ({
-      status, retry, duration: 12, attachments: [{ name: 'reader-attempt', body: Buffer.from(JSON.stringify({ phase })).toString('base64') }],
+      status, retry, duration: 12, attachments: [{ name: 'reader-observation', body: Buffer.from(JSON.stringify({ phase })).toString('base64') }],
     })) }] }] }] };
     const path = join(folder, 'results.json');
     writeFileSync(path, JSON.stringify(report));

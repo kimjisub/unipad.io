@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { macOSActivateId, MacOSKeyCodes } from '@guidepup/guidepup';
 import type { VoiceOverPlaywright } from '@guidepup/playwright';
 import type { Page, TestInfo } from '@playwright/test';
+import { capturePageProbe } from './voiceover-probe-process';
 
 export interface EntryDriver {
   prepare(): Promise<string>;
@@ -28,8 +29,8 @@ export class ReaderEntryError extends Error {
 }
 
 /** Re-send only the cursor synchronization, never the application assertions or the whole test. */
-export async function enterReaderPage(driver: EntryDriver, { timeout, now = Date.now, wait = () => new Promise<void>(resolve => setTimeout(resolve, 250)) }: {
-  timeout: number; now?: () => number; wait?: () => Promise<void>;
+export async function enterReaderPage(driver: EntryDriver, { timeout, now = Date.now, wait = ms => new Promise<void>(resolve => setTimeout(resolve, ms)) }: {
+  timeout: number; now?: () => number; wait?: (ms: number) => Promise<void>;
 }): Promise<EntryRecord> {
   const start = now();
   const record: EntryRecord = { status: 'failed', elapsedMs: 0, observations: [] };
@@ -40,16 +41,21 @@ export async function enterReaderPage(driver: EntryDriver, { timeout, now = Date
     // Confirm the prepared page within its existing state limit. Native Chromium entry keeps
     // Guidepup's original search limits and the test's unchanged overall deadline.
     const ready = now();
+    const remaining = () => {
+      const ms = timeout - (now() - ready);
+      if (ms <= 0) throw new Error(`Page probe was not read within ${timeout} ms`);
+      return ms;
+    };
     while (now() - ready < timeout) {
-      await driver.focus(Math.max(1, timeout - (now() - ready)));
-      await driver.move(Math.max(1, timeout - (now() - ready)));
+      await driver.focus(remaining());
+      await driver.move(remaining());
       const item = await driver.read();
       record.observations.push({ elapsedMs: now() - start, item });
       if (item.includes(marker) && now() - ready < timeout) {
         record.status = 'entered';
         break;
       }
-      await wait();
+      await wait(Math.min(250, remaining()));
     }
     if (record.status !== 'entered') throw new Error(`Page probe was not read within ${timeout} ms`);
   } catch (error) {
@@ -73,9 +79,10 @@ export async function enterReaderPage(driver: EntryDriver, { timeout, now = Date
 const applicationIds = { chromium: 'com.google.chrome.for.testing', webkit: 'org.webkit.Playwright', firefox: 'org.mozilla.nightlyunofficial' };
 
 /** A temporary focus target proves this page's accessibility tree is reachable, independent of app copy. */
-export function pageEntryDriver(page: Page, voiceOver: VoiceOverPlaywright, browser: keyof typeof applicationIds, activateApplication = macOSActivateId): EntryDriver {
+export function pageEntryDriver(page: Page, voiceOver: VoiceOverPlaywright, browser: keyof typeof applicationIds, activateApplication = macOSActivateId, captureProbe = capturePageProbe): EntryDriver {
   const id = `reader-entry-${randomUUID()}`;
   const marker = `Reader entry ${id.slice(-8)}`;
+  let item = '';
   return {
     async prepare() {
       if (browser === 'chromium') {
@@ -100,10 +107,11 @@ export function pageEntryDriver(page: Page, voiceOver: VoiceOverPlaywright, brow
     },
     async focus(remaining) { await page.locator(`[id="${id}"]`).focus({ timeout: remaining }); },
     async move(remaining) {
-      // Guidepup 0.40 counts total attempts here: zero skips the command entirely.
-      await voiceOver.perform(voiceOver.keyboardCommands.moveCursorToKeyboardFocus, { capture: true, retries: 1, timeout: remaining });
+      // Guidepup does not pass the command timeout to its internal item/speech collectors.
+      // Isolate that queue so a deadline kills and reaps collectors and native subprocesses.
+      item = await captureProbe(remaining);
     },
-    read: () => voiceOver.itemText(),
+    read: async () => item,
     async cleanup() { await page.evaluate(id => document.getElementById(id)?.remove(), id); },
   };
 }
@@ -119,14 +127,16 @@ export async function recordReaderEntry(enter: () => Promise<void>, info: TestIn
   info.annotations.push({ type: 'reader-entered' });
 }
 
-export async function attachReaderAttempt(info: TestInfo, dryRun: boolean) {
+export async function attachReaderObservation(info: TestInfo, dryRun: boolean) {
   const entered = info.annotations.some(a => a.type === 'reader-entered');
   const started = info.annotations.some(a => a.type === 'reader-entry-started');
-  await info.attach('reader-attempt', {
+  await info.attach('reader-observation', {
     body: JSON.stringify({
-      dryRun, retry: info.retry, status: info.status, durationMs: info.duration,
+      // afterEach precedes fixture teardown. Only the runner knows the final verdict.
+      stage: 'afterEach-before-fixture-teardown',
+      finalResult: 'Playwright JSON: spec.id = testId, test.projectName = project, result.retry = retry; final status, duration, errors',
+      dryRun, testId: info.testId, project: info.project.name, retry: info.retry,
       phase: readerFailurePhase(entered, started), entered,
-      errors: info.errors.map(error => error.message),
     }, null, 2),
     contentType: 'application/json',
   });

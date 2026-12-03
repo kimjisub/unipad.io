@@ -11,6 +11,7 @@ on:
       - 'e2e/audio-gate.ts'
       - 'e2e/*.voiceover.spec.ts'
       - 'e2e/voiceover-entry.ts'
+      - 'e2e/voiceover-probe*'
       - 'scripts/voiceover-summary.mjs'
       - 'playwright.voiceover.config.ts'
       - '.github/workflows/voiceover.yml'

@@ -13,10 +13,10 @@ function summarize(suites) {
         else if (results.length > 1 || last.retry > 0) counts.retryPass++;
         else counts.firstPass++;
         for (const result of results) {
-          const attachment = result.attachments?.find(a => a.name === 'reader-attempt');
+          const attachment = result.attachments?.find(a => a.name === 'reader-observation');
           const attempt = attachment?.body ? JSON.parse(Buffer.from(attachment.body, 'base64').toString())
             : attachment?.path ? JSON.parse(readFileSync(attachment.path, 'utf8')) : null;
-          console.log(`${test.projectName}: ${spec.title}; attempt ${result.retry + 1}; ${result.status}; ${result.duration} ms; phase: ${attempt?.phase ?? 'unrecorded'}`);
+          console.log(`${test.projectName}: ${spec.title}; attempt ${result.retry + 1}; ${result.status}; ${result.duration} ms; observed phase: ${attempt?.phase ?? 'unrecorded'}; errors: ${(result.errors ?? []).map(e => e.message).join('; ')}`);
         }
       }
     }

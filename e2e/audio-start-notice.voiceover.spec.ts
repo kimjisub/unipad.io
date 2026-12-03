@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { expect, expectPads, installBrowserProbe, stateTimeout } from './browser';
 import { openBasicWith } from './basic-pack';
 import { freezeClock, installAudioGate, notice, noticeAnnouncements, recordNoticeAnnouncements } from './audio-gate';
-import { enterReaderPage, pageEntryDriver, ReaderEntryError, recordReaderEntry, attachReaderAttempt } from './voiceover-entry';
+import { enterReaderPage, pageEntryDriver, ReaderEntryError, recordReaderEntry, attachReaderObservation } from './voiceover-entry';
 import en from '../src/i18n/messages/en.json';
 import ko from '../src/i18n/messages/ko.json';
 
@@ -395,7 +395,7 @@ async function enterPage(reader: Reader, info: TestInfo) {
 }
 
 const readerTest = dry ? plainTest : voiceOverTest;
-readerTest.afterEach(async ({}, info) => { await attachReaderAttempt(info, dry); });
+readerTest.afterEach(async ({}, info) => { await attachReaderObservation(info, dry); });
 
 for (const locale of ['en-US', 'ko-KR'] as const) {
   if (dry) {

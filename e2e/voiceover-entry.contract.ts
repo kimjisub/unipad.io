@@ -1,9 +1,19 @@
 // Fault injection for the entry/reporting boundary. No browser or real screen reader is started.
-import { test, expect } from '@playwright/test';
-import { enterReaderPage, recordReaderEntry, attachReaderAttempt } from './voiceover-entry';
+import { test as base, expect } from '@playwright/test';
+import { enterReaderPage, recordReaderEntry, attachReaderObservation } from './voiceover-entry';
 
-test.afterEach(async ({}, info) => { await attachReaderAttempt(info, true); });
-for (const fault of ['none', 'entry', 'app'] as const) {
+const test = base.extend<{ teardownFault: void }>({
+  teardownFault: [async ({}, use, info) => {
+    await use();
+    if (info.title === 'injected teardown') {
+      await new Promise(resolve => setTimeout(resolve, 10));
+      throw new Error('injected fixture teardown failure');
+    }
+  }, { auto: true }],
+});
+
+test.afterEach(async ({}, info) => { await attachReaderObservation(info, true); });
+for (const fault of ['none', 'entry', 'app', 'teardown'] as const) {
   test(`injected ${fault}`, async ({}, info) => {
     let time = 0;
     const driver = {
