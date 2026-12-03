@@ -135,6 +135,7 @@ for (const state of ['hidden', 'offline'] as const) {
         expiresAt: now + 86400000, completedAt: now, attempts: [] }]));
       const request = navigator.locks.request.bind(navigator.locks);
       let locks = 0;
+      Object.defineProperty(window, 'reportLockCount', { get: () => locks });
       navigator.locks.request = ((name: string, options: LockOptions | LockGrantedCallback<unknown>, callback?: LockGrantedCallback<unknown>) => {
         const work = typeof options === 'function' ? options : callback!;
         const wrapped: LockGrantedCallback<unknown> = async lock => {
@@ -149,7 +150,16 @@ for (const state of ['hidden', 'offline'] as const) {
       }) as typeof navigator.locks.request;
     }, { key: KEY, code: CODE });
     const f = await setup(page);
-    await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, 'releaseReportLock'))).toBe('function');
+    // A retry is triggered by page use, including a browser that first mounted the page hidden.
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    try {
+      await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, 'releaseReportLock'))).toBe('function');
+    } finally {
+      await info.attach('lock-preparation', { body: JSON.stringify(await page.evaluate(key => ({
+        locks: Reflect.get(window, 'reportLockCount'), visible: document.visibilityState, online: navigator.onLine,
+        queue: localStorage.getItem(key),
+      }), KEY)), contentType: 'application/json' });
+    }
     await page.evaluate(state => {
       if (state === 'hidden') Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
       else Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
