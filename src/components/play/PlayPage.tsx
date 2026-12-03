@@ -918,6 +918,10 @@ export function PlayPage() {
       const zipData = await downloadStoreItem(item, (percent) => {
         setStoreProgress(percent);
       }, controller.signal);
+      controller.signal.throwIfAborted();
+      // Parsing and saving cannot be canceled. End cancellation before either starts.
+      storeDownloadAbortRef.current = null;
+      setStoreDownloadCancellable(false);
       const parsed = await runStoreDownloadStep('invalid_pack', () => readUniPackMetadata(zipData));
 
       await runStoreDownloadStep('storage', () => saveStoreUniPack(zipData, {
@@ -928,8 +932,6 @@ export function PlayPage() {
         ledCount: parsed.ledCount,
         storeCode: item.code,
       }));
-      storeDownloadAbortRef.current = null;
-      setStoreDownloadCancellable(false);
       reportSaved();
 
       await refreshLists();

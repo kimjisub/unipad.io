@@ -101,10 +101,13 @@ async function setup(page: Page, options: { issue?: 'disabled' | 'fail'; loseRep
   if (options.failure === 'storage' || options.failure === 'refresh') await page.addInitScript(failure => {
     const put = IDBObjectStore.prototype.put;
     let saved = false;
-    const getAll = IDBObjectStore.prototype.getAll;
-    IDBObjectStore.prototype.getAll = function (...args: Parameters<typeof getAll>) {
-      if (failure === 'refresh' && saved && this.name === 'unipackMetadata') throw new DOMException('List unavailable', 'UnknownError');
-      return Reflect.apply(getAll, this, args);
+    const openCursor = IDBIndex.prototype.openCursor;
+    IDBIndex.prototype.openCursor = function (...args: Parameters<typeof openCursor>) {
+      if (failure === 'refresh' && saved && this.objectStore.name === 'unipackMetadata') {
+        Object.assign(window, { savedListErrorInjected: true });
+        throw new DOMException('List unavailable', 'UnknownError');
+      }
+      return Reflect.apply(openCursor, this, args);
     };
     IDBObjectStore.prototype.put = function (...args: Parameters<typeof put>) {
       if (this.name === 'unipacks') {
@@ -271,13 +274,59 @@ test('storage commit ends cancellation while the receipt and saved list are pend
   await info.attach('saved-after-list-refresh', { body: await page.screenshot(), contentType: 'image/png' });
 });
 
-test('failed list refresh does not cancel an already saved pack completion', async ({ page }) => {
+test('an active archive save has ended cancellation and reports the committed pack once', async ({ page }, info) => {
+  const f = await setup(page);
+  await page.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args: Parameters<typeof transaction>) {
+      const tx = Reflect.apply(transaction, this, args);
+      if (args[1] === 'readwrite' && tx.objectStoreNames.contains('unipacks')) {
+        let hold = true;
+        Object.assign(window, { saveTransactionPending: true, releaseSaveTransaction: () => { hold = false; } });
+        // Keep the real write transaction alive with native reads, without replacing its writes or commit.
+        const keepAlive = () => {
+          if (!hold) return;
+          tx.objectStore('unipacks').get('__save_keepalive__').onsuccess = keepAlive;
+        };
+        keepAlive();
+        tx.addEventListener('complete', () => Object.assign(window, { saveTransactionPending: false }));
+      }
+      return tx;
+    };
+  });
+  await f.row.getByRole('button', { name: 'Download', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'saveTransactionPending'))).toBe(true);
+  const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+  try {
+    await expect.soft(cancel).toHaveCount(0);
+    // On the previous implementation this cancels reporting while the native write still commits.
+    if (await cancel.isVisible()) await cancel.click();
+    await info.attach('active-save-cancellation-ended', { body: await page.screenshot(), contentType: 'image/png' });
+  } finally {
+    await page.evaluate(() => Reflect.get(window, 'releaseSaveTransaction')());
+  }
+  await expect(page.getByText('Downloaded: Browser Test Pack')).toBeVisible();
+  await expect.poll(() => f.calls.filter(call => call.url === 'completeDownload').length).toBe(1);
+  expect(await archiveCount(page)).toBe(1);
+  await expect.poll(() => queue(page)).toEqual([]);
+  expect(f.forbidden).toEqual([]);
+  await info.attach('active-save-completion', { body: JSON.stringify({ saved: await archiveCount(page),
+    calls: f.calls, queue: await queue(page), forbidden: f.forbidden }), contentType: 'application/json' });
+  await info.attach('active-save-completed', { body: await page.screenshot(), contentType: 'image/png' });
+});
+
+test('failed list refresh does not cancel an already saved pack completion', async ({ page }, info) => {
   const f = await setup(page, { failure: 'refresh' });
   await f.row.getByRole('button', { name: 'Download', exact: true }).click();
   await expect(page.getByText('Downloaded: Browser Test Pack')).toBeVisible();
+  expect(await page.evaluate(() => Reflect.get(window, 'savedListErrorInjected'))).toBe(true);
   await expect.poll(f.count).toBe(2);
+  expect(await archiveCount(page)).toBe(1);
+  expect(f.calls.filter(c => c.url === 'completeDownload')).toHaveLength(1);
   expect(f.calls.find(c => c.url === 'completeDownload')?.saved).toBe(1);
   expect(f.forbidden).toEqual([]);
+  await info.attach('failed-list-refresh', { body: JSON.stringify({ injected: true,
+    saved: await archiveCount(page), calls: f.calls, forbidden: f.forbidden }), contentType: 'application/json' });
 });
 
 test('lost completion response persists through closing the tab and retries the same receipt once after a minute', async ({ page, context }, info) => {
@@ -321,6 +370,7 @@ test('canceling a download does not send a completion', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click(); release();
   await expect(f.row.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+  expect(await archiveCount(page)).toBe(0);
   expect(f.calls.map(c => c.url)).toEqual(['issueDownloadReceipt']);
   expect(await queue(page)).toEqual([]); expect(await f.count()).toBe(1); expect(f.forbidden).toEqual([]);
 });
