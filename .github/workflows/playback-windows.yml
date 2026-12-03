@@ -60,6 +60,9 @@ jobs:
           ref: ${{ inputs.isolated_home_sha || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-web
+      - name: Test isolated workflow control paths
+        if: matrix.project == 'chromium'
+        run: node --import tsx --test scripts/windows-isolation.test.mjs
       - name: Prepare isolated evidence config
         if: inputs.isolated_home_sha != ''
         run: |
@@ -131,7 +134,13 @@ jobs:
             } | ConvertTo-Json | Set-Content isolation-evidence/execution.json
             pnpm exec playwright test e2e/home.spec.ts --config=playwright.isolated.config.ts --project=firefox --grep 'with analytics failing, the three start buttons still go to their destinations' --repeat-each=5
             $testExitCode = $LASTEXITCODE
-            @{ exitCode = $testExitCode } | ConvertTo-Json | Set-Content isolation-evidence/exit.json
+            try {
+              @{ exitCode = $testExitCode } | ConvertTo-Json | Set-Content isolation-evidence/exit.json
+            } catch {
+              # An evidence-write failure must not replace the browser's original failure code.
+              if ($testExitCode -eq 0) { throw }
+              Write-Warning "Could not save exit evidence: $_"
+            }
             exit $testExitCode
           } elseif ('${{ inputs.firefox_comparison }}' -eq 'true') {
             pnpm exec playwright test e2e/rectangular-pad-layout.spec.ts --project=firefox-grid --grep 'phone: 8x8' --repeat-each=5
