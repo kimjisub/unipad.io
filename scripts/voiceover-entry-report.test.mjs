@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 test('the real test runner preserves entry and app failures, attempt records and exit codes', () => {
-  const folder = mkdtempSync(join(process.env.PAPERCLIP_SCRATCH_DIR ?? tmpdir(), 'reader-contract-'));
+  const folder = mkdtempSync(join(tmpdir(), 'reader-contract-'));
   try {
     const reportPath = join(folder, 'results.json');
     const configPath = join(folder, 'config.json');

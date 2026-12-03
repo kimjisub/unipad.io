@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 function summarize(attempts) {
-  const folder = mkdtempSync(join(process.env.PAPERCLIP_SCRATCH_DIR ?? tmpdir(), 'reader-summary-'));
+  const folder = mkdtempSync(join(tmpdir(), 'reader-summary-'));
   try {
     const report = { errors: [], suites: [{ specs: [{ title: 'Notice', tests: [{ projectName: 'webkit', results: attempts.map(([status, phase], retry) => ({
       status, retry, duration: 12, attachments: [{ name: 'reader-attempt', body: Buffer.from(JSON.stringify({ phase })).toString('base64') }],
