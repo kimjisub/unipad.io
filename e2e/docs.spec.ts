@@ -170,7 +170,12 @@ for (const language of ['ko', 'en']) {
             // A native open popover must also return from the top layer into
             // its own paragraph/table cell, rather than painting over the page.
             expect(await panel.evaluate(element => {
-              const container = element.closest('td, p, li')!;
+              let container = element.parentElement!;
+              // MDX can render a standalone note directly inside the prose
+              // block, with no p/td/li around it. Find its real flow container.
+              while (getComputedStyle(container).display === 'inline' && container.parentElement) {
+                container = container.parentElement;
+              }
               const parent = container.getBoundingClientRect();
               return [...element.getClientRects()].every(rect => rect.left >= parent.left - 1
                 && rect.right <= parent.right + 1 && rect.top >= parent.top - 1
