@@ -511,3 +511,72 @@ for (const reopen of [false, true]) test(`a visible stalled exit keeps its point
     window.getComputedStyle = getComputedStyle;
   }
 }));
+
+for (const stalled of [false, true]) test(`the last closed dialog guards page clicks until a fresh click (stalled: ${stalled})`, async () => {
+  const run = async () => {
+    const calls = [];
+    const { AnimatePresence } = require('framer-motion');
+    const screen = open => React.createElement(NextIntlClientProvider, { locale: 'en', messages },
+      React.createElement('button', { onClick: event => calls.push(event.detail) }, 'Import'),
+      React.createElement(AnimatePresence, null, open && React.createElement(ConfirmDialog, {
+        message: 'Delete?', onConfirm() {}, onCancel() {},
+      })));
+    const view = render(screen(true));
+    const closingLayer = view.getByRole('alertdialog').parentElement;
+    view.rerender(screen(false));
+    const target = view.getByRole('button', { name: 'Import' });
+    if (stalled) {
+      assert.ok(closingLayer.isConnected);
+      fireEvent.mouseDown(closingLayer, { detail: 1 });
+      fireEvent.click(closingLayer, { detail: 1 });
+    }
+    for (const detail of [2, 3]) {
+      assert.equal(fireEvent.mouseDown(target, { detail }), false);
+      assert.equal(fireEvent.click(target, { detail }), false);
+      assert.equal(fireEvent.doubleClick(target, { detail }), false);
+    }
+    assert.deepEqual(calls, []);
+    assert.equal(fireEvent.click(target, { detail: 0 }), true, 'keyboard activation remains available');
+    assert.equal(fireEvent.click(target, { detail: 2 }), false, 'keyboard activation does not start a pointer sequence');
+    assert.equal(fireEvent.mouseDown(target, { detail: 1 }), true);
+    for (const detail of [1, 2, 3]) assert.equal(fireEvent.click(target, { detail }), true);
+    assert.equal(fireEvent.doubleClick(target, { detail: 2 }), true);
+    assert.deepEqual(calls, [0, 1, 2, 3]);
+  };
+  if (stalled) await withStalledExits(run);
+  else await run();
+});
+
+
+test('the page click guard leaves pointer input available and removes all listeners on a fresh click', () => {
+  fireEvent.mouseDown(document.body, { detail: 1 });
+  const watched = new Map();
+  const types = ['mousedown', 'click', 'dblclick'];
+  const { addEventListener, removeEventListener } = window;
+  window.addEventListener = function (type, listener, ...rest) {
+    if (types.includes(type)) watched.set(type, listener);
+    return addEventListener.call(this, type, listener, ...rest);
+  };
+  window.removeEventListener = function (type, listener, ...rest) {
+    if (watched.get(type) === listener) watched.delete(type);
+    return removeEventListener.call(this, type, listener, ...rest);
+  };
+  try {
+    const view = render(React.createElement(NextIntlClientProvider, { locale: 'en', messages },
+      React.createElement(ConfirmDialog, { message: 'Delete?', onConfirm() {}, onCancel() {} })));
+    view.unmount();
+    assert.deepEqual([...watched.keys()].sort(), types.toSorted());
+    for (const pointerType of ['mouse', 'touch']) {
+      assert.equal(fireEvent.pointerDown(document.body, { pointerType, detail: 2 }), true);
+      assert.equal(fireEvent.pointerUp(document.body, { pointerType, detail: 2 }), true);
+    }
+    assert.equal(fireEvent.click(document.body, { detail: 0 }), true);
+    assert.equal(watched.size, 3);
+    fireEvent.mouseDown(document.body, { detail: 1 });
+    assert.equal(watched.size, 0);
+    assert.equal(fireEvent.click(document.body, { detail: 2 }), true);
+  } finally {
+    window.addEventListener = addEventListener;
+    window.removeEventListener = removeEventListener;
+  }
+});

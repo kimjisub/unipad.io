@@ -281,3 +281,96 @@
 .font-inter {
   --font-sans: Inter, "Inter Fallback";
 }
+
+/* Inline documentation version notes */
+.version-note-trigger {
+  display: none;
+}
+
+/* Without popover support the copy remains in the normal reading order. */
+.version-note-content {
+  color: var(--muted-foreground);
+}
+
+@supports selector(:popover-open) {
+  .version-note {
+    display: inline;
+  }
+
+  .version-note-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    margin-inline: 4px;
+    vertical-align: middle;
+    border: 1px solid var(--muted-foreground);
+    border-radius: 9999px;
+    color: var(--muted-foreground);
+    background: var(--background);
+    cursor: pointer;
+  }
+
+  @media (pointer: coarse) {
+    .version-note-trigger {
+      width: 44px;
+      height: 44px;
+    }
+  }
+
+  .version-note-trigger:hover {
+    color: var(--foreground);
+  }
+
+  .version-note-trigger[aria-expanded='true'] {
+    color: var(--secondary);
+    border-color: currentColor;
+  }
+
+  .version-note-content {
+    position: fixed;
+    /* A readable native placement even before the positioning script loads. */
+    inset: 0;
+    margin: auto;
+    width: 22rem;
+    height: fit-content;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+    box-sizing: border-box;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    padding: 16px;
+    border: 1px solid var(--muted-foreground);
+    border-radius: 12px;
+    background: var(--card);
+    color: var(--foreground);
+    font-size: 0.875rem;
+    font-weight: 400;
+    line-height: 1.6;
+    text-align: start;
+  }
+
+  .version-note-content code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Screen and print share the same MDX copy, with separate presentations so an
+   already-open native top-layer popover cannot overlap the printed document. */
+.version-note-print {
+  display: none;
+}
+
+@media print {
+  .version-note-trigger,
+  .version-note-content {
+    display: none !important;
+  }
+
+  .version-note-print {
+    display: inline;
+  }
+}
