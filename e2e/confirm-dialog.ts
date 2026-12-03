@@ -148,13 +148,16 @@ export async function expectClosingConfirmationReleasesPointer(page: Page, label
     await expect(closed).toHaveCount(1);
   } finally {
     await info.attach('closed-confirmation-pointer-state', {
-      body: JSON.stringify(await closed.evaluate(dialog => ({
-        layerHidden: dialog.parentElement!.getAttribute('aria-hidden'),
-        pointerEvents: getComputedStyle(dialog.parentElement!).pointerEvents,
-        opacity: getComputedStyle(dialog.parentElement!).opacity,
-        inert: (dialog as HTMLElement).inert,
-        heldExits: Reflect.get(window, 'heldConfirmationExits'),
-      }))), contentType: 'application/json',
+      body: JSON.stringify(await closed.evaluateAll(dialogs => {
+        const dialog = dialogs[0];
+        return dialog ? {
+          layerHidden: dialog.parentElement!.getAttribute('aria-hidden'),
+          pointerEvents: getComputedStyle(dialog.parentElement!).pointerEvents,
+          opacity: getComputedStyle(dialog.parentElement!).opacity,
+          inert: (dialog as HTMLElement).inert,
+          heldExits: Reflect.get(window, 'heldConfirmationExits'),
+        } : { layer: 'absent', heldExits: Reflect.get(window, 'heldConfirmationExits') };
+      })), contentType: 'application/json',
     });
     if (screenshot) await info.attach('closed-confirmation-after-click', { body: await page.screenshot(), contentType: 'image/png' });
   }

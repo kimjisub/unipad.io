@@ -18,7 +18,26 @@ function Callout({
   );
 }
 
+function CreatorContact({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="creator-contact not-prose" aria-labelledby="creator-contact-heading">
+      <style>{`
+        .creator-contact { margin-top: 32px; padding: 24px; border: 1px solid #2A3650; border-radius: 12px; background: #1E2736; color: #FFFFFF; font-size: 1rem; line-height: 1.6; overflow-wrap: anywhere; }
+        .creator-contact h2 { font-size: 1.125em; line-height: 1.5; margin: 0 0 12px; color: #FFFFFF; font-weight: 700; }
+        .creator-contact p { margin: 0; color: #FFFFFF; }
+        .creator-contact .mail-phrase { display: inline-block; max-width: 100%; vertical-align: baseline; }
+        .creator-contact a { color: #FF8F00; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+        .creator-contact a:focus-visible { outline: 2px solid #FF8F00; outline-offset: 2px; border-radius: 2px; }
+        @media (max-width: 480px) { .creator-contact { padding: 16px; margin-top: 24px; } }
+      `}</style>
+      <h2 id="creator-contact-heading">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
 export const mdxComponents: MDXComponents = {
   Callout,
   VersionNote,
+  CreatorContact,
 };

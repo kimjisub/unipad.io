@@ -322,3 +322,62 @@ for (const language of ['ko', 'en']) {
     });
   });
 }
+
+for (const locale of ['ko', 'en']) {
+  for (const width of [390, 320]) {
+    for (const textScale of [1, 2]) {
+      test(`${locale} creator contact fits ${width}px with text at ${textScale * 100}%`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto(`/${locale}/docs/terms/usage`);
+        const title = locale === 'ko'
+          ? '스토어에 실린 팩의 제작자이신가요?'
+          : 'Is your pack listed in the UniPad Store?';
+        const contact = page.getByRole('region', { name: title });
+        await expect(contact).toBeVisible();
+        await expect(contact).toHaveCSS('background-color', 'rgb(30, 39, 54)');
+        await expect(contact).toHaveCSS('border-top-width', '1px');
+        await expect(contact.getByRole('heading', { name: title })).toHaveCSS('font-weight', '700');
+        await expect(contact.getByRole('heading', { name: title })).toBeVisible();
+        const link = contact.getByRole('link', { name: 'support@unipad.io' });
+        await expect(link).toHaveAttribute('href', 'mailto:support@unipad.io');
+        await expect(link).toHaveCSS('color', 'rgb(255, 143, 0)');
+        await expect(contact.getByRole('link')).toHaveCount(1);
+        await link.focus();
+        await expect(link).toBeFocused();
+        await expect(link).toHaveCSS('outline-color', 'rgb(255, 143, 0)');
+        if (textScale === 2) {
+          // Text-only enlargement: freeze computed sizes before changing any ancestor.
+          // This preserves viewport width and differs from whole-page browser zoom.
+          await page.locator('main').evaluate(main => {
+            const sizes = [main, ...main.querySelectorAll<HTMLElement>('*')].map(node => {
+              const style = getComputedStyle(node);
+              return { node, font: parseFloat(style.fontSize), line: parseFloat(style.lineHeight) };
+            });
+            for (const { node, font, line } of sizes) {
+              node.style.fontSize = `${font * 2}px`;
+              if (Number.isFinite(line)) node.style.lineHeight = `${line * 2}px`;
+            }
+          });
+        }
+        const overflow = await contact.evaluate(root => {
+          const bounds = root.getBoundingClientRect();
+          const clipped: string[] = [];
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          while (walker.nextNode()) {
+            const node = walker.currentNode;
+            if (!node.textContent?.trim()) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const rect of range.getClientRects()) {
+              if (rect.left < bounds.left || rect.right > bounds.right) clipped.push(node.textContent);
+            }
+          }
+          return { clipped, pageWidth: document.documentElement.scrollWidth, viewport: innerWidth };
+        });
+        expect(overflow.clipped, 'contact text stays inside its box').toEqual([]);
+        expect(overflow.pageWidth, 'no horizontal page scrolling').toBeLessThanOrEqual(overflow.viewport);
+        await expect(link).toBeVisible();
+      });
+    }
+  }
+}

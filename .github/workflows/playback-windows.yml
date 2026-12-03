@@ -11,6 +11,11 @@ on:
         type: boolean
         default: false
 
+      isolated_home_sha:
+        description: Full source commit SHA for five isolated Firefox analytics-failure home tests
+        type: string
+        default: ''
+
 permissions:
   contents: read
 
@@ -28,7 +33,7 @@ jobs:
       matrix:
         # The comparison uses the same runner, audio driver and repeat count on both native paths.
         # Normal Firefox keeps page scrolling; the stationary grid runs separately.
-        include: ${{ fromJSON(inputs.firefox_comparison && '[{"project":"firefox-grid","shard":1,"shards":1,"audio":"page"},{"project":"firefox-grid","shard":1,"shards":1,"audio":"broker"}]' || '[{"project":"chromium","shard":1,"shards":1},{"project":"chrome","shard":1,"shards":1},{"project":"msedge","shard":1,"shards":1},{"project":"firefox","shard":1,"shards":2},{"project":"firefox","shard":2,"shards":2},{"project":"firefox-grid","shard":1,"shards":1}]') }}
+        include: ${{ fromJSON(inputs.isolated_home_sha && '[{"project":"firefox","shard":1,"shards":1}]' || inputs.firefox_comparison && '[{"project":"firefox-grid","shard":1,"shards":1,"audio":"page"},{"project":"firefox-grid","shard":1,"shards":1,"audio":"broker"}]' || '[{"project":"chromium","shard":1,"shards":1},{"project":"chrome","shard":1,"shards":1},{"project":"msedge","shard":1,"shards":1},{"project":"firefox","shard":1,"shards":2},{"project":"firefox","shard":2,"shards":2},{"project":"firefox-grid","shard":1,"shards":1}]') }}
     env:
       NEXT_TELEMETRY_DISABLED: '1'
       NEXT_PUBLIC_FIREBASE_API_KEY: 'FAKE_CI_KEY_DO_NOT_USE'
@@ -41,10 +46,34 @@ jobs:
       NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: 'G-FAKE-CI'
       E2E_FIREFOX_AUDIO_PROCESS: ${{ matrix.audio || 'page' }}
     steps:
+      - name: Validate isolated source selection
+        if: inputs.isolated_home_sha != ''
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ inputs.isolated_home_sha }}
+          COMPARISON: ${{ inputs.firefox_comparison }}
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Expected a full lowercase commit SHA'; exit 1; }
+          [[ "$COMPARISON" != true ]] || { echo 'Choose isolation or audio comparison, not both'; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.isolated_home_sha || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-web
+      - name: Test isolated workflow control paths
+        if: matrix.project == 'chromium'
+        run: node --import tsx --test scripts/windows-isolation.test.mjs
+      - name: Prepare isolated evidence config
+        if: inputs.isolated_home_sha != ''
+        run: |
+          # These runner-only files are not app source. Keep the source/build guard intact.
+          $exclude = git rev-parse --git-path info/exclude
+          @('/playwright.isolated.config.ts', '/isolation-evidence/') | Add-Content $exclude
+          @'
+          import { defineConfig } from '@playwright/test';
+          import config from './playwright.config';
+          export default defineConfig(config, { use: { ...config.use, trace: 'on', screenshot: 'on' } });
+          '@ | Set-Content playwright.isolated.config.ts
       - name: Build
         run: pnpm build
       - name: Install Chromium
@@ -85,7 +114,35 @@ jobs:
       - name: Check playback, multi-touch and layout
         id: playback
         run: |
-          if ('${{ inputs.firefox_comparison }}' -eq 'true') {
+          if ('${{ inputs.isolated_home_sha }}' -ne '') {
+            # The imported source configuration keeps its assertion limits, browser options,
+            # workers and retries. The runner-only override retains successful evidence too.
+            New-Item -ItemType Directory -Force isolation-evidence | Out-Null
+            Copy-Item playwright.isolated.config.ts isolation-evidence/
+            Copy-Item .github/workflows/playback-windows.yml isolation-evidence/source-workflow.yml
+            $source = git rev-parse HEAD
+            if ($source -ne '${{ inputs.isolated_home_sha }}') { throw 'Checked-out source differs from the requested commit' }
+            @{
+              sourceSha = $source
+              workflowSha = '${{ github.workflow_sha }}'
+              workflowRef = '${{ github.workflow_ref }}'
+              runner = '${{ runner.os }}'
+              imageVersion = $env:ImageVersion
+              node = (node --version)
+              pnpm = (pnpm --version)
+              command = "pnpm exec playwright test e2e/home.spec.ts --config=playwright.isolated.config.ts --project=firefox --grep 'with analytics failing, the three start buttons still go to their destinations' --repeat-each=5"
+            } | ConvertTo-Json | Set-Content isolation-evidence/execution.json
+            pnpm exec playwright test e2e/home.spec.ts --config=playwright.isolated.config.ts --project=firefox --grep 'with analytics failing, the three start buttons still go to their destinations' --repeat-each=5
+            $testExitCode = $LASTEXITCODE
+            try {
+              @{ exitCode = $testExitCode } | ConvertTo-Json | Set-Content isolation-evidence/exit.json
+            } catch {
+              # An evidence-write failure must not replace the browser's original failure code.
+              if ($testExitCode -eq 0) { throw }
+              Write-Warning "Could not save exit evidence: $_"
+            }
+            exit $testExitCode
+          } elseif ('${{ inputs.firefox_comparison }}' -eq 'true') {
             pnpm exec playwright test e2e/rectangular-pad-layout.spec.ts --project=firefox-grid --grep 'phone: 8x8' --repeat-each=5
           } else {
             pnpm exec playwright test e2e/play.spec.ts e2e/multi-touch.spec.ts e2e/pad-layout.spec.ts e2e/rectangular-pad-layout.spec.ts e2e/large-text.spec.ts e2e/home.spec.ts e2e/firefox-motion.spec.ts --project=${{ matrix.project }} --shard=${{ matrix.shard }}/${{ matrix.shards }}
@@ -100,6 +157,7 @@ jobs:
           path: |
             playwright-report/
             test-results/
+            isolation-evidence/
           retention-days: 14
           if-no-files-found: error
       - name: Summarize results
