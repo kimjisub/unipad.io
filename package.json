@@ -72,7 +72,8 @@
       "@typescript-eslint/typescript-estree>minimatch": "^11.0.5"
     },
     "patchedDependencies": {
-      "@firebase/performance@0.7.14": "patches/@firebase__performance@0.7.14.patch"
+      "@firebase/performance@0.7.14": "patches/@firebase__performance@0.7.14.patch",
+      "@firebase/util@1.15.3": "patches/@firebase__util@1.15.3.patch"
     }
   }
 }
