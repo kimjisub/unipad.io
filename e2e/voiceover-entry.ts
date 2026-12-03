@@ -70,7 +70,7 @@ const applicationIds = { chromium: 'com.google.chrome.for.testing', webkit: 'org
 /** A temporary focus target proves this page's accessibility tree is reachable, independent of app copy. */
 export function pageEntryDriver(page: Page, voiceOver: VoiceOverPlaywright, browser: keyof typeof applicationIds): EntryDriver {
   const id = `reader-entry-${randomUUID()}`;
-  const marker = `Reader entry ${id}`;
+  const marker = `Reader entry ${id.slice(-8)}`;
   return {
     async prepare() {
       await macOSActivateId(applicationIds[browser]);
