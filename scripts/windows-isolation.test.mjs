@@ -41,7 +41,7 @@ function fixture(t) {
   mkdirSync(join(cwd, '.github/workflows'), { recursive: true });
   writeFileSync(join(cwd, '.github/workflows/playback-windows.yml'), workflow);
   git(cwd, 'add', '.');
-  git(cwd, 'commit', '-m', 'test: initial source');
+  git(cwd, 'commit', '--no-gpg-sign', '-m', 'test: initial source');
   mkdirSync(join(cwd, '.next'));
   return cwd;
 }
