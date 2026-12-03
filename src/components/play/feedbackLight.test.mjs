@@ -21,7 +21,7 @@ let storage, writes, read;
 const real = require('../../lib/unipack/index.ts');
 // Run the real parser, runners, channels and hook. Only device I/O and storage are replaced.
 stub('../../lib/unipack/index.ts', { ...real,
-  getSetting: key => read(key),
+  getSettings: async keys => new Map(await Promise.all(keys.map(async key => [key, await read(key).catch(() => null)]))),
   setSetting: async (key, value) => { writes.push([key, value]); storage.set(key, value); },
   SoundEngine: class {
     context = { state: 'running' };

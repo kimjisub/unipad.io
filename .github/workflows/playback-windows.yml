@@ -12,9 +12,17 @@ on:
         default: false
 
       isolated_home_sha:
-        description: Full source commit SHA for five isolated Firefox analytics-failure home tests
+        description: Full source commit SHA for five isolated Firefox tests
         type: string
         default: ''
+      isolated_case:
+        description: Single Firefox case to repeat when a source SHA is supplied
+        type: choice
+        default: home-analytics
+        options:
+          - home-analytics
+          - multi-touch-edge
+          - playback-preferences
 
 permissions:
   contents: read
@@ -45,16 +53,22 @@ jobs:
       NEXT_PUBLIC_FIREBASE_APP_ID: '1:000000000000:web:fake-ci-placeholder'
       NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: 'G-FAKE-CI'
       E2E_FIREFOX_AUDIO_PROCESS: ${{ matrix.audio || 'page' }}
+      ISOLATED_CASE: ${{ inputs.isolated_case || 'home-analytics' }}
     steps:
       - name: Validate isolated source selection
-        if: inputs.isolated_home_sha != ''
+        if: inputs.isolated_home_sha != '' || (inputs.isolated_case != '' && inputs.isolated_case != 'home-analytics')
         shell: bash
         env:
           SOURCE_SHA: ${{ inputs.isolated_home_sha }}
           COMPARISON: ${{ inputs.firefox_comparison }}
+          ISOLATED_CASE: ${{ inputs.isolated_case }}
         run: |
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Expected a full lowercase commit SHA'; exit 1; }
           [[ "$COMPARISON" != true ]] || { echo 'Choose isolation or audio comparison, not both'; exit 1; }
+          case "$ISOLATED_CASE" in
+            ''|home-analytics|multi-touch-edge|playback-preferences) ;;
+            *) echo 'Unknown isolated case'; exit 1 ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.isolated_home_sha || github.sha }}
@@ -122,6 +136,22 @@ jobs:
             Copy-Item .github/workflows/playback-windows.yml isolation-evidence/source-workflow.yml
             $source = git rev-parse HEAD
             if ($source -ne '${{ inputs.isolated_home_sha }}') { throw 'Checked-out source differs from the requested commit' }
+            switch ($env:ISOLATED_CASE) {
+              'home-analytics' {
+                $testFile = 'e2e/home.spec.ts'
+                $testTitle = 'with analytics failing, the three start buttons still go to their destinations'
+              }
+              'multi-touch-edge' {
+                $testFile = 'e2e/multi-touch.spec.ts'
+                $testTitle = 'phone: multi-touch \(DOM pointer supplement\).*I a finger held on the edge beside the pads makes no sound and leaves other fingers playing'
+              }
+              'playback-preferences' {
+                $testFile = 'e2e/playback-settings.spec.ts'
+                $testTitle = 'pack opening reads all playback preferences through one database connection'
+              }
+              default { throw 'Unknown isolated case' }
+            }
+            $testArgs = @('exec', 'playwright', 'test', $testFile, '--config=playwright.isolated.config.ts', '--project=firefox', '--grep', $testTitle, '--repeat-each=5')
             @{
               sourceSha = $source
               workflowSha = '${{ github.workflow_sha }}'
@@ -130,9 +160,11 @@ jobs:
               imageVersion = $env:ImageVersion
               node = (node --version)
               pnpm = (pnpm --version)
-              command = "pnpm exec playwright test e2e/home.spec.ts --config=playwright.isolated.config.ts --project=firefox --grep 'with analytics failing, the three start buttons still go to their destinations' --repeat-each=5"
+              isolatedCase = $env:ISOLATED_CASE
+              arguments = $testArgs
+              command = "pnpm exec playwright test $testFile --config=playwright.isolated.config.ts --project=firefox --grep '$testTitle' --repeat-each=5"
             } | ConvertTo-Json | Set-Content isolation-evidence/execution.json
-            pnpm exec playwright test e2e/home.spec.ts --config=playwright.isolated.config.ts --project=firefox --grep 'with analytics failing, the three start buttons still go to their destinations' --repeat-each=5
+            pnpm @testArgs
             $testExitCode = $LASTEXITCODE
             try {
               @{ exitCode = $testExitCode } | ConvertTo-Json | Set-Content isolation-evidence/exit.json

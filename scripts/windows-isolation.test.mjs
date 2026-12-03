@@ -51,7 +51,7 @@ for (const [source, comparison, status] of [[sha, 'false', 0], ['main', 'false',
   test(`isolated_home_sha validation: ${JSON.stringify(source)}, comparison=${comparison}`, () => {
     const bash = process.platform === 'win32' ? join(process.env.ProgramFiles, 'Git/bin/bash.exe') : 'bash';
     const result = spawnSync(bash, ['-c', script('Validate isolated source selection')], {
-      encoding: 'utf8', env: { ...process.env, SOURCE_SHA: source, COMPARISON: comparison },
+      encoding: 'utf8', env: { ...process.env, SOURCE_SHA: source, COMPARISON: comparison, ISOLATED_CASE: 'home-analytics' },
     });
     assert.equal(result.status, status, result.error?.message || result.stderr);
   });
@@ -64,6 +64,17 @@ test('isolation checks out the requested source and selects only one Firefox job
   assert.ok(workflow.indexOf('name: Prepare isolated evidence config') < workflow.indexOf('name: Build\n'));
   assert.match(step('Test isolated workflow control paths'), /if: matrix\.project == 'chromium'/);
   assert.match(step('Test isolated workflow control paths'), /run: node --import tsx --test scripts\/windows-isolation\.test\.mjs/);
+});
+
+test('isolated playback can select the original phone edge failure without broadening the run', () => {
+  assert.match(workflow, /isolated_case:\n[\s\S]*?type: choice[\s\S]*?default: home-analytics[\s\S]*?- multi-touch-edge/);
+  const body = script('Check playback, multi-touch and layout');
+  assert.match(body, /'multi-touch-edge'/);
+  assert.match(body, /e2e\/multi-touch\.spec\.ts/);
+  assert.match(body, /phone: multi-touch/);
+  assert.match(body, /DOM pointer supplement/);
+  assert.match(body, /I a finger held on the edge/);
+  assert.match(body, /default \{ throw/);
 });
 
 test('the generated config changes only screenshot and trace retention', () => {
@@ -102,7 +113,7 @@ function powershell(cwd, body, env = {}) {
   assert.ifError(result.error);
   return result;
 }
-function playback(cwd, requested, exitCode, failEvidence = false) {
+function playback(cwd, requested, exitCode, failEvidence = false, isolatedCase = 'home-analytics') {
   const substitutions = { 'inputs.isolated_home_sha': requested, 'inputs.firefox_comparison': 'false',
     'github.workflow_sha': 'f'.repeat(40), 'github.workflow_ref': 'workflow-test', 'runner.os': 'Windows',
     'matrix.project': 'firefox', 'matrix.shard': '1', 'matrix.shards': '1' };
@@ -118,7 +129,7 @@ function playback(cwd, requested, exitCode, failEvidence = false) {
       ${failEvidence ? "New-Item -ItemType Directory isolation-evidence/exit.json | Out-Null" : ''}
     }
     ${body}
-  `);
+  `, { ISOLATED_CASE: isolatedCase });
 }
 
 // PowerShell and its filesystem behavior are tested on the actual Windows CI runner.
@@ -163,4 +174,61 @@ test('PowerShell preparation failure stops before test invocation', windowsOnly,
   const result = powershell(cwd, prepare + '\n' + "Set-Content invoked.json 'should not run'");
   assert.equal(result.status, 1);
   assert.equal(existsSync(join(cwd, 'invoked.json')), false);
+});
+
+for (const [source, selectedCase, status] of [[sha, 'multi-touch-edge', 0], [sha, 'playback-preferences', 0], ['', 'multi-touch-edge', 1], ['', 'playback-preferences', 1], [sha, 'unknown', 1]]) {
+  test(`isolated case validation: ${selectedCase}, source=${source}`, () => {
+    const bash = process.platform === 'win32' ? join(process.env.ProgramFiles, 'Git/bin/bash.exe') : 'bash';
+    const result = spawnSync(bash, ['-c', script('Validate isolated source selection')], {
+      encoding: 'utf8', env: { ...process.env, SOURCE_SHA: source, COMPARISON: 'false', ISOLATED_CASE: selectedCase },
+    });
+    assert.equal(result.status, status, result.error?.message || result.stderr);
+  });
+}
+
+test('PowerShell repeats only the selected phone edge case and records its exact arguments', windowsOnly, t => {
+  const cwd = fixture(t);
+  assert.equal(powershell(cwd, prepare).status, 0);
+  recordBuild(sourceState(cwd), cwd);
+  const requested = git(cwd, 'rev-parse', 'HEAD');
+  const result = playback(cwd, requested, 0, false, 'multi-touch-edge');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const actual = JSON.parse(readFileSync(join(cwd, 'invoked.json'), 'utf8'));
+  assert.deepEqual(actual, [...expectedArgs.slice(0, 3), 'e2e/multi-touch.spec.ts', ...expectedArgs.slice(4, 7),
+    'phone: multi-touch \\(DOM pointer supplement\\).*I a finger held on the edge beside the pads makes no sound and leaves other fingers playing', '--repeat-each=5']);
+  const evidence = JSON.parse(readFileSync(join(cwd, 'isolation-evidence/execution.json'), 'utf8'));
+  assert.equal(evidence.isolatedCase, 'multi-touch-edge');
+  assert.deepEqual(evidence.arguments, actual);
+});
+
+test('PowerShell rejects an unknown isolated case before test invocation', windowsOnly, t => {
+  const cwd = fixture(t);
+  assert.equal(powershell(cwd, prepare).status, 0);
+  const result = playback(cwd, git(cwd, 'rev-parse', 'HEAD'), 0, false, 'unknown');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Unknown isolated case/);
+  assert.equal(existsSync(join(cwd, 'invoked.json')), false);
+});
+
+for (const selectedCase of ['multi-touch-edge', 'playback-preferences']) test(`the workflow ${selectedCase} selector matches exactly one real Firefox test`, () => {
+  const selection = script('Check playback, multi-touch and layout').match(new RegExp(`'${selectedCase}' \\{([\\s\\S]*?)\\n  \\}`))[1];
+  const file = selection.match(/\$testFile = '([^']+)'/)[1];
+  const title = selection.match(/\$testTitle = '([^']+)'/)[1];
+  const result = spawnSync(process.execPath, ['node_modules/@playwright/test/cli.js', 'test', file,
+    '--project=firefox', '--grep', title, '--list'], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  if (selectedCase === 'multi-touch-edge') assert.match(result.stdout, /phone: multi-touch \(DOM pointer supplement\)/);
+  else assert.match(result.stdout, /pack opening reads all playback preferences/);
+  assert.match(result.stdout, /Total: 1 test in 1 file/);
+});
+
+test('PowerShell can repeat the held-open preference regression', windowsOnly, t => {
+  const cwd = fixture(t);
+  assert.equal(powershell(cwd, prepare).status, 0);
+  const result = playback(cwd, git(cwd, 'rev-parse', 'HEAD'), 0, false, 'playback-preferences');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const actual = JSON.parse(readFileSync(join(cwd, 'invoked.json'), 'utf8'));
+  assert.deepEqual(actual, [...expectedArgs.slice(0, 3), 'e2e/playback-settings.spec.ts', ...expectedArgs.slice(4, 7),
+    'pack opening reads all playback preferences through one database connection', '--repeat-each=5']);
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, 'isolation-evidence/execution.json'), 'utf8')).arguments, actual);
 });

@@ -467,3 +467,25 @@ export async function getSetting(key: string): Promise<string | null> {
   const result = await tx(STORE_SETTINGS, 'readonly', (store) => store.get(key));
   return (result as { key: string; value: string } | undefined)?.value ?? null;
 }
+
+/** Read settings on one connection; a failed key keeps its default without discarding other values. */
+export async function getSettings(keys: readonly string[]): Promise<ReadonlyMap<string, string | null>> {
+  if (!keys.length) return new Map();
+  const db = await openDB();
+  try {
+    // Separate readonly transactions retain getSetting's per-key failure behavior.
+    const results = await Promise.allSettled(keys.map(key => new Promise<string | null>((resolve, reject) => {
+      const transaction = db.transaction(STORE_SETTINGS, 'readonly');
+      transaction.onabort = () => reject(transaction.error ?? new DOMException('The read was aborted.', 'AbortError'));
+      const request = transaction.objectStore(STORE_SETTINGS).get(key);
+      request.onsuccess = () => resolve((request.result as { value: string } | undefined)?.value ?? null);
+      request.onerror = () => reject(request.error);
+    })));
+    return new Map(keys.map((key, index) => {
+      const result = results[index];
+      return [key, result.status === 'fulfilled' ? result.value : null];
+    }));
+  } finally {
+    db.close();
+  }
+}
