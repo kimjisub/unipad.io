@@ -15,6 +15,11 @@ on:
       - 'playwright.voiceover.config.ts'
       - '.github/workflows/voiceover.yml'
   workflow_dispatch:
+    inputs:
+      isolated_refusal:
+        description: Also run the English repeated refusal alone on WebKit, before the full suite
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -56,19 +61,32 @@ jobs:
         run: pnpm exec playwright install ${{ matrix.browser }}
       - name: Build
         run: pnpm build
+      - name: Read the English repeated refusal alone on WebKit
+        id: isolated
+        if: inputs.isolated_refusal && matrix.browser == 'webkit'
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: voiceover-isolated/results.json
+          PLAYWRIGHT_HTML_OUTPUT_DIR: voiceover-isolated/report
+        run: |
+          status=0
+          pnpm exec playwright test --config playwright.voiceover.config.ts --project=webkit --grep 'a refusal repeated at once.*en-US' --retries=0 --output=voiceover-isolated/output || status=$?
+          node scripts/voiceover-summary.mjs voiceover-isolated/results.json | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$status"
       - name: Read the audio start notice with VoiceOver
         id: voiceover
+        if: success() || (failure() && steps.isolated.outcome == 'failure')
         run: pnpm exec playwright test --config playwright.voiceover.config.ts --project=${{ matrix.browser }}
       - name: Report every attempt and reject retry-only passes
         if: always() && steps.voiceover.outcome != 'skipped'
         run: node scripts/voiceover-summary.mjs | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Save spoken phrases, reports and failure traces
-        if: always() && steps.voiceover.outcome != 'skipped'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: voiceover-${{ matrix.browser }}
           path: |
             playwright-report/
             test-results/
+            voiceover-isolated/
           retention-days: 30
           if-no-files-found: error
