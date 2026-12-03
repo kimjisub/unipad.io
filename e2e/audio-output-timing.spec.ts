@@ -21,6 +21,8 @@ interface OutputRecord {
   pressedAt: number;
   /** The recorder is listening to the pack's output. */
   ready: boolean;
+  /** The page-owned press; test commands may retrieve it after the song has ended. */
+  pendingPress?: Promise<number>;
 }
 
 declare global {
@@ -91,18 +93,25 @@ const mode = (page: Page, name: 'Auto' | 'Guide' | 'Step') => page.getByRole('bu
 const onsets = (page: Page) => page.evaluate(() => window.outputRecord.onsets);
 const pressedAt = (page: Page) => page.evaluate(() => window.outputRecord.pressedAt);
 
-/** Presses `label` from inside the page `ms` after the `count`th tone, and returns the output clock then. */
-const pressAfterTone = (page: Page, label: string, count: number, ms: number) => page.evaluate(({ label, count, ms }) =>
-  new Promise<number>(resolve => {
-    const wait = () => {
-      if (window.outputRecord.onsets.length < count) return void requestAnimationFrame(wait);
-      setTimeout(() => {
-        (document.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement).click();
-        resolve(window.outputRecord.now());
-      }, ms);
-    };
-    wait();
-  }), { label, count, ms });
+/** Installs the tone watcher before playback can begin; retrieving its result sends no new press. */
+async function armPressAfterTone(page: Page, label: string, count: number, ms: number) {
+  await page.evaluate(({ label, count, ms }) => {
+    window.outputRecord.pendingPress = new Promise<number>(resolve => {
+      const wait = () => {
+        if (window.outputRecord.onsets.length < count) return void requestAnimationFrame(wait);
+        setTimeout(() => {
+          (document.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement).click();
+          resolve(window.outputRecord.now());
+        }, ms);
+      };
+      wait();
+    });
+  }, { label, count, ms });
+  return () => page.evaluate(() => window.outputRecord.pendingPress!);
+}
+
+const pressAfterTone = async (page: Page, label: string, count: number, ms: number) =>
+  (await armPressAfterTone(page, label, count, ms))();
 
 async function open(page: Page) {
   await recordOutput(page);
@@ -144,10 +153,11 @@ test.describe('what the speakers receive', () => {
   test('Pause holds the song and Play continues it where it stopped', async ({ page }, info) => {
     await open(page);
     const before = (await onsets(page)).length;
+    const waitForPause = await armPressAfterTone(page, 'Pause', before + 1, 1000);
     await mode(page, 'Auto').click();
     // Paused 1 s after the first tone and played 3 s later: the second tone, due 2.2 s after the
     // pause, must wait for Play.
-    const paused = await pressAfterTone(page, 'Pause', before + 1, 1000);
+    const paused = await waitForPause();
     const resumed = await pressAfterTone(page, 'Play', before + 1, 3000);
     expect((await onsets(page)).filter(time => time > paused && time < resumed), 'nothing sounds while paused').toEqual([]);
     await expect.poll(async () => (await onsets(page)).length, { timeout: stateTimeout }).toBeGreaterThanOrEqual(before + 3);
@@ -167,12 +177,13 @@ test.describe('what the speakers receive', () => {
     test(`turning Auto off stops the song${delayedCommands ? ' with delayed test commands' : ''}`, async ({ page }, info) => {
       await open(page);
       const before = (await onsets(page)).length;
+      const waitForOff = await armPressAfterTone(page, 'Play mode: Auto', before + 1, 0);
       await mode(page, 'Auto').click();
       // Pressed from inside the page as soon as the first tone sounds. A click sent from the test can
       // take longer than the whole song on a busy machine; the song then ends by itself, Auto turns
       // off, and the late click turns it on again.
       if (delayedCommands) await new Promise(resolve => setTimeout(resolve, 9000));
-      const off = await pressAfterTone(page, 'Play mode: Auto', before + 1, 0);
+      const off = await waitForOff();
       const first = (await onsets(page))[before];
       expect(off - first, 'Auto was turned off before the song’s second tone was due').toBeLessThan(3.2);
       await expect(mode(page, 'Auto')).toHaveAttribute('aria-pressed', 'false');

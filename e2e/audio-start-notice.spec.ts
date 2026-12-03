@@ -15,8 +15,11 @@ declare global {
   interface Window { releaseAudioResume?: () => void; silenceProbeReads: number }
 }
 
-const expectFreshOutput = (page: Page) => expect.poll(() => page.evaluate(() => window.browserProbe.audio.outputState() !== 'running'
-  || (window.browserProbe.audio.outputSamplesSinceStart() ?? 0) >= 2048), { timeout: stateTimeout }).toBe(true);
+async function expectFreshOutput(page: Page) {
+  await expect.poll(() => page.evaluate(() => window.browserProbe.audio.outputState() === 'running'
+    && (window.browserProbe.audio.outputSamplesSinceStart() ?? 0) >= 2048), { timeout: stateTimeout }).toBe(true);
+  await page.evaluate(() => window.audioGate.settled);
+}
 
 const titles = {
   preparing: 'Preparing audio', retrying: 'Preparing audio again', failed: 'Couldn’t start audio', delayed: 'Audio is taking longer',
@@ -461,7 +464,12 @@ test.describe('audio start notice', () => {
           await measurement;
         }
       } else await expectFreshOutput(page);
-      expect(await page.evaluate(() => window.browserProbe.audio.outputRms() ?? 0), 'no sound came back').toBeLessThan(0.001);
+      const output = await page.evaluate(() => ({ state: window.browserProbe.audio.outputState(), samples: window.browserProbe.audio.outputSamplesSinceStart(), rms: window.browserProbe.audio.outputRms() }));
+      await info.attach('after-native-resume', { body: JSON.stringify(output), contentType: 'application/json' });
+      expect(output.state).toBe('running');
+      expect(output.samples).toBeGreaterThanOrEqual(2048);
+      expect(output.rms, 'the output has a level meter').not.toBeNull();
+      expect(output.rms!, 'no sound came back').toBeLessThan(0.001);
     });
   }
 

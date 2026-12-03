@@ -14,6 +14,8 @@ export interface AudioGate {
   held: number;
   /** Delays a held reply before it asks the browser to resume the real output. */
   resumeBarrier: Promise<void> | null;
+  /** Completes after the last settled batch has delivered its replies, including real resumes. */
+  settled: Promise<void>;
   settle(outcome: 'resolve' | 'reject' | 'idle'): number;
   /** Stops the pack's audio output behind the app's back, as a device that went away. */
   dropOutput(): Promise<void>;
@@ -27,15 +29,15 @@ export async function installAudioGate(page: Page) {
   await page.addInitScript(() => {
     const nativeResume = AudioContext.prototype.resume;
     const nativeSuspend = AudioContext.prototype.suspend;
-    const held: ((outcome: 'resolve' | 'reject' | 'idle') => void)[] = [];
+    const held: ((outcome: 'resolve' | 'reject' | 'idle') => Promise<void>)[] = [];
     const outputs: AudioContext[] = [];
     const refused = () => new DOMException('The audio output could not start', 'NotAllowedError');
     const gate: AudioGate = {
-      mode: 'real', calls: 0, held: 0, resumeBarrier: null,
+      mode: 'real', calls: 0, held: 0, resumeBarrier: null, settled: Promise.resolve(),
       settle(outcome) {
         const replies = held.splice(0);
         gate.held = 0;
-        for (const reply of replies) reply(outcome);
+        gate.settled = Promise.all(replies.map(reply => reply(outcome))).then(() => {});
         return replies.length;
       },
       dropOutput: () => nativeSuspend.call(outputs.at(-1)!),
@@ -51,11 +53,11 @@ export async function installAudioGate(page: Page) {
         held.push(outcome => {
           if (outcome === 'resolve') {
             const resume = () => nativeResume.call(this).then(resolve, reject);
-            if (gate.resumeBarrier) void gate.resumeBarrier.then(resume, reject);
-            else void resume();
+            return gate.resumeBarrier ? gate.resumeBarrier.then(resume, reject) : resume();
           }
           else if (outcome === 'reject') reject(refused());
           else resolve();
+          return Promise.resolve();
         });
       });
     };
