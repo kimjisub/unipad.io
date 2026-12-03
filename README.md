@@ -90,6 +90,8 @@ workflows are merged.
 For a single-case Windows reproduction, dispatch **Windows playback** with a full
 `isolated_home_sha` source commit and `isolated_case=multi-touch-edge`. It runs only
 the phone edge-contact test in Firefox five times and retains every trace and screenshot.
+Use `isolated_case=playback-preferences` on a source containing the stalled-settings
+regression to check saved volume and playback while subsequent opens are held.
 The default `home-analytics` case keeps the existing home-button reproduction.
 Both use the selected source's assertion limits, audio options and retry settings.
 
