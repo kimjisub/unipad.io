@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { type Page } from '@playwright/test';
 import { delayImportStages, expectImportStageDelays, readImportStages } from './import-stages';
 import { test, expect, expectPads } from './browser';
-import { importSavedPacks } from './saved-packs';
+import { importSavedPacks, seedSavedPacks } from './saved-packs';
 import { measureElements, reachable } from './layout';
 import { expectClosingConfirmationReleasesPointer, expectConfirmationKeyboard, holdConfirmationExits, observeConfirmationKeys, waitForConfirmationEntrance } from './confirm-dialog';
 
@@ -184,4 +184,103 @@ test('pack import preparation gives decoding and saving separate state budgets',
       contentType: 'application/json',
     });
   }
+});
+
+test('the last deletion blocks trailing page clicks after a transparent stalled exit', async ({ page }, info) => {
+  await holdConfirmationExits(page);
+  await prepareTrailingClickPack(page);
+  const target = page.getByRole('button', { name: '+ Import', exact: true });
+  const box = await target.boundingBox();
+  expect(box).not.toBeNull();
+  const point = { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
+  await page.getByRole('button', { name: 'Delete UniPack', exact: true }).dispatchEvent('click');
+  const dialog = page.getByRole('alertdialog', { name: 'Confirm deletion', exact: true });
+  await waitForConfirmationEntrance(dialog);
+  let choosers = 0;
+  page.on('filechooser', () => { choosers++; });
+  await page.mouse.click(point.x, point.y);
+  const layer = page.locator('[role="alertdialog"][aria-label="Confirm deletion"]').locator('..');
+  await expect(layer).toHaveCSS('opacity', '0');
+  await expect(layer).toHaveCSS('pointer-events', 'none');
+  expect(await page.evaluate(p => document.elementFromPoint(p.x, p.y)?.closest('button')?.textContent, point)).toBe('+ Import');
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  await page.waitForTimeout(250);
+  await info.attach('trailing-page-click', { body: JSON.stringify({ choosers }), contentType: 'application/json' });
+  await info.attach('after-trailing-page-click', { body: await page.screenshot(), contentType: 'image/png' });
+  expect(choosers, 'the closing click sequence must not open Import').toBe(0);
+  await expect(page.getByRole('option')).toHaveCount(1);
+  // A new first click, its following double click and keyboard activation all still work.
+  await target.click();
+  await expect.poll(() => choosers).toBe(1);
+  await target.dblclick();
+  await expect.poll(() => choosers).toBe(3);
+  await target.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => choosers).toBe(4);
+});
+
+
+async function prepareTrailingClickPack(page: Page) {
+  await page.goto('/play');
+  await seedSavedPacks(page, [{ id: 'saved', title: 'Browser Test Pack', producerName: 'UniPad Tests', addedAt: 1 }]);
+  await page.reload();
+  await expect(page.getByRole('option')).toHaveCount(1);
+  await page.getByRole('option').dispatchEvent('click');
+}
+
+test('Cancel also guards the page from the closing click sequence', async ({ page }, info) => {
+  await prepareTrailingClickPack(page);
+  await page.getByRole('button', { name: 'Delete UniPack', exact: true }).click();
+  const dialog = page.getByRole('alertdialog', { name: 'Confirm deletion', exact: true });
+  await waitForConfirmationEntrance(dialog);
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.locator('[role="alertdialog"]')).toHaveCount(0);
+  const target = page.getByRole('button', { name: '+ Import', exact: true });
+  const box = await target.boundingBox();
+  expect(box).not.toBeNull();
+  let choosers = 0;
+  page.on('filechooser', () => { choosers++; });
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  await page.waitForTimeout(250);
+  expect(choosers).toBe(0);
+  await target.click();
+  await expect.poll(() => choosers).toBe(1);
+  await expect(page.getByRole('option')).toHaveCount(1);
+  await info.attach('cancel-then-fresh-click', { body: JSON.stringify({ choosers }), contentType: 'application/json' });
+});
+
+for (const delay of [0, 200, 400, 600]) test(`natural closing click sequence at ${delay}ms`, async ({ page }, info) => {
+  await page.addInitScript(() => {
+    const events: { type: string; detail: number; at: number; target: string | null; trusted: boolean }[] = [];
+    Object.assign(window, { closingSequenceEvents: events });
+    for (const type of ['mousedown', 'click', 'dblclick']) window.addEventListener(type, event => {
+      const mouse = event as MouseEvent;
+      events.push({ type, detail: mouse.detail, at: performance.now(), target: (mouse.target as Element).closest('button')?.textContent ?? null, trusted: mouse.isTrusted });
+    }, true);
+  });
+  await prepareTrailingClickPack(page);
+  const target = page.getByRole('button', { name: '+ Import', exact: true });
+  const box = await target.boundingBox();
+  expect(box).not.toBeNull();
+  await page.getByRole('button', { name: 'Delete UniPack', exact: true }).dispatchEvent('click');
+  const dialog = page.getByRole('alertdialog', { name: 'Confirm deletion', exact: true });
+  await waitForConfirmationEntrance(dialog);
+  await page.evaluate(() => { Reflect.get(window, 'closingSequenceEvents').length = 0; });
+  let choosers = 0;
+  page.on('filechooser', () => { choosers++; });
+  await page.mouse.dblclick(box!.x + box!.width / 2, box!.y + box!.height / 2, { delay });
+  await page.waitForTimeout(250);
+  const events = await page.evaluate(() => Reflect.get(window, 'closingSequenceEvents') as { type: string; detail: number; at: number; target: string | null; trusted: boolean }[]);
+  const first = events.find(event => event.type === 'click' && event.detail === 1);
+  const second = events.find(event => event.type === 'mousedown' && event.detail === 2);
+  const observed = { delay, actualGap: first && second ? second.at - first.at : null, choosers, events };
+  await info.attach('natural-click-sequence', { body: JSON.stringify(observed), contentType: 'application/json' });
+  if (delay === 400) await info.attach('natural-click-screen', { body: await page.screenshot(), contentType: 'image/png' });
+  expect(events.filter(event => event.type === 'click').map(event => event.detail)).toEqual([1, 2]);
+  expect(events.every(event => event.trusted)).toBe(true);
+  expect(choosers, 'the closing click sequence must not open Import').toBe(0);
+  await expect(page.getByRole('option')).toHaveCount(1);
 });
