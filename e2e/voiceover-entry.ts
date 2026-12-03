@@ -88,7 +88,8 @@ export function pageEntryDriver(page: Page, voiceOver: VoiceOverPlaywright, brow
     },
     async focus(remaining) { await page.locator(`[id="${id}"]`).focus({ timeout: remaining }); },
     async move(remaining) {
-      await voiceOver.perform(voiceOver.keyboardCommands.moveCursorToKeyboardFocus, { capture: true, retries: 0, timeout: remaining });
+      // Guidepup 0.40 counts total attempts here: zero skips the command entirely.
+      await voiceOver.perform(voiceOver.keyboardCommands.moveCursorToKeyboardFocus, { capture: true, retries: 1, timeout: remaining });
     },
     read: () => voiceOver.itemText(),
     async cleanup() { await page.evaluate(id => document.getElementById(id)?.remove(), id); },

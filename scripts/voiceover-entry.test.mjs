@@ -72,3 +72,22 @@ test('a command failure preserves its cause and does not run application checks'
   });
   assert.equal(state.cleaned, true);
 });
+
+test('the locked Guidepup API executes one cursor command instead of zero attempts', async () => {
+  const { createRequire } = await import('node:module');
+  const { dirname, join } = await import('node:path');
+  const require = createRequire(import.meta.url);
+  // This pinned API counts total attempts, even though its public option is named retries.
+  const { retryIfAppleEventTimeout } = require(join(dirname(require.resolve('@guidepup/guidepup')), 'macOS/retryIfAppleEventTimeout.js'));
+  const { pageEntryDriver } = await import('../e2e/voiceover-entry.ts');
+  let commands = 0;
+  const voiceOver = {
+    keyboardCommands: { moveCursorToKeyboardFocus: {} },
+    async perform(_command, options) {
+      await retryIfAppleEventTimeout(async () => { commands++; }, options);
+    },
+  };
+  // Only the command adapter runs; no browser activation or real reader command is invoked.
+  await pageEntryDriver({}, voiceOver, 'chromium').move(1000);
+  assert.equal(commands, 1);
+});

@@ -157,7 +157,7 @@ test('WebKit and Firefox projects cover each shared playback file once', async (
 
 test('lint skips the browser failure evidence that a local browser test run leaves behind', async () => {
   const eslint = new ESLint({ cwd: fileURLToPath(root) });
-  for (const folder of ['test-results/', 'playwright-report/']) {
+  for (const folder of ['test-results/', 'playwright-report/', 'voiceover-isolated/']) {
     assert.ok(await eslint.isPathIgnored(`${folder}trace/assets/index.js`), `pnpm lint must skip ${folder}`);
   }
 });
