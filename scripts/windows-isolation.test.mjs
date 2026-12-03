@@ -10,7 +10,7 @@ import ts from 'typescript';
 import { sourceState, recordBuild, assertCurrentBuild } from './build-source.mjs';
 const { default: config } = await import('../playwright.config.ts');
 
-const workflow = readFileSync(new URL('../.github/workflows/playback-windows.yml', import.meta.url), 'utf8');
+const workflow = readFileSync(new URL('../.github/workflows/playback-windows.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const sha = 'd6592f486822b4498219beda35e4f19aed523312';
 const expectedArgs = ['exec', 'playwright', 'test', 'e2e/home.spec.ts', '--config=playwright.isolated.config.ts',
   '--project=firefox', '--grep', 'with analytics failing, the three start buttons still go to their destinations', '--repeat-each=5'];
