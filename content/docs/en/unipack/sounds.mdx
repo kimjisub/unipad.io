@@ -7,15 +7,14 @@ The `sounds` folder stores sound files referenced by the `keySound` file.
 | WAV | `.wav` | Recommended (PCM 16bit) |
 | MP3 | `.mp3` | Supported |
 | M4A (AAC) | `.m4a` | Supported |
-| OGG Vorbis | `.ogg` | Supported on Android, the web and iOS app version 4.4.0 or later. |
+| OGG Vorbis | `.ogg` | Supported <VersionNote label="OGG Vorbis version note">Supported on Android, the web and iOS app version 4.4.0 or later.</VersionNote> |
 
-The format also allows OGG Opus (`.ogg`). Android, the web and iOS app version 4.4.0 or later play it.
-For packs that must also play on earlier iOS app versions, use WAV, MP3 or M4A.
+The format also allows OGG Opus (`.ogg`). <VersionNote label="OGG Opus version note">Android, the web and iOS app version 4.4.0 or later play it. For packs that must also play on earlier iOS app versions, use WAV, MP3 or M4A.</VersionNote>
 
 A sound is decoded by its content, not its extension: an MP3 saved as `.wav` still plays.
 
 Formats not in this table, such as AIFF and CAF, and MP3 files with a damaged beginning are outside the shared format.
-Android, iOS and the web leave them out with “File cannot be read” (app updates are aligning this). Save such sounds again as WAV or MP3.
+Android, iOS and the web leave them out with “File cannot be read”. <VersionNote label="Sound format update note">app updates are aligning this</VersionNote> Save such sounds again as WAV or MP3.
 
 ## Example
 
@@ -33,7 +32,7 @@ sounds/
 - Files are referenced by name in `keySound`, so write paths and names exactly as the files are named, including upper and lower case.
 - The shared format resolves an exact path first, then an NFC-equivalent name (composed and decomposed letters), then NFC with letter case ignored. At a fallback, the first full original archive path in UTF-16 code-unit order wins. An exact original spelling wins even if another archive entry has an equivalent composed/decomposed name and different contents. Import must preserve the chosen file rather than silently overwrite it. Native storage may change how letters are composed; the chosen archive entry and its contents determine playback. A folder is never a sound.
 - Paths are relative to `sounds/`: backslashes become `/`, leading `/` and `./` are removed, repeated `/` is collapsed, and `.` components are ignored. Resolve `..` as a parent folder within `sounds/`: `fx/../kick.wav` finds `kick.wav`. If resolving the path would leave `sounds/`, treat the sound as missing and do not look outside that folder.
-- These matching and path rules describe the shared format; app updates are still aligning the less common spellings. Use exact names and ordinary relative paths for compatibility with current versions.
+- These matching and path rules describe the shared format. <VersionNote label="Sound path update note">app updates are still aligning the less common spellings.</VersionNote> Use exact names and ordinary relative paths for compatibility with current versions.
 - Subdirectories are supported (e.g., `fx/sweep.wav`).
 - For compatibility, use only **alphanumeric characters, hyphens, and underscores** in file names.
 - At least **30 sounds** can play at the same time.
@@ -41,8 +40,7 @@ sounds/
 
 ## Shared audio admission
 
-App updates are aligning these exact structural rules. They are not a guarantee of playback on every
-current version or of available device memory.
+These are the exact structural rules. <VersionNote label="Sound selection limits update note">App updates are aligning these exact structural rules. They are not a guarantee of playback on every current version or of available device memory.</VersionNote>
 
 Let `r` be sample rate, `c` channels, and `n` physical frames per channel. Require `8000 ≤ r ≤ 384000`,
 `1 ≤ c ≤ 8`, and `n ≤ 600 × r`. Converted frames are `n` for rates at least 48000, otherwise
