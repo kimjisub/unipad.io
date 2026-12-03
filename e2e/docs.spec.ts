@@ -68,6 +68,83 @@ for (const language of ['ko', 'en']) {
   test.describe(`${language} version notes`, () => {
     test.use({ locale: language === 'ko' ? 'ko-KR' : 'en-US', hasTouch: true });
 
+    for (const width of [320, 390]) {
+      test(`slow scripts: an early-opened note fits and synchronizes at ${width}px`, async ({ page }, info) => {
+        await page.setViewportSize({ width, height: 844 });
+        const hydrationErrors: string[] = [];
+        page.on('console', message => {
+          if (message.type() === 'error' && /hydrat|server.rendered|did not match|cannot be a descendant|minified react error/i.test(message.text())) {
+            hydrationErrors.push(message.text());
+          }
+        });
+        let release!: () => void;
+        const scripts = new Promise<void>(resolve => { release = resolve; });
+        let held = 0;
+        await page.route('**/*.js*', async route => {
+          held++;
+          await scripts;
+          await route.continue();
+        });
+        try {
+          await page.goto('/docs/unipack/sounds', { waitUntil: 'commit' });
+          const button = page.getByRole('button', { name: language === 'ko' ? 'OGG Vorbis 버전 안내' : 'OGG Vorbis version note', exact: true });
+          const panel = page.getByRole('note', { name: await button.getAttribute('aria-label') ?? '', exact: true, includeHidden: true });
+          await expect(button).toHaveCSS('display', 'inline-flex');
+          await button.tap();
+          await expect(panel).toBeVisible();
+          expect(held).toBeGreaterThan(0);
+          const withinViewport = async () => {
+            const bounds = (await panel.boundingBox())!;
+            await info.attach(`${language}-${width}-layout`, { body: JSON.stringify(bounds), contentType: 'application/json' });
+            expect.soft(bounds.x).toBeGreaterThanOrEqual(8);
+            expect.soft(bounds.x + bounds.width).toBeLessThanOrEqual(width - 7);
+            expect.soft(bounds.y).toBeGreaterThanOrEqual(8);
+            expect.soft(bounds.y + bounds.height).toBeLessThanOrEqual(837);
+          };
+          await withinViewport();
+          // WebKit waits for document load before resolving fonts.ready, so a
+          // screenshot here would also wait for the scripts deliberately held.
+          // Record native layout now and capture after releasing those scripts.
+          release();
+          await page.waitForLoadState('load');
+          await expect.soft(button).toHaveAttribute('aria-expanded', 'true');
+          await withinViewport();
+          await info.attach(`${language}-${width}-after-scripts`, { body: await page.screenshot(), contentType: 'image/png' });
+          await page.keyboard.press('Escape');
+          await expect(panel).toBeHidden();
+          await expect(button).toHaveAttribute('aria-expanded', 'false');
+          await expect(button).toBeFocused();
+          await button.tap();
+          await expect(button).toHaveAttribute('aria-expanded', 'true');
+          await withinViewport();
+          expect(hydrationErrors).toEqual([]);
+        } finally {
+          release();
+        }
+      });
+    }
+
+    test('right-click dismissal does not steal the next menu activation or keyboard focus', async ({ page, browserName }, info) => {
+      await page.goto('/docs/theme');
+      const button = page.getByRole('button', { name: language === 'ko' ? 'iOS 테마 가져오기 버전 안내' : 'iOS theme import version note', exact: true });
+      await button.click();
+      const panel = page.getByRole('note', { name: await button.getAttribute('aria-label') ?? '', exact: true, includeHidden: true });
+      await expect(panel).toBeVisible();
+      const bounds = (await panel.boundingBox())!;
+      await page.mouse.click(2, bounds.y > 128 ? 96 : 748, { button: 'right' });
+      await expect(panel).toBeHidden();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const menu = page.locator('button[aria-controls="topbar-play-menu"]');
+      await menu.click();
+      await expect(menu).toHaveAttribute('aria-expanded', 'true');
+      // WebKit does not focus buttons on mouse click. The following Tab still
+      // needs to enter this menu, rather than the old note's reading position.
+      await expect(button).not.toBeFocused();
+      await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+      await expect(page.locator('#topbar-play-menu a').first()).toBeFocused();
+      await info.attach(`${language}-menu-after-right-click`, { body: await page.screenshot(), contentType: 'image/png' });
+    });
+
     for (const [route, count] of Object.entries(notePages)) {
       test(`${route}: touch notes fit narrow screens and escape table clipping`, async ({ page }, info) => {
         test.setTimeout(90_000);

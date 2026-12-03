@@ -23,6 +23,10 @@ export function VersionNote({ label, children }: { label: string; children: Reac
       const width = viewport?.width ?? window.innerWidth;
       const height = viewport?.height ?? window.innerHeight;
       const anchor = trigger.getBoundingClientRect();
+      // Before enhancement, CSS centers the native popover inside the viewport.
+      // Once measured, keep it beside its trigger instead.
+      panel.style.inset = 'auto';
+      panel.style.margin = '0';
       panel.style.maxWidth = `${Math.max(0, width - 16)}px`;
       panel.style.maxHeight = `${Math.max(0, height - 16)}px`;
       const bounds = panel.getBoundingClientRect();
@@ -40,13 +44,17 @@ export function VersionNote({ label, children }: { label: string; children: Reac
       }
     };
     const pointerDown = (event: PointerEvent) => {
+      // Each new gesture ends the previous dismissal, including right clicks
+      // that have no subsequent click event.
+      pointerDismissal = false;
+      returnFocus = false;
       if (!panel.matches(':popover-open') || !(event.target instanceof Element)
         || panel.contains(event.target)) return;
       const control = event.target.closest('a[href], button, input, select, textarea, [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])');
       // Respect a real activation of another control, rather than guessing from
       // whatever element the browser happens to focus during light dismissal.
       returnFocus = !control || trigger.contains(event.target);
-      pointerDismissal = true;
+      pointerDismissal = event.button === 0;
     };
     const click = () => {
       if (!pointerDismissal) return;
@@ -56,9 +64,9 @@ export function VersionNote({ label, children }: { label: string; children: Reac
       restoreFocus();
     };
     const keyDown = (event: KeyboardEvent) => {
+      pointerDismissal = false;
       if (event.key === 'Escape' && panel.matches(':popover-open')) {
         returnFocus = true;
-        pointerDismissal = false;
       }
     };
     const toggle = () => {
@@ -81,6 +89,9 @@ export function VersionNote({ label, children }: { label: string; children: Reac
     window.addEventListener('scroll', position, true);
     window.visualViewport?.addEventListener('resize', position);
     window.visualViewport?.addEventListener('scroll', position);
+    // Native controls can already have opened the server-rendered panel while
+    // this component's scripts were still loading; that toggle event is gone.
+    if (panel.matches(':popover-open')) toggle();
     return () => {
       panel.removeEventListener('toggle', toggle);
       document.removeEventListener('pointerdown', pointerDown, true);

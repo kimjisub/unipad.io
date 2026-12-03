@@ -330,9 +330,11 @@
 
   .version-note-content {
     position: fixed;
-    inset: auto;
-    margin: 0;
+    /* A readable native placement even before the positioning script loads. */
+    inset: 0;
+    margin: auto;
     width: 22rem;
+    height: fit-content;
     max-width: calc(100vw - 16px);
     max-height: calc(100dvh - 16px);
     box-sizing: border-box;
