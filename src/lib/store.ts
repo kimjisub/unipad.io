@@ -10,17 +10,22 @@ function isNetworkTimeout(error: unknown): error is Error {
   return error instanceof Error && error.message === STORE_NETWORK_TIMEOUT_MESSAGE;
 }
 
-async function withNetworkDeadline<T>(pending: Promise<T>, onTimeout?: () => void): Promise<T> {
+async function withNetworkDeadline<T>(pending: Promise<T>, onTimeout?: () => void, signal?: AbortSignal): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancel: (() => void) | undefined;
   try {
     return await Promise.race([pending, new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         reject(new Error(STORE_NETWORK_TIMEOUT_MESSAGE));
         onTimeout?.();
       }, STORE_NETWORK_IDLE_TIMEOUT_MS);
+      cancel = () => reject(new DOMException('Download was canceled.', 'AbortError'));
+      if (signal?.aborted) cancel();
+      else signal?.addEventListener('abort', cancel, { once: true });
     })]);
   } finally {
     clearTimeout(timer);
+    if (cancel) signal?.removeEventListener('abort', cancel);
   }
 }
 
@@ -244,7 +249,9 @@ async function getStoreDownloadUrl(item: StoreItem, controller: AbortController)
   if (direct) return direct;
   // An old cache can omit the file URL. Read current metadata instead of a redirect that counts requests.
   const refreshed = await withNetworkDeadline((async () => {
+    controller.signal.throwIfAborted();
     const services = await initFirebaseServices();
+    controller.signal.throwIfAborted();
     if (!services?.database) return null;
     // The SDK can satisfy get() from an active list subscription. A REST read bypasses that cache.
     const address = new URL(`${ref(services.database, 'store').toString()}.json`);
@@ -258,7 +265,7 @@ async function getStoreDownloadUrl(item: StoreItem, controller: AbortController)
       if (candidate?.code === item.code) url = directDownloadUrl(candidate.url) ?? url;
     }
     return url;
-  })(), () => controller.abort());
+  })(), () => controller.abort(), controller.signal);
   if (refreshed) return refreshed;
   throw new StoreDownloadError('http_404', 'Pack file address is unavailable.');
 }

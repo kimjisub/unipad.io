@@ -127,6 +127,51 @@ async function setup(page: Page, options: { issue?: 'disabled' | 'fail'; loseRep
 
 const queue = (page: Page) => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]'), KEY);
 
+for (const state of ['hidden', 'offline'] as const) {
+  test(`a page becoming ${state} while waiting for a report lock retains its full retry budget`, async ({ page }, info) => {
+    await page.addInitScript(({ key, code }) => {
+      const now = Date.now();
+      localStorage.setItem(key, JSON.stringify([{ code, receipt: '000000000001.' + 'a'.repeat(64),
+        expiresAt: now + 86400000, completedAt: now, attempts: [] }]));
+      const request = navigator.locks.request.bind(navigator.locks);
+      let locks = 0;
+      navigator.locks.request = ((name: string, options: LockOptions | LockGrantedCallback<unknown>, callback?: LockGrantedCallback<unknown>) => {
+        const work = typeof options === 'function' ? options : callback!;
+        const wrapped: LockGrantedCallback<unknown> = async lock => {
+          if (name === key && ++locks === 2) {
+            await new Promise<void>(resolve => Object.assign(window, { releaseReportLock: resolve }));
+            try { return await work(lock); }
+            finally { Object.assign(window, { reportLockFinished: true }); }
+          }
+          return work(lock);
+        };
+        return typeof options === 'function' ? request(name, wrapped) : request(name, options, wrapped);
+      }) as typeof navigator.locks.request;
+    }, { key: KEY, code: CODE });
+    const f = await setup(page);
+    await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, 'releaseReportLock'))).toBe('function');
+    await page.evaluate(state => {
+      if (state === 'hidden') Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      else Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+      (Reflect.get(window, 'releaseReportLock') as () => void)();
+    }, state);
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'reportLockFinished'))).toBe(true);
+    const retained = await queue(page);
+    expect(retained[0].attempts).toEqual([]);
+    expect(f.calls).toEqual([]);
+    await info.attach('inactive-report', { body: JSON.stringify({ state, retained, calls: f.calls, forbidden: f.forbidden }), contentType: 'application/json' });
+    await page.evaluate(state => {
+      if (state === 'hidden') Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      else Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+      window.dispatchEvent(new Event('focus'));
+    }, state);
+    await expect.poll(() => f.calls.length).toBe(1);
+    expect(f.calls[0].url).toBe('completeDownload');
+    await expect.poll(() => queue(page)).toEqual([]);
+    expect(f.forbidden).toEqual([]);
+  });
+}
+
 test('saving a store pack reports once after commit, preserves the displayed count, and playing does not report again', async ({ page }, info) => {
   const f = await setup(page);
   await f.row.getByRole('button', { name: 'Download', exact: true }).click();

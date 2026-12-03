@@ -123,6 +123,26 @@ test('offline and hidden pages retain pending reports until used again', async (
   f.active(true); await client.flush(); assert.equal(f.reports().length, 1);
 });
 
+for (const state of ['hidden', 'offline']) {
+  test(`${state} while waiting for the cross-tab lock neither sends nor spends an attempt`, async () => {
+    const f = fixture(); f.complete('deferred'); f.values.set(KEY, JSON.stringify([f.row()]));
+    let locks = 0, release;
+    const held = new Promise(resolve => { release = resolve; });
+    const client = new DownloadAccounting({ ...f.options, lock: async work => {
+      if (++locks === 2) await held;
+      await f.options.lock(work);
+    } });
+    const flushing = client.flush();
+    await settle(); assert.equal(locks, 2);
+    f.active(false); release(); await flushing;
+    assert.equal(f.reports().length, 0);
+    assert.deepEqual(f.queue()[0].attempts, []);
+    f.active(true); await client.flush();
+    assert.equal(f.reports().length, 1);
+    assert.deepEqual(f.queue()[0].attempts, [f.now()]);
+  });
+}
+
 test('expiry is the earlier of server expiration and seven days since save; oldest overflow is discarded', async () => {
   const f = fixture(); f.active(false);
   f.values.set(KEY, JSON.stringify([f.row(1, { expiresAt: f.now() }), f.row(2, { completedAt: f.now() - 7 * DAY }),

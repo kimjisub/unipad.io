@@ -134,6 +134,7 @@ export class DownloadAccounting {
       if (!this.options.active()) break;
       let pending: PendingDownloadReport | undefined;
       await this.options.lock(async () => {
+        if (!this.options.active()) return;
         const rows = this.read();
         const row = rows.find(row => row.receipt === receipt);
         if (!row) return;
