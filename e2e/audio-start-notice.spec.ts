@@ -445,8 +445,6 @@ test.describe('audio start notice', () => {
         window.browserProbe.audio.outputState = () => { window.silenceProbeReads++; return outputState(); };
       });
       await settle(page, 'resolve');
-      await expectNothingStarted(page, held);
-      expect(await lit(page), 'no light came back').toBe(0);
       // The late reply resumes the output, and its level meter still holds the held sound from before the
       // output stopped until it has rendered a full window again (2,048 samples): read only after that.
       if (delayedResume) {
@@ -464,6 +462,9 @@ test.describe('audio start notice', () => {
           await measurement;
         }
       } else await expectFreshOutput(page);
+      // Observe the app after the late reply too, including page timers it may have queued.
+      await expectNothingStarted(page, held);
+      expect(await lit(page), 'no light came back').toBe(0);
       const output = await page.evaluate(() => ({ state: window.browserProbe.audio.outputState(), samples: window.browserProbe.audio.outputSamplesSinceStart(), rms: window.browserProbe.audio.outputRms() }));
       await info.attach('after-native-resume', { body: JSON.stringify(output), contentType: 'application/json' });
       expect(output.state).toBe('running');
