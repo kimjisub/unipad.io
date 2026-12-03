@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import type { Page } from '@playwright/test';
 import { test, expect, expectPads } from './browser';
-import { expectConfirmationKeyboard, observeConfirmationKeys } from './confirm-dialog';
+import { expectClosingConfirmationReleasesPointer, expectConfirmationKeyboard, holdConfirmationExits, observeConfirmationKeys, waitForConfirmationEntrance } from './confirm-dialog';
 
 test('auto mapping confirmation contains keyboard focus and restores its opener', async ({ page }, info) => {
   await observeConfirmationKeys(page);
@@ -18,6 +18,18 @@ test('auto mapping confirmation contains keyboard focus and restores its opener'
   await expect(autoMapping(page)).toBeFocused();
   expect(await storedPack(page)).toEqual([imported]);
   expect(await page.evaluate(() => window.browserProbe.audio.starts.length)).toBe(starts);
+});
+
+test('a closed auto mapping releases its menu even when its fade-out is held', async ({ page }, info) => {
+  await holdConfirmationExits(page);
+  const imported = await importBasicPack(page);
+  await openMenu(page);
+  await autoMapping(page).click();
+  await waitForConfirmationEntrance(page.getByRole('alertdialog', { name: 'Confirm auto mapping', exact: true }));
+  await page.keyboard.press('Escape');
+  await expectClosingConfirmationReleasesPointer(page, 'Confirm auto mapping', page.getByRole('button', { name: 'Close menu', exact: true }), info);
+  await expect(menu(page)).toHaveCount(0);
+  expect(await storedPack(page)).toEqual([imported]);
 });
 
 // basic.uni plays its 100 ms tone on pads (0,0), (1,0), (0,0) with 3.2 s between them. Auto mapping
