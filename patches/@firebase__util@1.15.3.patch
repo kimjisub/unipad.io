@@ -1,0 +1,108 @@
+diff --git a/dist/index.cjs.js b/dist/index.cjs.js
+index 6c0a4f7d718bcea3bbe69e0383df471dc79af2d1..b6adea071a536dfd5a9cf07b188e80ca060ded91 100644
+--- a/dist/index.cjs.js
++++ b/dist/index.cjs.js
+@@ -889,20 +889,14 @@ function isIndexedDBAvailable() {
+ function validateIndexedDBOpenable() {
+     return new Promise((resolve, reject) => {
+         try {
+-            let preExist = true;
+             const DB_CHECK_NAME = 'validate-browser-context-for-indexeddb-analytics-module';
+             const request = self.indexedDB.open(DB_CHECK_NAME);
+             request.onsuccess = () => {
+                 request.result.close();
+-                // delete database only when it doesn't pre-exist
+-                if (!preExist) {
+-                    self.indexedDB.deleteDatabase(DB_CHECK_NAME);
+-                }
++                // Keep this empty probe database. Deleting it can block later checks
++                // behind another probe connection while a document is being replaced.
+                 resolve(true);
+             };
+-            request.onupgradeneeded = () => {
+-                preExist = false;
+-            };
+             request.onerror = () => {
+                 reject(request.error?.message || '');
+             };
+diff --git a/dist/index.esm.js b/dist/index.esm.js
+index 02850c9fa7e2cee9ff464165d105790e0d603400..0bb59b175a1edae7fee25477a8758a0eba49ee4f 100644
+--- a/dist/index.esm.js
++++ b/dist/index.esm.js
+@@ -885,20 +885,14 @@ function isIndexedDBAvailable() {
+ function validateIndexedDBOpenable() {
+     return new Promise((resolve, reject) => {
+         try {
+-            let preExist = true;
+             const DB_CHECK_NAME = 'validate-browser-context-for-indexeddb-analytics-module';
+             const request = self.indexedDB.open(DB_CHECK_NAME);
+             request.onsuccess = () => {
+                 request.result.close();
+-                // delete database only when it doesn't pre-exist
+-                if (!preExist) {
+-                    self.indexedDB.deleteDatabase(DB_CHECK_NAME);
+-                }
++                // Keep this empty probe database. Deleting it can block later checks
++                // behind another probe connection while a document is being replaced.
+                 resolve(true);
+             };
+-            request.onupgradeneeded = () => {
+-                preExist = false;
+-            };
+             request.onerror = () => {
+                 reject(request.error?.message || '');
+             };
+diff --git a/dist/index.node.cjs.js b/dist/index.node.cjs.js
+index 08db01e7be319e25275eebbec2766d2ef5d37190..59f5e0a9b954e2639b8e5d51a899783386f273be 100644
+--- a/dist/index.node.cjs.js
++++ b/dist/index.node.cjs.js
+@@ -889,20 +889,14 @@ function isIndexedDBAvailable() {
+ function validateIndexedDBOpenable() {
+     return new Promise((resolve, reject) => {
+         try {
+-            let preExist = true;
+             const DB_CHECK_NAME = 'validate-browser-context-for-indexeddb-analytics-module';
+             const request = self.indexedDB.open(DB_CHECK_NAME);
+             request.onsuccess = () => {
+                 request.result.close();
+-                // delete database only when it doesn't pre-exist
+-                if (!preExist) {
+-                    self.indexedDB.deleteDatabase(DB_CHECK_NAME);
+-                }
++                // Keep this empty probe database. Deleting it can block later checks
++                // behind another probe connection while a document is being replaced.
+                 resolve(true);
+             };
+-            request.onupgradeneeded = () => {
+-                preExist = false;
+-            };
+             request.onerror = () => {
+                 reject(request.error?.message || '');
+             };
+diff --git a/dist/node-esm/index.node.esm.js b/dist/node-esm/index.node.esm.js
+index 5e6b073aa81a5628a294be0bb775e26609d4fcf4..f523ec1020a022051f97d1289b811ec3e7a57a28 100644
+--- a/dist/node-esm/index.node.esm.js
++++ b/dist/node-esm/index.node.esm.js
+@@ -885,20 +885,14 @@ function isIndexedDBAvailable() {
+ function validateIndexedDBOpenable() {
+     return new Promise((resolve, reject) => {
+         try {
+-            let preExist = true;
+             const DB_CHECK_NAME = 'validate-browser-context-for-indexeddb-analytics-module';
+             const request = self.indexedDB.open(DB_CHECK_NAME);
+             request.onsuccess = () => {
+                 request.result.close();
+-                // delete database only when it doesn't pre-exist
+-                if (!preExist) {
+-                    self.indexedDB.deleteDatabase(DB_CHECK_NAME);
+-                }
++                // Keep this empty probe database. Deleting it can block later checks
++                // behind another probe connection while a document is being replaced.
+                 resolve(true);
+             };
+-            request.onupgradeneeded = () => {
+-                preExist = false;
+-            };
+             request.onerror = () => {
+                 reject(request.error?.message || '');
+             };
