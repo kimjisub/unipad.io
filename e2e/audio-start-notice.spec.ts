@@ -430,7 +430,41 @@ test.describe('audio start notice', () => {
     await settle(page, 'resolve');
     await expectNothingStarted(page, held);
     expect(await lit(page), 'no light came back').toBe(0);
+    // The late reply resumes the output, and its level meter still holds the held sound from before the
+    // output stopped until it has rendered a full window again (2,048 samples): read only after that.
+    await expect.poll(() => page.evaluate(() => window.browserProbe.audio.outputState() !== 'running'
+      || (window.browserProbe.audio.outputSamplesSinceStart() ?? 0) >= 2048), { timeout: stateTimeout }).toBe(true);
     expect(await page.evaluate(() => window.browserProbe.audio.outputRms() ?? 0), 'no sound came back').toBeLessThan(0.001);
+  });
+
+  // On a busy Mac the pause command once landed 3.8 s after the page time it aimed past was read.
+  test('the page clock still stops when its pause command lands after the time it aimed at', async ({ page }, info) => {
+    const pauseAt = page.clock.pauseAt.bind(page.clock);
+    const commands: { target: number; pageTimeBeforeSend: number; refused: boolean }[] = [];
+    page.clock.pauseAt = async time => {
+      const target = typeof time === 'number' ? time : new Date(time).getTime();
+      // The first command is held until the page time has passed its target, so it lands late on any machine.
+      if (!commands.length) {
+        await expect.poll(() => page.evaluate(() => Date.now()), { timeout: stateTimeout }).toBeGreaterThan(target);
+      }
+      const command = { target, pageTimeBeforeSend: await page.evaluate(() => Date.now()), refused: false };
+      commands.push(command);
+      await pauseAt(time).catch((error: unknown) => { command.refused = true; throw error; });
+    };
+    const stoppedAt = await openWithStoppedOutput(page, 'hold');
+    const stopped = await page.evaluate(() => ({ date: Date.now(), ticks: performance.now() }));
+    await new Promise(resolve => setTimeout(resolve, 200));
+    const stillStopped = await page.evaluate(() => ({ date: Date.now(), ticks: performance.now() }));
+    await page.clock.runFor(50);
+    const advanced = await page.evaluate(() => ({ date: Date.now(), ticks: performance.now() }));
+    await info.attach('late-pause-command', { body: JSON.stringify({ commands, stoppedAt, stopped, stillStopped, advanced }, null, 2), contentType: 'application/json' });
+    expect(commands[0].pageTimeBeforeSend, 'the first command was sent after the time it aimed at').toBeGreaterThan(commands[0].target);
+    expect(commands.map(command => command.refused), 'only the late command is refused').toEqual([true, false]);
+    expect(commands[1].target, 'the second command aims at the stopped time').toBe(stoppedAt);
+    expect(stopped.date).toBe(stoppedAt);
+    expect(stillStopped, 'the clock stays stopped').toEqual(stopped);
+    expect(advanced.date - stopped.date).toBe(50);
+    expect(advanced.ticks - stopped.ticks).toBe(50);
   });
 
   test('with the controls hidden, Alt+A shows the notice over the pads and starts after Try again', async ({ page }, info) => {

@@ -167,11 +167,15 @@ test.describe('what the speakers receive', () => {
     await open(page);
     const before = (await onsets(page)).length;
     await mode(page, 'Auto').click();
-    await expect.poll(async () => (await onsets(page)).length, { timeout: stateTimeout }).toBe(before + 1);
-    await mode(page, 'Auto').click();
+    // Pressed from inside the page as soon as the first tone sounds. A click sent from the test can
+    // take longer than the whole song on a busy machine; the song then ends by itself, Auto turns
+    // off, and the late click turns it on again.
+    const off = await pressAfterTone(page, 'Play mode: Auto', before + 1, 0);
+    const first = (await onsets(page))[before];
+    expect(off - first, 'Auto was turned off before the song’s second tone was due').toBeLessThan(3.2);
     await expect(mode(page, 'Auto')).toHaveAttribute('aria-pressed', 'false');
     await page.waitForTimeout(8000);
-    await attachRecord(page, info, {});
+    await attachRecord(page, info, { first, off });
     expect(await onsets(page), 'no later tone').toHaveLength(before + 1);
   });
 

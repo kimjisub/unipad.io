@@ -8,7 +8,7 @@ import { PassThrough } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
 import { serverCommand, serverReady } from '../e2e/server.ts';
-import { candidatePorts, couldNotOpenPort, maxAttempts, portRange, randomPort, startServer } from '../e2e/start-server.mjs';
+import { candidatePorts, couldNotOpenPort, maxAttempts, portRange, randomPort, startServer, warmPaths } from '../e2e/start-server.mjs';
 
 // Next 16's start output after Playwright strips its colours.
 const nextStart = port => `▲ Next.js 16.3.8\n- Local:         http://localhost:${port}\n- Network:       http://localhost:${port}\n✓ Ready in 475ms\n`;
@@ -17,6 +17,17 @@ const nextStart = port => `▲ Next.js 16.3.8\n- Local:         http://localhost
 // on a port it cannot open fails the way Node does (the listen error on stderr, exit code 1).
 const fakeNext = port => [process.execPath, '-e', `
   const server = require('node:http').createServer((request, response) => response.end('OWN-SERVER')).listen(${port}, 'localhost', () =>
+    console.log(${JSON.stringify(nextStart('PORT'))}.replaceAll('PORT', server.address().port)));
+`];
+
+// Stands in for Next loading a page on its first request: /play answers after `delay` ms and /stuck
+// never answers. Each request is logged on stderr as it arrives.
+const loadingNext = delay => port => [process.execPath, '-e', `
+  const server = require('node:http').createServer((request, response) => {
+    console.error('REQUEST ' + request.url);
+    if (request.url === '/stuck') return;
+    setTimeout(() => response.end('PAGE ' + request.url), request.url === '/play' ? ${delay} : 0);
+  }).listen(${port}, 'localhost', () =>
     console.log(${JSON.stringify(nextStart('PORT'))}.replaceAll('PORT', server.address().port)));
 `];
 
@@ -270,6 +281,72 @@ test('shutdown closes a live relay connection before waiting for the child to ex
     assert.equal(code, 0);
   } finally {
     connection?.destroy();
+    server.stop();
+    await server.exited;
+  }
+});
+
+test('the launcher loads the pages most browser tests open before they start', () => {
+  assert.deepEqual(warmPaths, ['/play', '/']);
+});
+
+test('the server reports ready only after the pages to warm have answered', async () => {
+  const stdout = collect();
+  const stderr = collect();
+  const started = performance.now();
+  const server = startServer([0], loadingNext(1000), { stdout, stderr, warm: ['/play', '/'] });
+  try {
+    const url = await waitForReady(stdout);
+    // The warm-up writes its own lines before it passes the ready line on, so both are already here.
+    assert.match(stderr.text, /Browser test warm-up: \/play answered 200 in \d+\.\d s\.\n/);
+    assert.match(stderr.text, /Browser test warm-up: \/ answered 200 in \d+\.\d s\.\n/);
+    assert.ok(stderr.text.indexOf('warm-up: /play') < stderr.text.indexOf('warm-up: / '), 'pages are warmed in order');
+    assert.ok(performance.now() - started >= 1000, 'ready was reported before /play had answered');
+    assert.equal(await (await fetch(`${url}/play`)).text(), 'PAGE /play');
+  } finally {
+    server.stop();
+    await server.exited;
+  }
+});
+
+test('a page still loading when the warm-up limit runs out does not keep the server from reporting ready', async () => {
+  const stdout = collect();
+  const stderr = collect();
+  const server = startServer([0], loadingNext(0), { stdout, stderr, warm: ['/stuck', '/play'], warmLimit: 300 });
+  try {
+    await waitForReady(stdout);
+    assert.match(stderr.text, /Browser test warm-up: \/stuck was still loading when the 0\.3 s warm-up limit ran out after \d+\.\d s\.\n/);
+    // The limit covers the whole warm-up, so the later page is left to the tests.
+    assert.doesNotMatch(stderr.text, /warm-up: \/play/);
+  } finally {
+    server.stop();
+    await server.exited;
+  }
+});
+
+test('stopping the server during the warm-up ends it without reporting ready', async () => {
+  const stdout = collect();
+  const stderr = collect();
+  const server = startServer([0], loadingNext(0), { stdout, stderr, warm: ['/stuck'], warmLimit: 60_000 });
+  try {
+    const deadline = Date.now() + 10_000;
+    while (!stderr.text.includes('REQUEST /stuck')) {
+      assert.ok(Date.now() < deadline, 'the warm-up never requested the page');
+      await sleep(20);
+    }
+    server.stop();
+    const controller = new AbortController();
+    try {
+      await Promise.race([
+        server.exited,
+        sleep(5000, undefined, { signal: controller.signal }).then(() => { throw new Error('the server waited for its warm-up'); }),
+      ]);
+    } finally {
+      controller.abort();
+    }
+    assert.doesNotMatch(stdout.text, /Ready in/);
+    assert.match(stderr.text, /Browser test warm-up: \/stuck was not loaded: the server is stopping/);
+  } finally {
     server.stop();
     await server.exited;
   }

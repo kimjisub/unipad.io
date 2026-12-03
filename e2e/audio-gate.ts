@@ -64,14 +64,28 @@ export async function installAudioGate(page: Page) {
 /** The audio start notice's dialog. */
 export const notice = (page: Page) => page.locator('[data-audio-start-notice]').getByRole('dialog');
 
-/** Stops the page clock where it is (a second ahead, as a late command must still land). */
-export async function freezeClock(page: Page) {
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
+/**
+ * Stops the page clock and returns the time it stopped at. The page time is read before the command
+ * is sent and keeps running until it lands, so the first command aims a second ahead. A command that
+ * lands later than that has still stopped the clock: Playwright stops it first and only then refuses
+ * to move it back. The clock is then pinned with a second command at the time it shows, which no
+ * longer moves and so cannot be in the past; that also replaces the refused time Playwright keeps for
+ * a document opened later.
+ */
+export async function freezeClock(page: Page): Promise<number> {
+  try {
+    await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
+  } catch (error) {
+    if (!(error instanceof Error && error.message.includes('Cannot fast-forward to the past'))) throw error;
+    await page.clock.pauseAt(await page.evaluate(() => Date.now()));
+  }
+  return page.evaluate(() => Date.now());
 }
 
 /**
  * Opens basic.uni, lets its audio output run, then stops the output from outside the app, which
- * interrupts playback; from then on every resume is answered by the gate as `gateMode`.
+ * interrupts playback; from then on every resume is answered by the gate as `gateMode`. Returns the
+ * time the page clock stopped at.
  */
 export async function openWithStoppedOutput(page: Page, gateMode: AudioGate['mode'], before?: (page: Page) => Promise<void>, files: Record<string, string | Uint8Array> = {}) {
   await installAudioGate(page);
@@ -82,7 +96,7 @@ export async function openWithStoppedOutput(page: Page, gateMode: AudioGate['mod
   await page.evaluate(m => { window.audioGate.mode = m; }, gateMode);
   await page.evaluate(() => window.audioGate.dropOutput());
   await expect.poll(() => page.evaluate(() => window.browserProbe.audio.outputState()), { timeout: stateTimeout }).toBe('suspended');
-  await freezeClock(page);
+  return freezeClock(page);
 }
 
 /**
