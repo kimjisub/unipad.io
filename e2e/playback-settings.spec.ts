@@ -444,3 +444,61 @@ restartTest.describe.serial('restart profiles preserve IndexedDB without backgro
     });
   }
 });
+
+test('pack opening reads all playback preferences through one database connection', async ({ page }, info) => {
+  await page.goto('/play');
+  await page.locator('input[data-unipack-import]').waitFor({ state: 'attached' });
+  await playbackSettings(page, { volumeLevel: '0', watermark: 'false', slideMode: 'true', traceLogStyle: 'lines' });
+  await page.evaluate(() => {
+    const open = IDBFactory.prototype.open;
+    const held: (() => void)[] = [];
+    const reads: string[] = [];
+    const get = IDBObjectStore.prototype.get;
+    const probe = { opens: 0, reads, release: () => {
+      IDBFactory.prototype.open = open;
+      IDBObjectStore.prototype.get = get;
+      for (const deliver of held) deliver();
+    } };
+    (window as unknown as { preferenceOpenProbe: typeof probe }).preferenceOpenProbe = probe;
+    IDBObjectStore.prototype.get = function (key) {
+      if (this.name === 'settings') reads.push(String(key));
+      return get.call(this, key);
+    };
+    IDBFactory.prototype.open = function (name, version) {
+      const request = version === undefined ? open.call(this, name) : open.call(this, name, version);
+      // Reproduce the native log: the first playback open completes while later opens remain pending.
+      // Keep the real database, upgrade, requests and transactions; delay only later open deliveries.
+      if (name === 'unipad' && ++probe.opens > 1) request.addEventListener('success', event => {
+        event.stopImmediatePropagation();
+        held.push(() => request.dispatchEvent(new Event('success')));
+      }, { once: true });
+      return request;
+    };
+  });
+  try {
+    await page.locator('input[data-unipack-import]').setInputFiles('e2e/fixtures/multi-touch.uni');
+    await expectPads(page);
+    const reads = await page.evaluate(() => (window as unknown as { preferenceOpenProbe: { reads: string[] } }).preferenceOpenProbe.reads);
+    expect(reads).toEqual(['volumeLevel', 'watermark', 'slideMode', 'traceLogStyle']);
+    await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+    await expect(page.locator('input[type=range][max="7"]')).toHaveValue('0');
+    await expect(page.getByRole('button', { name: 'Watermark', exact: true }).locator('div.absolute')).toHaveCSS('left', '2px');
+    await page.getByRole('button', { name: 'Close menu', exact: true }).click();
+    await page.keyboard.down('q');
+    await expect.poll(() => page.evaluate(() => window.browserProbe.audio.starts.length)).toBe(1);
+    await expectAudioOutputRunning(page);
+    await expect.poll(() => page.evaluate(() => window.browserProbe.audio.outputRms())).toBe(0);
+    await page.keyboard.up('q');
+  } finally {
+    await info.attach('playback-preference-state', {
+      body: JSON.stringify(await page.evaluate(() => ({
+        probe: (window as unknown as { preferenceOpenProbe: unknown }).preferenceOpenProbe,
+        pads: document.querySelectorAll('[data-pad]').length,
+        text: document.body.innerText,
+        decoded: window.browserProbe.audio.decoded,
+      }))), contentType: 'application/json',
+    });
+    await info.attach('playback-preference-screen', { body: await page.screenshot(), contentType: 'image/png' });
+    await page.evaluate(() => (window as unknown as { preferenceOpenProbe: { release: () => void } }).preferenceOpenProbe.release());
+  }
+});

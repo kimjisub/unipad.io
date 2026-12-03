@@ -19,7 +19,7 @@ const stub = (path, exports) => {
 const real = require('../../lib/unipack/index.ts');
 // Keep the real parser, sound engine, runners and channels. Replace storage, analytics and MIDI I/O.
 stub('../../lib/unipack/index.ts', { ...real,
-  getSetting: async () => null, setSetting: async () => {},
+  getSettings: async () => new Map(), setSetting: async () => {},
   MidiConnection: class {
     constructor() { midiConnections.push(this); this.released = false; this.connected = nextMidiConnected; }
     async connect(listener, options) { midiListener = listener; const gate = midiConnectGate; midiConnectGate = null; if (gate) await gate; options?.onStatusChange?.(this.getStatus()); return this.connected; }
