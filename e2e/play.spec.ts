@@ -7,10 +7,12 @@ import { delayImportStages, expectImportStageDelays, readImportStages } from './
 import { test, expect, expectAudioOutputRunning, expectPads, expectSavedPlaybackPack } from './browser';
 import { expectLandscapePads } from './pad-layout';
 import { loadInputPack } from './input-fixture';
-import { touchScreens } from './touch';
+import { point, touchScreens } from './touch';
 import { importSavedPackForPlayback, savedRecords, expectSavedPackCount } from './saved-packs';
 import { configureMidiPorts, midiPortMessages, selectMidiProfile } from './midi';
 import { LAUNCHPAD_PROFILE_OPTIONS } from '../src/lib/unipack/MidiProfiles';
+import { openWithStoppedOutput, notice } from './audio-gate';
+import { pointerTouch } from './pointer-touch';
 import { toastDurationMs } from '../src/components/play/toastDuration';
 
 const pack = resolve('e2e/fixtures/basic.uni');
@@ -1432,3 +1434,59 @@ for (const [names, selected] of [
     expect(lights.map(messages => messages.some(message => message[0] === 0x90 && message[1] === 81 && message[2] === 3))).toEqual(names.map((_, i) => i === selected));
   });
 }
+
+
+test.describe('pad input after guarded dialogs', () => {
+  test.use({ hasTouch: true });
+  for (const closed of ['help', 'audio notice'] as const) for (const input of ['mouse', 'touch'] as const) test(`closing ${closed} preserves pad ${input}`, async ({ page, browserName }, info) => {
+    if (closed === 'audio notice') {
+      await openWithStoppedOutput(page, 'reject');
+      await page.getByRole('button', { name: 'Feedback', exact: true }).dispatchEvent('click');
+      await page.getByRole('button', { name: 'Play mode: Auto', exact: true }).dispatchEvent('click');
+      await page.clock.runFor(1);
+      await expect(notice(page)).toBeVisible();
+      await notice(page).getByRole('button', { name: 'Dismiss', exact: true }).click();
+      await expect(notice(page)).toHaveCount(0);
+      await page.evaluate(() => { window.audioGate.mode = 'real'; });
+      await page.clock.resume();
+    } else {
+      await loadPack(page);
+      await page.getByRole('button', { name: 'Feedback', exact: true }).click();
+      await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+      await page.getByRole('button', { name: 'Launchpad Settings Open', exact: true }).click();
+      await page.getByRole('button', { name: 'Connection and light help', exact: true }).click();
+      await page.getByRole('button', { name: 'Close help', exact: true }).click();
+      await expect(page.getByRole('dialog', { name: 'Connection and light help', exact: true })).toHaveCount(0);
+      // Opening settings already closed the menu. Use the keyboard so no first pointer click resets the guard.
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+    const before = await starts(page);
+    const position = await point(page, '0,0', 1);
+    let expected = 0;
+    if (input === 'mouse') {
+      await page.mouse.move(position.x, position.y);
+      for (const clickCount of [2, 3, 1, 2]) {
+        await page.mouse.down({ clickCount });
+        await expect(pressed(page, '0,0')).toBeVisible();
+        await page.mouse.up({ clickCount });
+        await expect(pressed(page, '0,0')).toHaveCount(0);
+      }
+      expected = 4;
+    } else {
+      if (browserName !== 'firefox') {
+        await page.touchscreen.tap(position.x, position.y);
+        expected++;
+      }
+      const touchInput = await pointerTouch(page);
+      await touchInput('touchStart', [position]);
+      await expect(pressed(page, '0,0')).toBeVisible();
+      await touchInput('touchEnd', []);
+      await expect(pressed(page, '0,0')).toHaveCount(0);
+      expected++;
+    }
+    await expect.poll(() => starts(page)).toBe(before + expected);
+    await expect.poll(() => page.evaluate(() => window.browserProbe.audio.stops.length)).toBe(before + expected);
+    await info.attach('post-dialog-pad-input', { body: JSON.stringify({ closed, input, browserName, expected, nativeTouch: input === 'touch' && browserName !== 'firefox', touchPointerSupplement: input === 'touch', starts: await starts(page), humanListening: false }), contentType: 'application/json' });
+  });
+});
