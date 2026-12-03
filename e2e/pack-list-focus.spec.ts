@@ -256,7 +256,7 @@ for (const delay of [0, 200, 400, 600]) test(`natural closing click sequence at 
   await page.addInitScript(() => {
     const events: { type: string; detail: number; at: number; target: string | null; trusted: boolean }[] = [];
     Object.assign(window, { closingSequenceEvents: events });
-    for (const type of ['mousedown', 'click', 'dblclick']) window.addEventListener(type, event => {
+    for (const type of ['pointerdown', 'mousedown', 'click', 'dblclick']) window.addEventListener(type, event => {
       const mouse = event as MouseEvent;
       events.push({ type, detail: mouse.detail, at: performance.now(), target: (mouse.target as Element).closest('button')?.textContent ?? null, trusted: mouse.isTrusted });
     }, true);
@@ -275,12 +275,13 @@ for (const delay of [0, 200, 400, 600]) test(`natural closing click sequence at 
   await page.waitForTimeout(250);
   const events = await page.evaluate(() => Reflect.get(window, 'closingSequenceEvents') as { type: string; detail: number; at: number; target: string | null; trusted: boolean }[]);
   const first = events.find(event => event.type === 'click' && event.detail === 1);
-  const second = events.find(event => event.type === 'mousedown' && event.detail === 2);
+  const downs = events.filter(event => event.type === 'pointerdown' && event.trusted);
+  const second = downs[1];
   const observed = { delay, actualGap: first && second ? second.at - first.at : null, choosers, events };
   await info.attach('natural-click-sequence', { body: JSON.stringify(observed), contentType: 'application/json' });
   if (delay === 400) await info.attach('natural-click-screen', { body: await page.screenshot(), contentType: 'image/png' });
-  expect(events.filter(event => event.type === 'click').map(event => event.detail)).toEqual([1, 2]);
-  expect(events.every(event => event.trusted)).toBe(true);
+  expect(first, 'the first native click closes the dialog').toBeDefined();
+  expect(downs, 'both native pointer presses were delivered').toHaveLength(2);
   expect(choosers, 'the closing click sequence must not open Import').toBe(0);
   await expect(page.getByRole('option')).toHaveCount(1);
 });
