@@ -31,7 +31,7 @@ const prepare = script('Prepare isolated evidence config');
 const generatedConfig = prepare.match(/@'\n([\s\S]*?)\n'@ \| Set-Content playwright\.isolated\.config\.ts/)[1];
 
 function fixture(t) {
-  const cwd = mkdtempSync(join(process.env.PAPERCLIP_SCRATCH_DIR || tmpdir(), 'windows-isolation-'));
+  const cwd = mkdtempSync(join(tmpdir(), 'windows-isolation-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   git(cwd, 'init', '-b', 'main');
   git(cwd, 'config', 'user.email', 'test@example.com');
