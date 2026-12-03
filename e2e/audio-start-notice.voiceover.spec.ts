@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { expect, expectPads, installBrowserProbe, stateTimeout } from './browser';
 import { openBasicWith } from './basic-pack';
 import { freezeClock, installAudioGate, notice, noticeAnnouncements, recordNoticeAnnouncements } from './audio-gate';
+import { enterReaderPage, pageEntryDriver, ReaderEntryError, recordReaderEntry, attachReaderAttempt } from './voiceover-entry';
 import en from '../src/i18n/messages/en.json';
 import ko from '../src/i18n/messages/ko.json';
 
@@ -95,7 +96,7 @@ async function focusedItem(page: Page) {
 const startName = (locale: Locale) => messages[locale].play.playMode.ariaLabel.replace('{mode}', messages[locale].play.playMode.auto);
 
 /** Opens basic.uni with its audio output stopped and every resume held, the page clock stopped, the reader in the page. */
-async function openHeld(page: Page, reader: Reader) {
+async function openHeld(page: Page, reader: Reader, info: TestInfo) {
   await installBrowserProbe(page);
   await installAudioGate(page);
   await recordNoticeAnnouncements(page);
@@ -112,7 +113,7 @@ async function openHeld(page: Page, reader: Reader) {
     await expect.poll(outputState, { timeout: stateTimeout }).toBe('suspended');
   }
   await freezeClock(page);
-  await reader.enter();
+  await enterPage(reader, info);
 }
 
 /** Asks the browser once more from the notice and waits until that request has been answered. */
@@ -144,7 +145,7 @@ function sortPhrases(said: string[], copy: { title: string; body: string }) {
  */
 async function readNotice(page: Page, info: TestInfo, locale: Locale, reader: Reader) {
   const text = messages[locale].play.audioStart;
-  await openHeld(page, reader);
+  await openHeld(page, reader, info);
 
   // Strings that belong to the notice: an item the reader reaches outside them is the page behind it.
   const own = (state: State) => {
@@ -247,7 +248,7 @@ const refusals = 6;
  */
 async function refuseAgain(page: Page, info: TestInfo, locale: Locale, reader: Reader) {
   const text = messages[locale].play.audioStart;
-  await openHeld(page, reader);
+  await openHeld(page, reader, info);
   await page.getByRole('button', { name: startName(locale), exact: true }).dispatchEvent('click');
   await page.clock.runFor(300);
   await wait(500);
@@ -298,7 +299,7 @@ async function calibrate(page: Page, info: TestInfo, reader: Reader) {
   await page.setContent(`<main><h1>Reader check</h1><button>Stay here</button>
     <div id="polite" role="status" aria-live="polite" aria-atomic="true"></div>
     <div id="assertive" role="alert" aria-atomic="true"></div></main>`);
-  await reader.enter();
+  await enterPage(reader, info);
   await page.getByRole('button').focus();
   await wait(dry ? 0 : 2000);
   const result: Record<string, { sent: string; heard: string[] }[]> = { polite: [], assertive: [] };
@@ -362,8 +363,18 @@ async function repeatSameText(page: Page, reader: Reader) {
   return rounds;
 }
 
-const voiceOverReader = (voiceOver: VoiceOverPlaywright): Reader => ({
-  enter: () => voiceOver.navigateToWebContent(),
+const voiceOverReader = (page: Page, voiceOver: VoiceOverPlaywright, browser: 'chromium' | 'webkit' | 'firefox', info: TestInfo): Reader => ({
+  enter: async () => {
+    try {
+      const record = await enterReaderPage(pageEntryDriver(page, voiceOver, browser), { timeout: stateTimeout });
+      await info.attach('reader-entry', { body: JSON.stringify(record, null, 2), contentType: 'application/json' });
+    } catch (error) {
+      if (error instanceof ReaderEntryError) {
+        await info.attach('reader-entry', { body: JSON.stringify(error.record, null, 2), contentType: 'application/json' });
+      }
+      throw error;
+    }
+  },
   next: async () => {
     await voiceOver.next();
     return voiceOver.itemText();
@@ -379,6 +390,13 @@ const voiceOverReader = (voiceOver: VoiceOverPlaywright): Reader => ({
 
 const dryReader: Reader = { enter: async () => {}, next: async () => '', previous: async () => '', spoken: async () => [], listen: async ms => { await wait(ms); return []; }, mark: async () => true };
 
+async function enterPage(reader: Reader, info: TestInfo) {
+  await recordReaderEntry(() => reader.enter(), info);
+}
+
+const readerTest = dry ? plainTest : voiceOverTest;
+readerTest.afterEach(async ({}, info) => { await attachReaderAttempt(info, dry); });
+
 for (const locale of ['en-US', 'ko-KR'] as const) {
   if (dry) {
     plainTest.describe(`audio start notice with a reader (dry run, ${locale})`, () => {
@@ -390,8 +408,8 @@ for (const locale of ['en-US', 'ko-KR'] as const) {
   } else {
     voiceOverTest.describe(`audio start notice read by VoiceOver (${locale})`, () => {
       voiceOverTest.use({ locale });
-      voiceOverTest('VoiceOver reads each state, its buttons and stays in the notice', async ({ page, voiceOver }, info) => {
-        await readNotice(page, info, locale, voiceOverReader(voiceOver));
+      voiceOverTest('VoiceOver reads each state, its buttons and stays in the notice', async ({ page, voiceOver, browserName }, info) => {
+        await readNotice(page, info, locale, voiceOverReader(page, voiceOver, browserName, info));
       });
     });
   }
@@ -409,8 +427,8 @@ for (const locale of ['en-US', 'ko-KR'] as const) {
   } else {
     voiceOverTest.describe(`a refusal repeated at once, read by VoiceOver (${locale})`, () => {
       voiceOverTest.use({ locale });
-      voiceOverTest('VoiceOver reads each refusal', async ({ page, voiceOver }, info) => {
-        await refuseAgain(page, info, locale, voiceOverReader(voiceOver));
+      voiceOverTest('VoiceOver reads each refusal', async ({ page, voiceOver, browserName }, info) => {
+        await refuseAgain(page, info, locale, voiceOverReader(page, voiceOver, browserName, info));
       });
     });
   }
@@ -421,7 +439,7 @@ if (dry) {
     await calibrate(page, info, dryReader);
   });
 } else {
-  voiceOverTest('how often VoiceOver reads a bare status line and alert', async ({ page, voiceOver }, info) => {
-    await calibrate(page, info, voiceOverReader(voiceOver));
+  voiceOverTest('how often VoiceOver reads a bare status line and alert', async ({ page, voiceOver, browserName }, info) => {
+    await calibrate(page, info, voiceOverReader(page, voiceOver, browserName, info));
   });
 }

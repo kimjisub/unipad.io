@@ -10,6 +10,8 @@ on:
       - 'src/i18n/messages/**'
       - 'e2e/audio-gate.ts'
       - 'e2e/*.voiceover.spec.ts'
+      - 'e2e/voiceover-entry.ts'
+      - 'scripts/voiceover-summary.mjs'
       - 'playwright.voiceover.config.ts'
       - '.github/workflows/voiceover.yml'
   workflow_dispatch:
@@ -57,6 +59,9 @@ jobs:
       - name: Read the audio start notice with VoiceOver
         id: voiceover
         run: pnpm exec playwright test --config playwright.voiceover.config.ts --project=${{ matrix.browser }}
+      - name: Report every attempt and reject retry-only passes
+        if: always() && steps.voiceover.outcome != 'skipped'
+        run: node scripts/voiceover-summary.mjs | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Save spoken phrases, reports and failure traces
         if: always() && steps.voiceover.outcome != 'skipped'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

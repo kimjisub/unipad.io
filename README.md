@@ -533,3 +533,25 @@ Both opt-out conditions must deliver zero requests, including after full
 navigation without the marker. This checks real tag execution rather than
 counting requests blocked by Playwright routing. Vercel Analytics and Firebase
 Performance are unaffected by this Google Analytics policy.
+
+### Screen reader entry and attempt evidence
+
+The hosted Mac VoiceOver workflow confirms entry by focusing a temporary, unique
+page probe and asking VoiceOver to move its cursor to keyboard focus. It must
+read that probe before any notice checks start. A missed cursor command is
+recorded and re-sent within the existing 15-second page-state limit; no notice
+assertion is retried by this helper. The probe is removed on success or failure.
+The app's text, audio and focus behavior are unchanged.
+
+Every test attempt attaches `reader-attempt` with its retry index, errors and
+phase (`page-setup`, `reader-entry` or `app-check`); real entry also attaches the
+observed cursor items as `reader-entry`. `node scripts/voiceover-summary.mjs`
+prints each attempt and separates first-attempt passes from retry passes. The
+workflow fails on retry-only passes while retaining the original failed attempt.
+Test deadlines, both languages and all three browsers remain required.
+
+`pnpm test` includes mocked missed-command checks and a browser-free Playwright
+fault-injection run that requires entry and application failures to keep distinct
+records and nonzero exit codes. Those results and `VOICEOVER_DRY=1` page checks
+are supplemental; real speech and cursor evidence comes only from the hosted Mac
+workflow. Do not start or configure VoiceOver on a shared desktop to run it.
