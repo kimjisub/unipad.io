@@ -537,13 +537,17 @@ Performance are unaffected by this Google Analytics policy.
 ### Screen reader entry and attempt evidence
 
 The hosted Mac VoiceOver workflow confirms entry by focusing a temporary, unique
-page probe with a real pointer action and asking VoiceOver to move its cursor
-to keyboard focus. DOM focus alone can leave Chrome in its native toolbar. It must
-read that probe before any notice checks start. A missed cursor command is
-recorded and re-sent within the existing 15-second page-state limit; no notice
-assertion is retried by this helper. The probe and its pointer-event guard are removed on success or failure.
-Setup pointer input cannot reach the app's audio gesture listeners.
-The app's text, audio and focus behavior are unchanged.
+page probe and asking VoiceOver to move its cursor to keyboard focus. Chromium
+first uses Guidepup's established native web-content navigation because DOM focus
+can leave its native reader in the toolbar. WebKit and Firefox synchronize directly
+to the probe, avoiding the generic Item Chooser search.
+
+The reader must identify the probe before notice checks start. Missed cursor moves
+are recorded and re-sent within the existing 15-second page-state confirmation
+limit after native preparation. Chromium's native navigation retains Guidepup's
+original search limits; the overall test deadline is unchanged. Entry records
+separate preparation time from total elapsed time. The probe is removed on success
+or failure. No pointer input is injected and app assertions remain outside recovery.
 
 Every test attempt attaches `reader-attempt` with its retry index, errors and
 phase (`page-setup`, `reader-entry` or `app-check`); real entry also attaches the
@@ -552,15 +556,9 @@ prints each attempt and separates first-attempt passes from retry passes. The
 workflow fails on retry-only passes while retaining the original failed attempt.
 Test deadlines, both languages and all three browsers remain required.
 
-`pnpm test` includes mocked missed-command checks and a browser-free Playwright
-fault-injection run that requires entry and application failures to keep distinct
-records and nonzero exit codes. Those results and `VOICEOVER_DRY=1` page checks
-are supplemental; real speech and cursor evidence comes only from the hosted Mac
-workflow. Do not start or configure VoiceOver on a shared desktop to run it.
-
-`pnpm exec playwright test --config playwright.entry.config.ts` checks trusted
-probe input, isolation from app gesture listeners, a paused page clock and cleanup
-in all three real headless browsers, with speech mocked. The hosted workflow runs
-that browser check before its real screen reader checks. Window focus events and
-application input after cleanup remain observable; these checks never replace
-real VoiceOver evidence.
+`pnpm test` includes mocked missed-command checks, browser-specific native entry
+requirements and a browser-free Playwright fault-injection run that requires entry
+and application failures to keep distinct records and nonzero exit codes. Those
+results and `VOICEOVER_DRY=1` page checks are supplemental; real speech and cursor
+evidence comes only from the hosted Mac workflow. Do not start or configure
+VoiceOver on a shared desktop to run it.

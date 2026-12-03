@@ -11,8 +11,6 @@ on:
       - 'e2e/audio-gate.ts'
       - 'e2e/*.voiceover.spec.ts'
       - 'e2e/voiceover-entry.ts'
-      - 'e2e/voiceover-entry.probe.ts'
-      - 'playwright.entry.config.ts'
       - 'scripts/voiceover-summary.mjs'
       - 'playwright.voiceover.config.ts'
       - '.github/workflows/voiceover.yml'
@@ -63,8 +61,6 @@ jobs:
         run: pnpm exec playwright install ${{ matrix.browser }}
       - name: Build
         run: pnpm build
-      - name: Check page probe input and cleanup without a screen reader
-        run: pnpm exec playwright test --config playwright.entry.config.ts --project=${{ matrix.browser }}
       - name: Read the English repeated refusal alone on WebKit
         id: isolated
         shell: bash

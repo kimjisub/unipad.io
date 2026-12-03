@@ -92,27 +92,32 @@ test('the locked Guidepup API executes one cursor command instead of zero attemp
   assert.equal(commands, 1);
 });
 
-test('entry reaches the page when browser toolbar focus survives DOM focus', async () => {
-  const { pageEntryDriver } = await import('../e2e/voiceover-entry.ts');
-  let domFocus = false;
-  let contentFocus = false;
-  let time = 0;
-  const page = {
-    locator: () => ({
-      async focus() { domFocus = true; },
-      async click() { domFocus = true; contentFocus = true; },
-    }),
-  };
-  const voiceOver = {
-    keyboardCommands: { moveCursorToKeyboardFocus: {} }, perform: async () => {},
-    async itemText() { return contentFocus ? 'Page probe button' : 'Tab Search menu pop up pop up button'; },
-  };
-  const driver = pageEntryDriver(page, voiceOver, 'chromium');
-  // Model the hosted failure: DOM focus alone leaves the native reader in the toolbar.
-  const result = await enterReaderPage({ ...driver, prepare: async () => 'Page probe', cleanup: async () => {} }, {
-    timeout: 1000, now: () => time, wait: async () => { time += 250; },
+for (const browser of ['chromium', 'webkit', 'firefox']) {
+  test(`${browser} confirms the page after the browser's native entry requirements`, async () => {
+    const { pageEntryDriver } = await import('../e2e/voiceover-entry.ts');
+    let contentFocus = false;
+    let nativeEntries = 0;
+    let marker = '';
+    let time = 0;
+    const page = {
+      async evaluate(_fn, args) { if (args?.marker) marker = args.marker; },
+      bringToFront: async () => {},
+      locator: () => ({
+        async focus() { if (browser !== 'chromium') contentFocus = true; },
+        async click() { throw new Error('setup must not inject pointer input into the page'); },
+      }),
+    };
+    const voiceOver = {
+      keyboardCommands: { moveCursorToKeyboardFocus: {} }, perform: async () => {},
+      async navigateToWebContent() { nativeEntries++; contentFocus = true; },
+      async itemText() { return contentFocus ? `${marker} button` : 'Tab Search menu pop up pop up button'; },
+    };
+    const driver = pageEntryDriver(page, voiceOver, browser, async () => {});
+    const result = await enterReaderPage(driver, {
+      timeout: 1000, now: () => time, wait: async () => { time += 250; },
+    });
+    assert.equal(result.status, 'entered');
+    assert.equal(nativeEntries, browser === 'chromium' ? 1 : 0);
+    assert.deepEqual(result.observations.map(o => o.item), [`${marker} button`]);
   });
-  assert.equal(domFocus, true);
-  assert.equal(result.status, 'entered');
-  assert.deepEqual(result.observations.map(o => o.item), ['Page probe button']);
-});
+}
