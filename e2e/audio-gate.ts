@@ -12,6 +12,8 @@ export interface AudioGate {
   /** Resume calls answered by the gate (not 'real'). */
   calls: number;
   held: number;
+  /** Delays a held reply before it asks the browser to resume the real output. */
+  resumeBarrier: Promise<void> | null;
   settle(outcome: 'resolve' | 'reject' | 'idle'): number;
   /** Stops the pack's audio output behind the app's back, as a device that went away. */
   dropOutput(): Promise<void>;
@@ -29,7 +31,7 @@ export async function installAudioGate(page: Page) {
     const outputs: AudioContext[] = [];
     const refused = () => new DOMException('The audio output could not start', 'NotAllowedError');
     const gate: AudioGate = {
-      mode: 'real', calls: 0, held: 0,
+      mode: 'real', calls: 0, held: 0, resumeBarrier: null,
       settle(outcome) {
         const replies = held.splice(0);
         gate.held = 0;
@@ -47,7 +49,11 @@ export async function installAudioGate(page: Page) {
       return new Promise<void>((resolve, reject) => {
         gate.held++;
         held.push(outcome => {
-          if (outcome === 'resolve') nativeResume.call(this).then(resolve, reject);
+          if (outcome === 'resolve') {
+            const resume = () => nativeResume.call(this).then(resolve, reject);
+            if (gate.resumeBarrier) void gate.resumeBarrier.then(resume, reject);
+            else void resume();
+          }
           else if (outcome === 'reject') reject(refused());
           else resolve();
         });

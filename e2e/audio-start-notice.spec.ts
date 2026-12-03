@@ -11,6 +11,13 @@ const starts = (page: Page) => page.evaluate(() => window.browserProbe.audio.sta
 const gateCalls = (page: Page) => page.evaluate(() => window.audioGate.calls);
 const settle = (page: Page, outcome: 'resolve' | 'reject' | 'idle') => page.evaluate(o => window.audioGate.settle(o), outcome);
 
+declare global {
+  interface Window { releaseAudioResume?: () => void; silenceProbeReads: number }
+}
+
+const expectFreshOutput = (page: Page) => expect.poll(() => page.evaluate(() => window.browserProbe.audio.outputState() !== 'running'
+  || (window.browserProbe.audio.outputSamplesSinceStart() ?? 0) >= 2048), { timeout: stateTimeout }).toBe(true);
+
 const titles = {
   preparing: 'Preparing audio', retrying: 'Preparing audio again', failed: 'Couldn’t start audio', delayed: 'Audio is taking longer',
 };
@@ -398,44 +405,65 @@ test.describe('audio start notice', () => {
     });
   }
 
-  test('a held pad, key and long sound end when the output stops; the notice closing brings none back', async ({ page }) => {
-    const lit = (page: Page) => page.evaluate(() => [...document.querySelectorAll('[data-pad] div.z-10')]
-      .filter(light => !['rgba(0, 0, 0, 0)', 'transparent'].includes(getComputedStyle(light).backgroundColor)).length);
-    let held = 0;
-    await openWithStoppedOutput(page, 'hold', async page => {
-      const pad = (await page.locator('[data-pad="0,0"]').boundingBox())!;
-      await page.mouse.move(pad.x + pad.width / 2, pad.y + pad.height / 2);
-      await page.mouse.down();
-      await page.keyboard.down('q');
-      await expect.poll(() => starts(page), { timeout: stateTimeout }).toBeGreaterThan(0);
-      // The pad's own light chain (1.2 s) is on, and the 8 s sound plays.
-      await expect.poll(() => lit(page), { timeout: stateTimeout }).toBeGreaterThan(0);
-      await expect.poll(() => page.evaluate(() => window.browserProbe.audio.outputRms() ?? 0), { timeout: stateTimeout }).toBeGreaterThan(0.01);
-      held = await starts(page);
-    }, { 'sounds/tone.wav': longTone(8) });
-    // The stopped output ended the held sound and the light chain.
-    await page.clock.runFor(50);
-    await expect.poll(() => lit(page)).toBe(0);
-    expect(await page.evaluate(() => window.browserProbe.audio.stops.length), 'the held sound was stopped').toBeGreaterThan(0);
-    await mode(page, 'Auto').dispatchEvent('click');
-    await page.clock.runFor(300);
-    await expectNotice(page, 'preparing');
-    // Releasing behind the notice, then dismissing it after the request expired.
-    await page.mouse.up();
-    await page.keyboard.up('q');
-    await page.clock.runFor(4700);
-    await expectNotice(page, 'delayed');
-    await notice(page).getByRole('button', { name: 'Dismiss' }).click();
-    await expect(notice(page)).toHaveCount(0);
-    await settle(page, 'resolve');
-    await expectNothingStarted(page, held);
-    expect(await lit(page), 'no light came back').toBe(0);
-    // The late reply resumes the output, and its level meter still holds the held sound from before the
-    // output stopped until it has rendered a full window again (2,048 samples): read only after that.
-    await expect.poll(() => page.evaluate(() => window.browserProbe.audio.outputState() !== 'running'
-      || (window.browserProbe.audio.outputSamplesSinceStart() ?? 0) >= 2048), { timeout: stateTimeout }).toBe(true);
-    expect(await page.evaluate(() => window.browserProbe.audio.outputRms() ?? 0), 'no sound came back').toBeLessThan(0.001);
-  });
+  for (const delayedResume of [false, true]) {
+    test(`a held pad, key and long sound end when the output stops; the notice closing brings none back${delayedResume ? ' with a delayed native resume' : ''}`, async ({ page }, info) => {
+      const lit = (page: Page) => page.evaluate(() => [...document.querySelectorAll('[data-pad] div.z-10')]
+        .filter(light => !['rgba(0, 0, 0, 0)', 'transparent'].includes(getComputedStyle(light).backgroundColor)).length);
+      let held = 0;
+      await openWithStoppedOutput(page, 'hold', async page => {
+        const pad = (await page.locator('[data-pad="0,0"]').boundingBox())!;
+        await page.mouse.move(pad.x + pad.width / 2, pad.y + pad.height / 2);
+        await page.mouse.down();
+        await page.keyboard.down('q');
+        await expect.poll(() => starts(page), { timeout: stateTimeout }).toBeGreaterThan(0);
+        // The pad's own light chain (1.2 s) is on, and the 8 s sound plays.
+        await expect.poll(() => lit(page), { timeout: stateTimeout }).toBeGreaterThan(0);
+        await expect.poll(() => page.evaluate(() => window.browserProbe.audio.outputRms() ?? 0), { timeout: stateTimeout }).toBeGreaterThan(0.01);
+        held = await starts(page);
+      }, { 'sounds/tone.wav': longTone(8) });
+      // The stopped output ended the held sound and the light chain.
+      await page.clock.runFor(50);
+      await expect.poll(() => lit(page)).toBe(0);
+      expect(await page.evaluate(() => window.browserProbe.audio.stops.length), 'the held sound was stopped').toBeGreaterThan(0);
+      await mode(page, 'Auto').dispatchEvent('click');
+      await page.clock.runFor(300);
+      await expectNotice(page, 'preparing');
+      // Releasing behind the notice, then dismissing it after the request expired.
+      await page.mouse.up();
+      await page.keyboard.up('q');
+      await page.clock.runFor(4700);
+      await expectNotice(page, 'delayed');
+      await notice(page).getByRole('button', { name: 'Dismiss' }).click();
+      await expect(notice(page)).toHaveCount(0);
+      if (delayedResume) await page.evaluate(() => {
+        window.audioGate.resumeBarrier = new Promise<void>(resolve => { window.releaseAudioResume = resolve; });
+        window.silenceProbeReads = 0;
+        const outputState = window.browserProbe.audio.outputState;
+        window.browserProbe.audio.outputState = () => { window.silenceProbeReads++; return outputState(); };
+      });
+      await settle(page, 'resolve');
+      await expectNothingStarted(page, held);
+      expect(await lit(page), 'no light came back').toBe(0);
+      // The late reply resumes the output, and its level meter still holds the held sound from before the
+      // output stopped until it has rendered a full window again (2,048 samples): read only after that.
+      if (delayedResume) {
+        let checked = false;
+        const measurement = expectFreshOutput(page).then(() => { checked = true; });
+        try {
+          // Observe the measurement finish or poll twice while the real output remains stopped.
+          await expect.poll(async () => checked || await page.evaluate(() => window.silenceProbeReads) >= 2, { timeout: stateTimeout }).toBe(true);
+          const pending = await page.evaluate(() => ({ state: window.browserProbe.audio.outputState(), samples: window.browserProbe.audio.outputSamplesSinceStart() }));
+          await info.attach('before-native-resume', { body: JSON.stringify({ ...pending, checked }), contentType: 'application/json' });
+          expect(pending.state).toBe('suspended');
+          expect(checked, 'the measurement must wait for the late native resume').toBe(false);
+        } finally {
+          await page.evaluate(() => window.releaseAudioResume!());
+          await measurement;
+        }
+      } else await expectFreshOutput(page);
+      expect(await page.evaluate(() => window.browserProbe.audio.outputRms() ?? 0), 'no sound came back').toBeLessThan(0.001);
+    });
+  }
 
   // On a busy Mac the pause command once landed 3.8 s after the page time it aimed past was read.
   test('the page clock still stops when its pause command lands after the time it aimed at', async ({ page }, info) => {

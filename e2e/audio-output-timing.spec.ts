@@ -163,21 +163,24 @@ test.describe('what the speakers receive', () => {
     expect(Math.abs(third - second - 3.2), 'the song’s 3.2 s after the pause').toBeLessThan(0.25);
   });
 
-  test('turning Auto off stops the song', async ({ page }, info) => {
-    await open(page);
-    const before = (await onsets(page)).length;
-    await mode(page, 'Auto').click();
-    // Pressed from inside the page as soon as the first tone sounds. A click sent from the test can
-    // take longer than the whole song on a busy machine; the song then ends by itself, Auto turns
-    // off, and the late click turns it on again.
-    const off = await pressAfterTone(page, 'Play mode: Auto', before + 1, 0);
-    const first = (await onsets(page))[before];
-    expect(off - first, 'Auto was turned off before the song’s second tone was due').toBeLessThan(3.2);
-    await expect(mode(page, 'Auto')).toHaveAttribute('aria-pressed', 'false');
-    await page.waitForTimeout(8000);
-    await attachRecord(page, info, { first, off });
-    expect(await onsets(page), 'no later tone').toHaveLength(before + 1);
-  });
+  for (const delayedCommands of [false, true]) {
+    test(`turning Auto off stops the song${delayedCommands ? ' with delayed test commands' : ''}`, async ({ page }, info) => {
+      await open(page);
+      const before = (await onsets(page)).length;
+      await mode(page, 'Auto').click();
+      // Pressed from inside the page as soon as the first tone sounds. A click sent from the test can
+      // take longer than the whole song on a busy machine; the song then ends by itself, Auto turns
+      // off, and the late click turns it on again.
+      if (delayedCommands) await new Promise(resolve => setTimeout(resolve, 9000));
+      const off = await pressAfterTone(page, 'Play mode: Auto', before + 1, 0);
+      const first = (await onsets(page))[before];
+      expect(off - first, 'Auto was turned off before the song’s second tone was due').toBeLessThan(3.2);
+      await expect(mode(page, 'Auto')).toHaveAttribute('aria-pressed', 'false');
+      await page.waitForTimeout(8000);
+      await attachRecord(page, info, { first, off });
+      expect(await onsets(page), 'no later tone').toHaveLength(before + 1);
+    });
+  }
 
   for (const name of ['Guide', 'Step'] as const) {
     test(`${name} sounds the pad when it is pressed, and nothing by itself`, async ({ page }, info) => {
