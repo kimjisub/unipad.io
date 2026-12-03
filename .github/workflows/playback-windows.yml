@@ -60,6 +60,17 @@ jobs:
           ref: ${{ inputs.isolated_home_sha || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-web
+      - name: Prepare isolated evidence config
+        if: inputs.isolated_home_sha != ''
+        run: |
+          # These runner-only files are not app source. Keep the source/build guard intact.
+          $exclude = git rev-parse --git-path info/exclude
+          @('/playwright.isolated.config.ts', '/isolation-evidence/') | Add-Content $exclude
+          @'
+          import { defineConfig } from '@playwright/test';
+          import config from './playwright.config';
+          export default defineConfig(config, { use: { ...config.use, trace: 'on', screenshot: 'on' } });
+          '@ | Set-Content playwright.isolated.config.ts
       - name: Build
         run: pnpm build
       - name: Install Chromium
@@ -101,13 +112,8 @@ jobs:
         id: playback
         run: |
           if ('${{ inputs.isolated_home_sha }}' -ne '') {
-            # Import the selected source's configuration. Only evidence retention changes;
-            # assertion limits, browser options, workers and retries stay as configured there.
-            @'
-          import { defineConfig } from '@playwright/test';
-          import config from './playwright.config';
-          export default defineConfig(config, { use: { ...config.use, trace: 'on', screenshot: 'on' } });
-          '@ | Set-Content playwright.isolated.config.ts
+            # The imported source configuration keeps its assertion limits, browser options,
+            # workers and retries. The runner-only override retains successful evidence too.
             New-Item -ItemType Directory -Force isolation-evidence | Out-Null
             Copy-Item playwright.isolated.config.ts isolation-evidence/
             Copy-Item .github/workflows/playback-windows.yml isolation-evidence/source-workflow.yml
