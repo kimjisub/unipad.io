@@ -811,9 +811,10 @@ function UnipackListItem({
         transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 300, damping: 30 }}
         onClick={(e) => { e.stopPropagation(); if (isSelected) onPlay(); }}
       >
-        {/* Keep the label measurable when deselected so auto width collapses from its full size. */}
+        {/* Keep the label measurable for collapse, but exclude hidden text from page search. */}
         <motion.span
           className="flex w-max min-w-[90px] shrink-0 items-center justify-center gap-1 text-white text-xs font-bold whitespace-nowrap"
+          style={{ visibility: isSelected ? 'visible' : 'hidden' }}
           initial={{ opacity: 0 }}
           animate={{ opacity: isSelected ? 1 : 0 }}
           transition={isSelected ? { delay: 0.1 } : { duration: 0 }}
