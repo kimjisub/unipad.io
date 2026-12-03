@@ -10,8 +10,6 @@ interface ModalEntry {
   focusUncovered?: () => void;
   /** Set when a dialog above closes, until a fresh key press: a key held for that dialog must not repeat here. */
   ignoreRepeats: boolean;
-  /** Ignore later clicks of the sequence that answered the dialog above, until a fresh click inside this dialog. */
-  ignoreDoubleClicks: boolean;
   restoreFocus?: () => void;
 }
 
@@ -24,6 +22,32 @@ const focusable = 'button:not(:disabled), [href], [tabindex="0"]';
 const CLOSING_POINTER_GUARD_MS = 500;
 const CLOSING_VISIBILITY_POLL_MS = 100;
 const pointerEvents = ['pointerdown', 'mousedown', 'click', 'dblclick', 'auxclick', 'contextmenu'] as const;
+
+// The sequence belongs to the closed dialog even when there is no dialog left underneath.
+// Keep one guard across closures; remove it on the next first click that can reach live content.
+let releaseClickSequence: (() => void) | undefined;
+function guardClosingClickSequence() {
+  releaseClickSequence?.();
+  const clicks = ['mousedown', 'click', 'dblclick'] as const;
+  const release = () => {
+    for (const type of clicks) window.removeEventListener(type, keepClickSequence, true);
+    releaseClickSequence = undefined;
+  };
+  const keepClickSequence = (event: MouseEvent) => {
+    if (event.detail === 1 && event.target instanceof window.Node) {
+      const target = event.target;
+      const closing = Array.from(paintedLayers).some(layer => layer.getAttribute('aria-hidden') === 'true' && layer.contains(target));
+      const top = openModals.at(-1);
+      // A first click swallowed by a closing layer cannot start a new sequence underneath.
+      if (!closing && (!top || top.element.contains(target))) release();
+    }
+    if (event.detail < 2) return; // Keyboard activation (detail 0) stays available too.
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  releaseClickSequence = release;
+  for (const type of clicks) window.addEventListener(type, keepClickSequence, true);
+}
 
 interface ModalKeyboardOptions {
   dialogRef: RefObject<HTMLDivElement | null>;
@@ -119,7 +143,6 @@ export function useModalKeyboard({
       focus: () => initialFocusRef.current?.focus({ preventScroll: true }),
       focusUncovered: uncoveredFocusRef && (() => uncoveredFocusRef.current?.focus({ preventScroll: true })),
       ignoreRepeats: false,
-      ignoreDoubleClicks: false,
     };
     entryRef.current = entry;
     openModals.push(entry);
@@ -128,31 +151,16 @@ export function useModalKeyboard({
       if (openModals.at(-1) === entry && !element.contains(event.target as Node)) entry.focus();
     };
     window.addEventListener('focusin', keepFocus);
-    const keepClickSequence = (event: MouseEvent) => {
-      if (openModals.at(-1) !== entry || !entry.ignoreDoubleClicks) return;
-      if (event.detail <= 1) {
-        // A first click swallowed by a closing layer never starts a sequence in this dialog.
-        if (event.target instanceof window.Node && element.contains(event.target)) entry.ignoreDoubleClicks = false;
-        return;
-      }
-      // A slow double click can outlast the closing layer's pointer guard. Do not let its
-      // second press move focus or answer the uncovered dialog; a fresh click still works.
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    };
-    const clicks = ['mousedown', 'click', 'dblclick'] as const;
-    for (const type of clicks) window.addEventListener(type, keepClickSequence, true);
     return () => {
       window.removeEventListener('focusin', keepFocus);
-      for (const type of clicks) window.removeEventListener(type, keepClickSequence, true);
       const wasTop = openModals.at(-1) === entry;
       const index = openModals.indexOf(entry);
       if (index !== -1) openModals.splice(index, 1);
       entryRef.current = null;
       const uncovered = openModals.at(-1);
-      if (wasTop && uncovered) {
-        uncovered.ignoreRepeats = true;
-        uncovered.ignoreDoubleClicks = true;
+      if (wasTop) {
+        if (uncovered) uncovered.ignoreRepeats = true;
+        guardClosingClickSequence();
       }
       entry.restoreFocus = () => {
         // A dialog mounted in the same commit already owns focus.
