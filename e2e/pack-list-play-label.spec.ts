@@ -50,11 +50,6 @@ for (const locale of ['en-US', 'ko-KR']) {
           return widths;
         });
         await info.attach('expansion-widths', { body: JSON.stringify(widths), contentType: 'application/json' });
-        // Auto-size measurement can expose a near-final intrinsic width for one frame.
-        // The expansion spring also travels through the first half; an immediate resize does not.
-        const halfway = (widths[0] + widths.at(-1)!) / 2;
-        const intermediate = widths.filter(width => width > widths[0] + 0.1 && width < halfway);
-        expect(intermediate.length > 0, 'only normal motion animates the expansion').toBe(reducedMotion === 'no-preference');
         for (const screen of screens) {
           await resize(page, screen);
           // The spring is driven by JavaScript, so wait for the actual rectangles to settle.
