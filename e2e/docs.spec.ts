@@ -146,6 +146,55 @@ for (const language of ['ko', 'en']) {
     });
 
     for (const [route, count] of Object.entries(notePages)) {
+      test(`${route}: print shows closed and open notes in the document flow`, async ({ page }, info) => {
+        await page.goto(`/docs/${route}`);
+        const buttons = page.locator('main .version-note-trigger');
+        const panels = page.locator('main .version-note-content');
+        await expect(panels).toHaveCount(count);
+        const copy = await panels.allTextContents();
+        const printed = page.locator('main .version-note-print');
+        // Exercise a table note as well as paragraph notes, including the last
+        // note far down the page with coordinates assigned by enhancement.
+        for (const opened of [null, 0, count - 1]) {
+          if (opened !== null) {
+            await buttons.nth(opened).click();
+            await expect(panels.nth(opened)).toBeVisible();
+          }
+          await page.emulateMedia({ media: 'print' });
+          await expect(printed.locator('visible=true')).toHaveCount(count);
+          await expect(panels.locator('visible=true')).toHaveCount(0);
+          await expect(buttons.locator('visible=true')).toHaveCount(0);
+          expect(await printed.allTextContents()).toEqual(copy);
+          for (const panel of await printed.all()) {
+            await expect(panel).toHaveCSS('position', 'static');
+            // A native open popover must also return from the top layer into
+            // its own paragraph/table cell, rather than painting over the page.
+            expect(await panel.evaluate(element => {
+              const container = element.closest('td, p, li')!;
+              const parent = container.getBoundingClientRect();
+              return [...element.getClientRects()].every(rect => rect.left >= parent.left - 1
+                && rect.right <= parent.right + 1 && rect.top >= parent.top - 1
+                && rect.bottom <= parent.bottom + 1);
+            }), 'printed note stays inside its own text container').toBe(true);
+          }
+          if (['theme', 'unipack/sounds'].includes(route)) {
+            await page.evaluate(() => window.scrollTo(0, 0));
+            await info.attach(`${language}-${route}-print-${opened === null ? 'closed' : `open-${opened}`}`, {
+              body: await page.screenshot({ fullPage: true }), contentType: 'image/png',
+            });
+          }
+          await page.emulateMedia({ media: 'screen' });
+          if (opened !== null) {
+            await expect(panels.nth(opened)).toBeVisible();
+            await page.keyboard.press('Escape');
+          }
+          await expect(panels.locator('visible=true')).toHaveCount(0);
+          await expect(buttons.locator('visible=true')).toHaveCount(count);
+        }
+      });
+    }
+
+    for (const [route, count] of Object.entries(notePages)) {
       test(`${route}: touch notes fit narrow screens and escape table clipping`, async ({ page }, info) => {
         test.setTimeout(90_000);
         const hydrationErrors: string[] = [];

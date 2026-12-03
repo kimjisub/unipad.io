@@ -357,3 +357,20 @@
     overflow-wrap: anywhere;
   }
 }
+
+/* Screen and print share the same MDX copy, with separate presentations so an
+   already-open native top-layer popover cannot overlap the printed document. */
+.version-note-print {
+  display: none;
+}
+
+@media print {
+  .version-note-trigger,
+  .version-note-content {
+    display: none !important;
+  }
+
+  .version-note-print {
+    display: inline;
+  }
+}

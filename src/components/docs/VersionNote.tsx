@@ -114,6 +114,7 @@ export function VersionNote({ label, children }: { label: string; children: Reac
         aria-label={label} tabIndex={-1}>
         {children}
       </span>
+      <span className="version-note-print">{children}</span>
     </span>
   );
 }
