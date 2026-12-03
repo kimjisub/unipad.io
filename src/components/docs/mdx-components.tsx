@@ -1,4 +1,5 @@
 import type { MDXComponents } from 'mdx/types';
+import { VersionNote } from './VersionNote';
 
 function Callout({
   title,
@@ -37,5 +38,6 @@ function CreatorContact({ title, children }: { title: string; children: React.Re
 
 export const mdxComponents: MDXComponents = {
   Callout,
+  VersionNote,
   CreatorContact,
 };
