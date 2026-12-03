@@ -46,3 +46,13 @@ test('an interrupted or absent attempt cannot pass', () => {
     assert.match(result.stdout, /incomplete 1/);
   }
 });
+
+
+test('workflow summary pipelines retain the failing summary exit code', async () => {
+  const { readFileSync } = await import('node:fs');
+  const workflow = readFileSync('.github/workflows/voiceover.yml', 'utf8');
+  for (const name of ['Read the English repeated refusal alone on WebKit', 'Report every attempt and reject retry-only passes']) {
+    const step = workflow.split(`- name: ${name}\n`)[1].split('\n      - name:')[0];
+    assert.match(step, /shell: bash/, 'explicit bash enables pipefail for tee');
+  }
+});

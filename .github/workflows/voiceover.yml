@@ -63,6 +63,7 @@ jobs:
         run: pnpm build
       - name: Read the English repeated refusal alone on WebKit
         id: isolated
+        shell: bash
         if: inputs.isolated_refusal && matrix.browser == 'webkit'
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: voiceover-isolated/results.json
@@ -77,6 +78,7 @@ jobs:
         if: success() || (failure() && steps.isolated.outcome == 'failure')
         run: pnpm exec playwright test --config playwright.voiceover.config.ts --project=${{ matrix.browser }}
       - name: Report every attempt and reject retry-only passes
+        shell: bash
         if: always() && steps.voiceover.outcome != 'skipped'
         run: node scripts/voiceover-summary.mjs | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Save spoken phrases, reports and failure traces
