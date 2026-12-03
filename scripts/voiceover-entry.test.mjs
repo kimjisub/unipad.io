@@ -91,3 +91,28 @@ test('the locked Guidepup API executes one cursor command instead of zero attemp
   await pageEntryDriver({}, voiceOver, 'chromium').move(1000);
   assert.equal(commands, 1);
 });
+
+test('entry reaches the page when browser toolbar focus survives DOM focus', async () => {
+  const { pageEntryDriver } = await import('../e2e/voiceover-entry.ts');
+  let domFocus = false;
+  let contentFocus = false;
+  let time = 0;
+  const page = {
+    locator: () => ({
+      async focus() { domFocus = true; },
+      async click() { domFocus = true; contentFocus = true; },
+    }),
+  };
+  const voiceOver = {
+    keyboardCommands: { moveCursorToKeyboardFocus: {} }, perform: async () => {},
+    async itemText() { return contentFocus ? 'Page probe button' : 'Tab Search menu pop up pop up button'; },
+  };
+  const driver = pageEntryDriver(page, voiceOver, 'chromium');
+  // Model the hosted failure: DOM focus alone leaves the native reader in the toolbar.
+  const result = await enterReaderPage({ ...driver, prepare: async () => 'Page probe', cleanup: async () => {} }, {
+    timeout: 1000, now: () => time, wait: async () => { time += 250; },
+  });
+  assert.equal(domFocus, true);
+  assert.equal(result.status, 'entered');
+  assert.deepEqual(result.observations.map(o => o.item), ['Page probe button']);
+});

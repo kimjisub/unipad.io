@@ -68,31 +68,51 @@ export async function enterReaderPage(driver: EntryDriver, { timeout, now = Date
 const applicationIds = { chromium: 'com.google.chrome.for.testing', webkit: 'org.webkit.Playwright', firefox: 'org.mozilla.nightlyunofficial' };
 
 /** A temporary focus target proves this page's accessibility tree is reachable, independent of app copy. */
-export function pageEntryDriver(page: Page, voiceOver: VoiceOverPlaywright, browser: keyof typeof applicationIds): EntryDriver {
+export function pageEntryDriver(page: Page, voiceOver: VoiceOverPlaywright, browser: keyof typeof applicationIds, activateApplication = macOSActivateId): EntryDriver {
   const id = `reader-entry-${randomUUID()}`;
   const marker = `Reader entry ${id.slice(-8)}`;
   return {
     async prepare() {
-      await macOSActivateId(applicationIds[browser]);
-      await page.bringToFront();
-      await voiceOver.perform({ keyCode: MacOSKeyCodes.Escape }, { capture: false });
       await page.evaluate(({ id, marker }) => {
-        const probe = document.createElement('button');
+        const probe = document.createElement('button') as HTMLButtonElement & { releaseEntryEvents?: () => void };
         probe.id = id;
         probe.textContent = marker;
         probe.tabIndex = -1;
-        probe.style.cssText = 'position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)';
+        probe.style.cssText = 'position:fixed;left:0;top:0;width:4px;height:4px;padding:0;border:0;overflow:hidden;opacity:0;z-index:2147483647';
+        // Probe pointer input must not reach app gesture listeners. The guard exists only
+        // while this probe is present and never prevents the browser's own focus action.
+        const events = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click'];
+        const keepSetupInput = (event: Event) => {
+          if (event.target === probe) event.stopImmediatePropagation();
+        };
+        for (const type of events) window.addEventListener(type, keepSetupInput, true);
+        probe.releaseEntryEvents = () => {
+          for (const type of events) window.removeEventListener(type, keepSetupInput, true);
+        };
         document.body.prepend(probe);
       }, { id, marker });
+      await activateApplication(applicationIds[browser]);
+      await page.bringToFront();
+      await voiceOver.perform({ keyCode: MacOSKeyCodes.Escape }, { capture: false });
       return marker;
     },
-    async focus(remaining) { await page.locator(`[id="${id}"]`).focus({ timeout: remaining }); },
+    async focus(remaining) {
+      // DOM focus can leave Chrome's native keyboard focus in its toolbar. A real pointer action
+      // enters the content view; force skips animation-frame stability waits while the page clock is paused.
+      await page.locator(`[id="${id}"]`).click({ force: true, timeout: remaining });
+    },
     async move(remaining) {
       // Guidepup 0.40 counts total attempts here: zero skips the command entirely.
       await voiceOver.perform(voiceOver.keyboardCommands.moveCursorToKeyboardFocus, { capture: true, retries: 1, timeout: remaining });
     },
     read: () => voiceOver.itemText(),
-    async cleanup() { await page.evaluate(id => document.getElementById(id)?.remove(), id); },
+    async cleanup() {
+      await page.evaluate(id => {
+        const probe = document.getElementById(id) as (HTMLElement & { releaseEntryEvents?: () => void }) | null;
+        probe?.releaseEntryEvents?.();
+        probe?.remove();
+      }, id);
+    },
   };
 }
 
