@@ -5,7 +5,7 @@ import { getRemoteConfig, fetchAndActivate, RemoteConfig } from 'firebase/remote
 import { Database, getDatabase } from 'firebase/database';
 import { Messaging, getMessaging, isSupported as messagingIsSupported } from 'firebase/messaging';
 import { dropSocketFailureRecordedWhileLeaving } from './firebaseSocket';
-import { prepareAnalyticsCollection } from './analytics/collectionPolicy';
+import { prepareAnalyticsCollection, rememberAnalyticsOptOut } from './analytics/collectionPolicy';
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -53,6 +53,8 @@ export function initFirebaseAnalytics(): Promise<Analytics | null> {
   }
 
   if (!analyticsInitPromise) {
+    // Before any wait: a visitor may leave this page before analytics starts.
+    rememberAnalyticsOptOut(window);
     analyticsInitPromise = (async () => {
       const app = getFirebaseApp();
       if (!app) {

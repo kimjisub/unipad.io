@@ -58,6 +58,7 @@ import { isLaunchpadProfile, type LaunchpadProfile } from '@/lib/unipack/MidiPro
 import type { MidiConnectResult } from '@/lib/unipack/MidiConnection';
 import { hasZipEndRecord } from '@/lib/unipack/zipPreflight';
 import { logAnalyticsEvent } from '@/lib/analytics/logAnalyticsEvent';
+import { sendHeldPress, tabStorage } from '@/lib/analytics/homeStartClicks';
 
 // A previous page can still have an IndexedDB write in flight after navigation. Keep successful
 // pack records in order across page instances as well as across opens on the same page.
@@ -270,6 +271,11 @@ export function PlayPage() {
       /* IndexedDB unavailable */
       return [];
     }
+  }, []);
+
+  // 첫 화면의 웹 연주 누름은 첫 화면이 사라지기 전에 보내지 못할 수 있어, 남겨 둔 것을 여기서 한 번 보낸다.
+  useEffect(() => {
+    sendHeldPress(tabStorage(window), (name) => logAnalyticsEvent(name));
   }, []);
 
   // 페이지 로드 시 목록만 불러오기 (자동 재생 하지 않음)

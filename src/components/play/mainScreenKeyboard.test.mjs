@@ -329,3 +329,185 @@ test('while the store is open the list ignores its keys, and takes them again on
   await act(async () => {});
   assert.deepEqual(selectedIds(), ['Alpha']);
 });
+
+function overlappingConfirmations(calls, upper) {
+  const { AnimatePresence } = require('framer-motion');
+  return React.createElement(NextIntlClientProvider, { locale: 'en', messages },
+    React.createElement(ConfirmDialog, {
+      message: 'Delete?', label: 'Lower',
+      onConfirm: () => calls.push('delete'), onCancel: () => calls.push('cancel delete'),
+    }),
+    React.createElement(AnimatePresence, null, upper && React.createElement(ConfirmDialog, {
+      key: 'upper', message: 'Install?', label: 'Upper', confirmText: 'Install',
+      onConfirm: () => calls.push('install'), onCancel: () => calls.push('cancel install'),
+    })));
+}
+
+/** Node gives framer-motion no animation frames, so with animations on an exit never finishes. */
+async function withStalledExits(run) {
+  const { MotionGlobalConfig } = require('framer-motion');
+  const skipAnimations = MotionGlobalConfig.skipAnimations;
+  MotionGlobalConfig.skipAnimations = false;
+  try {
+    await run();
+  } finally {
+    MotionGlobalConfig.skipAnimations = skipAnimations;
+  }
+}
+
+test('a closing confirmation hands focus and keys to the one it covered before its exit animation ends', () => withStalledExits(async () => {
+  const calls = [];
+  const screen = upper => overlappingConfirmations(calls, upper);
+  const view = render(screen(false));
+  const lower = view.getByRole('alertdialog', { name: 'Lower' });
+  const lowerCancel = within(lower).getByRole('button', { name: 'Cancel' });
+  lowerCancel.focus();
+  view.rerender(screen(true));
+  const upper = view.getByRole('alertdialog', { name: 'Upper' });
+  assert.ok(upper.contains(document.activeElement));
+  view.rerender(screen(false));
+  assert.ok(upper.isConnected, 'the closing dialog is still mounted');
+  assert.ok(upper.inert);
+  assert.equal(view.queryByRole('alertdialog', { name: 'Upper' }), null, 'it has left the accessibility tree');
+  assert.ok(Number(upper.parentElement.style.zIndex) > Number(lower.parentElement.style.zIndex), 'it fades out above the dialog it covered');
+  assert.equal(document.activeElement, lowerCancel);
+  fireEvent.keyDown(document.body, { key: 'Escape' });
+  fireEvent.keyDown(document.body, { key: 'Enter' });
+  assert.deepEqual(calls, ['cancel delete', 'delete']);
+  // jsdom does not enforce inert; the uncovered dialog's guard must still pull focus back.
+  upper.querySelector('button').focus();
+  assert.ok(lower.contains(document.activeElement), 'focus cannot return to the closing dialog');
+}));
+
+test('a second press or click meant for a closing confirmation cannot confirm the one it covered', () => withStalledExits(async () => {
+  const calls = [];
+  const screen = upper => overlappingConfirmations(calls, upper);
+  const view = render(screen(false));
+  const lower = view.getByRole('alertdialog', { name: 'Lower' });
+  // The deletion opens on its destructive button.
+  assert.equal(document.activeElement, within(lower).getByRole('button', { name: 'Delete' }));
+  view.rerender(screen(true));
+  const upper = view.getByRole('alertdialog', { name: 'Upper' });
+  const install = within(upper).getByRole('button', { name: 'Install' });
+  view.rerender(screen(false));
+  assert.equal(document.activeElement, within(lower).getByRole('button', { name: 'Cancel' }), 'the uncovered deletion takes focus on Cancel');
+  // A held Enter keeps repeating after the install closed; the deletion ignores it until a fresh press.
+  const repeated = fireEvent.keyDown(document.body, { key: 'Enter', repeat: true });
+  assert.equal(repeated, false, 'the repeat cannot activate the focused button either');
+  // jsdom ignores inert, so this click reaches the closing layer as a hit on its painted button would.
+  fireEvent.click(install);
+  fireEvent.click(upper.parentElement);
+  assert.deepEqual(calls, []);
+  fireEvent.keyDown(document.body, { key: 'Enter' });
+  assert.deepEqual(calls, ['delete']);
+}));
+
+test('a dialog opened while another fades out paints above it', () => withStalledExits(async () => {
+  const calls = [];
+  const { AnimatePresence } = require('framer-motion');
+  const screen = which => React.createElement(NextIntlClientProvider, { locale: 'en', messages },
+    React.createElement(AnimatePresence, null, React.createElement(ConfirmDialog, {
+      key: which, message: which, label: which, onConfirm: () => calls.push(which), onCancel: () => {},
+    })));
+  const view = render(screen('First'));
+  const first = view.getByRole('alertdialog', { name: 'First' });
+  view.rerender(screen('Second'));
+  const second = view.getByRole('alertdialog', { name: 'Second' });
+  assert.ok(first.isConnected, 'the first dialog is still fading out');
+  assert.ok(Number(second.parentElement.style.zIndex) > Number(first.parentElement.style.zIndex));
+  fireEvent.keyDown(document.body, { key: 'Enter' });
+  assert.deepEqual(calls, ['Second']);
+}));
+
+for (const reopen of [false, true]) test(`a stalled closing layer releases later pointers and cancels that release if reopened: ${reopen}`, () => withStalledExits(async () => {
+  const screen = upper => overlappingConfirmations([], upper);
+  const view = render(screen(true));
+  const upper = view.getByRole('alertdialog', { name: 'Upper' });
+  const layer = upper.parentElement;
+  layer.style.opacity = '0';
+  view.rerender(screen(false));
+  assert.ok(upper.isConnected, 'the closing dialog is still mounted');
+  assert.equal(layer.style.pointerEvents, '', 'the second click still meets the closing layer');
+  if (reopen) view.rerender(screen(true));
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 550)); });
+  assert.ok(upper.isConnected, 'pointer release does not unmount the held exit');
+  assert.equal(layer.style.pointerEvents, reopen ? '' : 'none');
+  assert.equal(layer.getAttribute('aria-hidden'), reopen ? null : 'true');
+}));
+
+test('an uncovered confirmation ignores the second click after the pointer guard, then accepts a fresh click', () => withStalledExits(async () => {
+  const calls = [];
+  const view = render(overlappingConfirmations(calls, true));
+  const lower = view.getByRole('alertdialog', { name: 'Lower' });
+  const closingLayer = view.getByRole('alertdialog', { name: 'Upper' }).parentElement;
+  closingLayer.style.opacity = '0';
+  view.rerender(overlappingConfirmations(calls, false));
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 550)); });
+  assert.equal(closingLayer.style.pointerEvents, 'none');
+  const cancel = within(lower).getByRole('button', { name: 'Cancel' });
+  const remove = within(lower).getByRole('button', { name: 'Delete' });
+  assert.equal(document.activeElement, cancel);
+  assert.equal(fireEvent.mouseDown(remove, { detail: 2 }), false, 'the second down must not focus Delete');
+  assert.equal(fireEvent.click(remove, { detail: 2 }), false);
+  assert.deepEqual(calls, []);
+  assert.equal(document.activeElement, cancel);
+  fireEvent.click(remove, { detail: 1 });
+  assert.deepEqual(calls, ['delete']);
+}));
+
+test('a first click swallowed by the closing layer cannot release the uncovered confirmation double-click guard', () => withStalledExits(async () => {
+  const calls = [];
+  const view = render(overlappingConfirmations(calls, true));
+  const closingLayer = view.getByRole('alertdialog', { name: 'Upper' }).parentElement;
+  view.rerender(overlappingConfirmations(calls, false));
+  const lower = view.getByRole('alertdialog', { name: 'Lower' });
+  const remove = within(lower).getByRole('button', { name: 'Delete' });
+  // Capture listeners see both events before the closing layer swallows them.
+  fireEvent.mouseDown(closingLayer, { detail: 1 });
+  fireEvent.click(closingLayer, { detail: 1 });
+  assert.equal(fireEvent.mouseDown(remove, { detail: 2 }), false);
+  assert.equal(fireEvent.click(remove, { detail: 2 }), false);
+  assert.deepEqual(calls, []);
+  // An independent click that really reaches the uncovered dialog still works.
+  fireEvent.mouseDown(remove, { detail: 1 });
+  fireEvent.click(remove, { detail: 1 });
+  assert.deepEqual(calls, ['delete']);
+}));
+
+test('a fresh click inside the uncovered confirmation permits its own later clicks', () => withStalledExits(async () => {
+  const calls = [];
+  const view = render(overlappingConfirmations(calls, true));
+  view.rerender(overlappingConfirmations(calls, false));
+  const lower = view.getByRole('alertdialog', { name: 'Lower' });
+  fireEvent.mouseDown(within(lower).getByText('Delete?'), { detail: 1 });
+  fireEvent.click(within(lower).getByText('Delete?'), { detail: 1 });
+  fireEvent.mouseDown(within(lower).getByRole('button', { name: 'Delete' }), { detail: 2 });
+  fireEvent.click(within(lower).getByRole('button', { name: 'Delete' }), { detail: 2 });
+  assert.deepEqual(calls, ['delete']);
+}));
+
+for (const reopen of [false, true]) test(`a visible stalled exit keeps its pointer guard until transparent, with reopen=${reopen}`, () => withStalledExits(async () => {
+  const screen = upper => overlappingConfirmations([], upper);
+  const view = render(screen(true));
+  const layer = view.getByRole('alertdialog', { name: 'Upper' }).parentElement;
+  // Node has no compositor. Hold its computed paint independently of Motion's inline updates,
+  // as the browser test holds a native opacity animation without completing its lifecycle.
+  let paintedOpacity = '0.6';
+  const getComputedStyle = window.getComputedStyle;
+  window.getComputedStyle = (...args) => {
+    const style = getComputedStyle.apply(window, args);
+    if (args[0] === layer) style.opacity = paintedOpacity;
+    return style;
+  };
+  try {
+    view.rerender(screen(false));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 550)); });
+    assert.equal(layer.style.pointerEvents, '', 'painted Install must not expose Delete underneath');
+    if (reopen) view.rerender(screen(true));
+    paintedOpacity = '0';
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 150)); });
+    assert.equal(layer.style.pointerEvents, reopen ? '' : 'none');
+  } finally {
+    window.getComputedStyle = getComputedStyle;
+  }
+}));

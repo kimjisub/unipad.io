@@ -15,7 +15,7 @@ my-theme.zip
 ├── phantom.png         Guide overlay
 ├── phantom_.png        Guide overlay variant (optional)
 ├── custom_logo.png     Top-right screen logo (optional)
-├── logo_led.png        Pro Light Mode logo cell (optional, next Android version)
+├── logo_led.png        Pro Light Mode logo cell (optional, Android 4.3.0+)
 ├── chainled.png        Chain LED mode image (Mode A)
 ├── chain.png           Chain default state (Mode B)
 ├── chain_.png          Chain selected state (Mode B)
@@ -43,11 +43,11 @@ A JSON file containing the theme's name, author, and version information. It is 
 |-------|------|----------|-------------|
 | `name` | string | O | Theme display name |
 | `author` | string | O | Creator name |
-| `version` | string | O | Version string (e.g. `"1.0.0"`) |
+| `version` | string | O | Version string (e.g. `"1.0.0"`); required by iOS versions before 4.4.1 |
 
-Always include all three fields. When one is missing, each app behaves differently:
+The Android and iOS apps require `name` and `author`. We recommend including `version` too so the theme also works on iOS versions before 4.4.1. When a field is missing, each app behaves as follows:
 
-- **iOS app**: if `theme.json` is not valid JSON or lacks any of `name`, `author` or `version`, the import fails.
+- **iOS app**: from 4.4.1, a missing `version` becomes `"1.0"`. Earlier versions require `version`. In every version, the import fails if `theme.json` is not valid JSON or lacks `name` or `author`.
 - **Android app**: a missing `version` becomes `"1.0"`. If `theme.json` is not valid JSON or lacks `name` or `author`, the import finishes but the theme never appears in the list.
 - **Web player**: a missing `name` or `author` becomes `Unknown`, and a missing `version` becomes `"1.0"`. If `theme.json` is absent or not valid JSON, the theme is listed under the default theme's name (`Default`, by `UniPad`).
 
@@ -95,7 +95,7 @@ A decorative logo in the top-right corner of the play screen, shown in the image
 ### Pro Light Mode Logo Cell (logo\_led.png)
 
 <Callout title="Availability">
-Supported from the next Android version. The iOS app and the web player do not draw this cell yet and ignore the file.
+Supported from Android 4.3.0. The iOS app and the web player do not draw this cell yet and ignore the file.
 </Callout>
 
 With **Pro Light Mode** turned on in the options, round buttons surround the pads, and a logo cell appears at the corner where the top and right rows meet.
@@ -182,9 +182,9 @@ The file itself must be valid JSON, and color values must be strings, not number
 | `checkbox` | The control panel on the left of the play screen. In the Android and iOS apps, only the fill of the autoplay progress bar. In the web player, the progress bar plus the dots of the **Feedback**, **LED** and **Trace** buttons (full color when on, faint when off), and the selected play mode button |
 | `trace_log` | Color of the numbers and lines the **Trace recording** option leaves on the pads |
 | `option_window` | Options panel background, drawn 94% opaque (Android and iOS apps and web player). The Android app and the web player switch the panel's text to dark on a light background |
-| `option_window_checkbox` | Switched-on switches and accent color in the options panel (Android app and web player; iOS app from the next iOS version). The iOS app uses it for switched-on switches, emphasized text and the selected play mode, and only for themes that set this color. Where it would be hard to see on the panel background, the web player and the iOS app make it lighter or darker until it stands out |
+| `option_window_checkbox` | Switched-on switches and accent color in the options panel (Android app and web player; iOS app from 4.4.1). The iOS app uses it for switched-on switches, emphasized text and the selected play mode, and only for themes that set this color. Where it would be hard to see on the panel background, the web player and the iOS app make it lighter or darker until it stands out |
 
-Not every app uses every color. The current iOS release does not use `option_window_checkbox`; changing it leaves the iOS app's option switches on the app's own color. From the next iOS version, the iOS app uses this color. Themes that do not set it keep the app's own color in that version too.
+Not every app uses every color. iOS versions before 4.4.1 do not use `option_window_checkbox`; changing it leaves their option switches on the app's own color. From 4.4.1, the iOS app uses this color. Themes that do not set it keep the app's own color in those versions too.
 
 ## Screen Layout
 
@@ -249,7 +249,7 @@ full-theme.zip
 To work in the Android and iOS apps, a theme must meet these conditions:
 
 - `theme.json` must exist at the ZIP root. Without it the theme is not installed and an error message is shown.
-- `theme.json` must be valid JSON with `name`, `author` and `version` (`version` is required by the iOS app). See the theme.json section above for what each app does when they are missing.
+- `theme.json` must be valid JSON with `name` and `author`. Also include `version` for compatibility with earlier iOS versions: the iOS app requires it before 4.4.1, and from 4.4.1 a missing `version` becomes `"1.0"`. See the theme.json section above for what each app does when they are missing.
 
 Image files, `theme_ic.png` included, are not checked. A missing or unreadable image falls back to the default theme's image.
 The web player is more lenient and imports a ZIP even without `theme.json`, but follow the conditions above so the theme also works in the apps.

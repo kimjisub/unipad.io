@@ -13,10 +13,14 @@ const locales = [
     diagnostics: 'Diagnostics',
     retention: 'usually about two months',
     storeRequests: 'Store list requests',
-    notice: 'To continue counting pack downloads, updated apps and the web send the pack code',
+    notice: 'To continue counting pack downloads, apps that include this counting (installed from Google Play or the App Store)',
+    backup: 'This limit does not apply to backups: copies of these records may remain in our daily database backups and be kept indefinitely.',
+    pending: "if you don't open it again, they stay on the device.",
+    request: 'this request may be sent even if the download is cancelled or fails.',
+    packDownloads: 'Pack downloads',
     download: 'On the website, your browser downloads it directly from the same server.',
     privacyDescription: 'Review the privacy policy of the UniPad app.',
-    effectiveDate: 'Effective date: November 24, 2026',
+    effectiveDate: 'Effective date: December 3, 2026',
     usage: 'App Usage Scope Notice',
     usageDescription: 'Review the commercial and non-commercial usage scope of the UniPad app.',
     usageBody: 'Permitted Usage Examples',
@@ -33,10 +37,14 @@ const locales = [
     diagnostics: '진단 정보',
     retention: '보통 2개월 안팎',
     storeRequests: '스토어 목록 요청 기록',
-    notice: '팩 받기 수를 이어서 집계하기 위해 수정된 앱과 웹에서 팩 코드',
+    notice: '팩 받기 수를 이어서 집계하기 위해, 이 집계가 들어간 앱(Google Play나 App Store에서 설치한 판)',
+    backup: '이 기간은 백업에는 적용되지 않습니다. 매일 만드는 데이터베이스 백업에 이 기록의 사본이 남아 기한 없이 보관될 수 있습니다.',
+    pending: '다시 열지 않으면 기기에 남아 있습니다.',
+    request: '받기가 취소되거나 실패해도 이 요청은 나갈 수 있습니다.',
+    packDownloads: '팩 받기',
     download: '웹사이트에서 내려받을 때도 브라우저가 같은 서버에서 바로 받습니다.',
     privacyDescription: 'UniPad 앱의 개인정보 처리방침을 확인하세요.',
-    effectiveDate: '시행일: 2026년 11월 24일',
+    effectiveDate: '시행일: 2026년 12월 3일',
     usage: '앱 사용 범위 고지',
     usageDescription: 'UniPad 앱의 상업적/비상업적 사용 범위를 확인하세요.',
     usageBody: '허용되는 사용 예시',
@@ -74,7 +82,7 @@ for (const l of locales) {
       const body = main.locator('.prose');
       await expect(body.getByRole('table')).toHaveCount(1);
       await expect(body.getByRole('columnheader')).toHaveText(l.tableHeaders);
-      await expect(body.getByRole('row')).toHaveCount(6);
+      await expect(body.getByRole('row')).toHaveCount(7);
       await expect(body).not.toContainText('##');
       await expect(body.getByRole('row').filter({ has: page.getByRole('cell', { name: l.diagnostics, exact: true }) }))
         .toContainText('Firebase Performance Monitoring');
@@ -102,6 +110,11 @@ for (const l of locales) {
       await testInfo.attach(`${l.lang}-privacy`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
       await expect(body).toContainText(l.download);
       await expect(body).toContainText(l.notice);
+      await expect(body).toContainText(l.backup);
+      await expect(body).toContainText(l.pending);
+      await expect(body).toContainText(l.request);
+      await expect(body).toContainText('Google Cloud Functions');
+      await expect(body.getByRole('cell', { name: l.packDownloads, exact: true })).toBeVisible();
       await expect(main.getByRole('link', { name: l.terms })).toBeVisible();
     });
   });

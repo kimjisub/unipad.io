@@ -5,7 +5,11 @@ import { test, expect, expectPads } from './browser';
 import { recordStoreTransitions } from './store-transition-probe';
 import { corruptSoundArchive } from '../src/lib/unipack/corruptArchive.testUtils.mjs';
 import { seedSavedPacks, storedPackRecords } from './saved-packs';
-import { expectConfirmationKeyboard, observeConfirmationKeys } from './confirm-dialog';
+import { expectClosingConfirmationReleasesPointer, expectConfirmationKeyboard, holdConfirmationExits, observeConfirmationKeys, waitForConfirmationEntrance } from './confirm-dialog';
+import { attachSharedLinkState, expectSharedLinkReady, expectSharedLinkRestored, observeSharedLink, sharedLinkState, type SharedLinkProbe } from './shared-link-probe';
+
+test.beforeEach(async ({ page }) => observeSharedLink(page));
+test.afterEach(async ({ page }, info) => attachSharedLinkState(page, info));
 
 // Store metadata supplies the direct file address; no request-counting redirect is used.
 const STORE_PACK_DOWNLOAD = 'https://unipack.unipad.io/store/browser-pack.zip';
@@ -13,7 +17,7 @@ const STORE_PACK_DOWNLOAD = 'https://unipack.unipad.io/store/browser-pack.zip';
 test('shared install confirmation contains keyboard focus and restores its opener', async ({ page, context }, info) => {
   await observeConfirmationKeys(page);
   await connectStore(context);
-  await openConnectedSharedLink(page);
+  await openNewSharedLink(page);
   const dialog = page.getByRole('alertdialog', { name: 'Confirm install', exact: true });
   // This confirmation opens from navigation, so its previous focus is the document body.
   await expectConfirmationKeyboard(page, dialog, info);
@@ -22,24 +26,100 @@ test('shared install confirmation contains keyboard focus and restores its opene
   expect(await storedPackRecords(page)).toEqual([]);
 });
 
-for (const answer of ['Enter', 'Escape']) test(`overlapping confirmations give only the shared install dialog ${answer}`, async ({ page, context }, info) => {
-  const database = await connectStore(context);
-  await context.route(STORE_PACK_DOWNLOAD, route => route.fulfill({ body: readFileSync('e2e/fixtures/basic.uni'), contentType: 'application/octet-stream' }));
-  await verifyDatabase(page);
-  await seedSavedPacks(page, [{ id: 'saved-before-link', title: 'Saved before link', producerName: 'Tests', addedAt: 1 }]);
-  database.holdReplies();
-  await page.goto('/play?code=browser-pack');
-  const opener = page.getByRole('option', { name: 'Saved before link by Tests', exact: true });
-  // Select through the keyboard without waiting for the row's entrance animation.
-  await opener.press('Space');
-  await page.keyboard.press('Delete');
-  const deletion = page.getByRole('alertdialog', { name: 'Confirm deletion', exact: true });
-  const lowerCancel = deletion.getByRole('button', { name: 'Cancel', exact: true });
+test('a closed shared install releases the covered deletion even when its fade-out is held', async ({ page, context }, info) => {
+  const { deletion, lowerCancel } = await openOverlappingConfirmations(page, context, { holdExits: true });
+  await page.keyboard.press('Escape');
+  await expectClosingConfirmationReleasesPointer(page, 'Confirm install', lowerCancel, info);
+  await expect(deletion).toHaveCount(0);
+  expect((await storedPackRecords(page)).map(pack => pack.id)).toEqual(['saved-before-link']);
+});
+
+test('a fresh click on a visible stalled install never deletes the saved pack underneath', async ({ page, context }, info) => {
+  await page.addInitScript(() => {
+    const clicks: { trusted: boolean; detail: number; button: string | null; closedLayer: boolean }[] = [];
+    Object.assign(window, { freshInstallClicks: clicks });
+    window.addEventListener('click', event => clicks.push({
+      trusted: event.isTrusted, detail: event.detail,
+      button: (event.target as Element).closest('button')?.textContent ?? null,
+      closedLayer: (event.target as Element).closest('[aria-hidden="true"]') !== null,
+    }), true);
+  });
+  const { deletion, installation } = await openOverlappingConfirmations(page, context, { holdExits: true, visibleExit: true });
+  await expect(installation).toHaveCSS('transform', 'none');
+  await page.keyboard.press('Escape');
+  await expect(installation).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'heldConfirmationExits'))).toBeGreaterThan(0);
+  await page.waitForTimeout(750);
+  const before = await page.evaluate(() => {
+    const installation = document.querySelector('[role="alertdialog"][aria-label="Confirm install"]')!;
+    const deletion = document.querySelector('[role="alertdialog"][aria-label="Confirm deletion"]')!;
+    const button = (dialog: Element, label: string) => Array.from(dialog.querySelectorAll('button')).find(button => button.textContent === label)!;
+    const install = button(installation, 'Install').getBoundingClientRect();
+    const remove = button(deletion, 'Delete').getBoundingClientRect();
+    const overlap = { left: Math.max(install.left, remove.left), right: Math.min(install.right, remove.right),
+      top: Math.max(install.top, remove.top), bottom: Math.min(install.bottom, remove.bottom) };
+    const point = { x: (overlap.left + overlap.right) / 2, y: (overlap.top + overlap.bottom) / 2 };
+    const layer = installation.parentElement!;
+    const hit = document.elementFromPoint(point.x, point.y);
+    (Reflect.get(window, 'freshInstallClicks') as unknown[]).length = 0;
+    return { overlap, point, opacity: getComputedStyle(layer).opacity, pointerEvents: getComputedStyle(layer).pointerEvents,
+      hit: hit?.outerHTML.slice(0, 400), held: Reflect.get(window, 'heldConfirmationExits') };
+  });
+  expect(before.overlap.right).toBeGreaterThan(before.overlap.left);
+  expect(before.overlap.bottom).toBeGreaterThan(before.overlap.top);
+  expect(Number(before.opacity)).toBeGreaterThan(0);
+  expect(before.held).toBeGreaterThan(0);
+  await info.attach('visible-install-before-click', { body: JSON.stringify(before), contentType: 'application/json' });
+  await info.attach('visible-install-before-screen', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.mouse.click(before.point.x, before.point.y);
+  const clicks = await page.evaluate(() => Reflect.get(window, 'freshInstallClicks') as { trusted: boolean; detail: number; button: string | null; closedLayer: boolean }[]);
+  // If the wrong button fired, wait for its deletion to settle so the failure records actual data loss.
+  if (clicks.some(click => click.button === 'Delete')) await expect.poll(async () => (await storedPackRecords(page)).length).toBe(0);
+  const saved = await storedPackRecords(page);
+  await info.attach('visible-install-after-click', { body: JSON.stringify({ clicks, savedIds: saved.map(pack => pack.id) }), contentType: 'application/json' });
+  await info.attach('visible-install-after-screen', { body: await page.screenshot(), contentType: 'image/png' });
+  expect(saved.map(pack => pack.id)).toEqual(['saved-before-link']);
+  expect(clicks).toEqual([{ trusted: true, detail: 1, button: null, closedLayer: true }]);
   await expect(deletion).toBeVisible();
-  await lowerCancel.focus();
-  await database.releaseReplies();
-  const installation = page.getByRole('alertdialog', { name: 'Confirm install', exact: true });
-  await expect(installation).toBeVisible();
+
+  // The first click was swallowed, not a new sequence in the deletion. Let the same native exit
+  // become transparent, then send only the second press at the same overlapping Install/Delete point.
+  const closedLayer = page.locator('[role="alertdialog"][aria-label="Confirm install"]').locator('..');
+  await closedLayer.evaluate(layer => {
+    for (const animation of layer.getAnimations()) {
+      (animation.effect as KeyframeEffect).setKeyframes([{ opacity: 0 }, { opacity: 0 }]);
+    }
+  });
+  await expect(closedLayer).toHaveCSS('opacity', '0');
+  await expect(closedLayer).toHaveCSS('pointer-events', 'none');
+  const secondHit = await page.evaluate(point => document.elementFromPoint(point.x, point.y)?.closest('button')?.textContent, before.point);
+  await info.attach('visible-install-second-target', { body: JSON.stringify({ point: before.point, button: secondHit }), contentType: 'application/json' });
+  expect(secondHit, 'the second press actually reaches Delete, beyond the closing layer').toBe('Delete');
+  await page.mouse.move(before.point.x, before.point.y);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  // Keep actual data loss in the failing baseline result, after its storage transaction settles.
+  if (await deletion.count() === 0) await expect.poll(async () => (await storedPackRecords(page)).length).toBe(0);
+  const afterSecond = {
+    clicks: await page.evaluate(() => Reflect.get(window, 'freshInstallClicks')),
+    savedIds: (await storedPackRecords(page)).map(pack => pack.id),
+  };
+  await info.attach('visible-install-after-second-click', { body: JSON.stringify(afterSecond), contentType: 'application/json' });
+  await info.attach('visible-install-after-second-screen', { body: await page.screenshot(), contentType: 'image/png' });
+  expect(afterSecond.clicks).toEqual([
+    { trusted: true, detail: 1, button: null, closedLayer: true },
+    { trusted: true, detail: 2, button: 'Delete', closedLayer: false },
+  ]);
+  expect(afterSecond.savedIds).toEqual(['saved-before-link']);
+  await expect(deletion).toBeVisible();
+  // A fresh click delivered to the open dialog can still cancel it.
+  await deletion.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(deletion).toHaveCount(0);
+});
+
+for (const answer of ['Enter', 'Escape']) test(`overlapping confirmations give only the shared install dialog ${answer}`, async ({ page, context }, info) => {
+  // A closed confirmation must hand over keys even while its fade-out cannot finish.
+  const { opener, deletion, lowerCancel, installation } = await openOverlappingConfirmations(page, context, { holdExits: answer === 'Escape', focusLowerCancel: true });
   await info.attach('overlapping-confirmations', { body: await page.screenshot(), contentType: 'image/png' });
   await expect(installation.getByRole('button', { name: 'Install', exact: true })).toBeFocused();
   for (const key of ['Tab', 'Shift+Tab', 'Tab', 'Shift+Tab']) {
@@ -51,15 +131,96 @@ for (const answer of ['Enter', 'Escape']) test(`overlapping confirmations give o
     await expectPads(page);
     await expect.poll(async () => (await storedPackRecords(page)).length).toBe(2);
   } else {
+    // Hold the install dialog's fade-out, which starts a frame after the answer.
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'heldConfirmationExits')), {
+      message: 'no fade-out was held: holdConfirmationExits only sees exits run through Element.animate',
+    }).toBeGreaterThan(0);
+    await expect(page.locator('[role="alertdialog"][aria-label="Confirm install"]')).toHaveCount(1);
+    // While its exit is still mounted, Enter must reach the deletion's Cancel, not the closed dialog.
     await expect(installation).toHaveCount(0);
     await expect(lowerCancel).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(deletion).toHaveCount(0);
     await expect(opener).toBeFocused();
     await expect(page.getByRole('option')).toHaveCount(1);
+    expect(await storedPackRecords(page)).toHaveLength(1);
   }
   expect((await storedPackRecords(page)).some(pack => pack.id === 'saved-before-link')).toBe(true);
   await info.attach('overlapping-after-answer', { body: await page.screenshot(), contentType: 'image/png' });
+});
+
+// The deletion opens on Delete, under where the install dialog's buttons are painted.
+for (const holdExits of [false, true]) for (const answer of ['Enter Enter', 'double click Install', 'double click Cancel']) test(`a second press meant for the shared install dialog never answers the deletion under it: ${answer}, held exit=${holdExits}`, async ({ page, context }, info) => {
+  const { deletion, lowerCancel, installation } = await openOverlappingConfirmations(page, context, { holdExits });
+  const install = installation.getByRole('button', { name: 'Install', exact: true });
+  await expect(install).toBeFocused();
+  if (answer === 'Enter Enter') {
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+  } else {
+    await (answer.endsWith('Install') ? install : installation.getByRole('button', { name: 'Cancel', exact: true })).dblclick();
+  }
+  await expect(installation).toHaveCount(0);
+  if (answer === 'double click Cancel') {
+    // The second click falls on the closing dialog, so the deletion still waits for its own answer.
+    await expect(deletion).toBeVisible();
+    await expect(lowerCancel).toBeFocused();
+    await expect(page.getByRole('option')).toHaveCount(1);
+  } else {
+    await expectPads(page);
+    await expect.poll(async () => (await storedPackRecords(page)).length).toBe(2);
+  }
+  await info.attach('after-second-press', { body: await page.screenshot(), contentType: 'image/png' });
+  expect((await storedPackRecords(page)).map(pack => pack.id)).toContain('saved-before-link');
+});
+
+for (const holdExits of [false, true]) test(`a slow second click after the closing pointer guard never answers the covered deletion: held exit=${holdExits}`, async ({ page, context }, info) => {
+  await page.addInitScript(() => {
+    const clicks: { time: number; detail: number; trusted: boolean; button: string | null }[] = [];
+    Object.assign(window, { slowConfirmationClicks: clicks });
+    window.addEventListener('click', event => clicks.push({
+      time: performance.now(), detail: event.detail, trusted: event.isTrusted,
+      button: (event.target as Element).closest('button')?.textContent ?? null,
+    }), true);
+  });
+  const { deletion, lowerCancel, installation } = await openOverlappingConfirmations(page, context, { holdExits });
+  await page.evaluate(() => { (Reflect.get(window, 'slowConfirmationClicks') as unknown[]).length = 0; });
+  await installation.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(installation).toHaveCount(0);
+  await page.waitForTimeout(600);
+  if (holdExits) {
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'heldConfirmationExits')), {
+      message: 'the native confirmation fade-out must actually be held',
+    }).toBeGreaterThan(0);
+    const layer = page.locator('[role="alertdialog"][aria-label="Confirm install"]').locator('..');
+    await expect(layer).toHaveCSS('opacity', '0');
+    await expect(layer).toHaveCSS('pointer-events', 'none');
+  } else {
+    await expect(page.locator('[role="alertdialog"][aria-label="Confirm install"]')).toHaveCount(0);
+  }
+  const target = await deletion.getByRole('button', { name: 'Delete', exact: true }).evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    const point = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    return { point, targetHit: button.contains(document.elementFromPoint(point.x, point.y)) };
+  });
+  await info.attach('slow-second-click-target', { body: JSON.stringify(target), contentType: 'application/json' });
+  expect(target.targetHit, 'the second click reaches the uncovered Delete button').toBe(true);
+  await page.mouse.move(target.point.x, target.point.y);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  const clicks = await page.evaluate(() => Reflect.get(window, 'slowConfirmationClicks') as { time: number; detail: number; trusted: boolean; button: string | null }[]);
+  await info.attach('slow-confirmation-clicks', { body: JSON.stringify(clicks), contentType: 'application/json' });
+  expect(clicks.map(click => ({ detail: click.detail, trusted: click.trusted, button: click.button }))).toEqual([
+    { detail: 1, trusted: true, button: 'Cancel' },
+    { detail: 2, trusted: true, button: 'Delete' },
+  ]);
+  expect(clicks[1].time - clicks[0].time).toBeGreaterThanOrEqual(500);
+  await expect(deletion).toBeVisible();
+  await expect(lowerCancel).toBeFocused();
+  expect((await storedPackRecords(page)).map(pack => pack.id)).toEqual(['saved-before-link']);
+  // The next independent click reaches the uncovered dialog normally.
+  await lowerCancel.click();
+  await expect(deletion).toHaveCount(0);
 });
 
 for (const answer of ['Enter', 'Escape']) test(`connection help and shared confirmation share focus and visible order on ${answer}`, async ({ page, context, checkedPage }, info) => {
@@ -67,7 +228,7 @@ for (const answer of ['Enter', 'Escape']) test(`connection help and shared confi
   await page.exposeFunction('releaseMixedDialogLookup', () => database.releaseReplies());
   await context.route(STORE_PACK_DOWNLOAD, route => route.fulfill({ body: readFileSync('e2e/fixtures/basic.uni'), contentType: 'application/octet-stream' }));
   await verifyDatabase(page);
-  await seedSavedPacks(page, [{ id: 'saved-before-link', title: 'Saved before link', producerName: 'Tests', addedAt: 1 }]);
+  await seedSavedPacks(page, [{ id: 'saved-before-link', title: 'Saved before link', producerName: 'Tests', addedAt: 1 }], { infoOnly: true });
   database.holdReplies();
   // Act on each rendered setup button in the document, without a browser round trip between
   // renders. The real five-second lookup clock still runs; no app state or timers are replaced.
@@ -76,13 +237,25 @@ for (const answer of ['Enter', 'Escape']) test(`connection help and shared confi
       let step = 0;
       const observer = new MutationObserver(advance);
       observer.observe(document, { childList: true, subtree: true });
+      const lookupStarted = () => queueMicrotask(advance);
+      window.addEventListener('shared-link-lookup-started', lookupStarted);
       function advance() {
+        if (step === 5) return;
+        const lookup = Reflect.get(window, 'sharedLinkProbe') as SharedLinkProbe;
         if (step === 0) {
+          if (!lookup?.requests.length) return;
           const row = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(row => row.textContent?.includes('Saved before link'));
           if (!row) return;
           step++;
+          lookup.events.push({ name: 'open-saved-pack', at: performance.now() });
           row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
         } else if (step === 1) {
+          const directSettings = document.querySelector<HTMLButtonElement>('button[aria-label="Launchpad Settings"]');
+          if (directSettings) {
+            step = 3;
+            directSettings.click();
+            return;
+          }
           const menu = document.querySelector<HTMLButtonElement>('button[aria-label="Open menu"]');
           if (!menu) return;
           step++;
@@ -101,9 +274,13 @@ for (const answer of ['Enter', 'Escape']) test(`connection help and shared confi
           const close = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent === 'Close help');
           const region = close?.closest('[role="dialog"]')?.querySelector<HTMLElement>('[role="region"]');
           if (!region) return;
+          step = 5;
+          lookup.events.push({ name: 'help-ready', at: performance.now() });
           region.focus();
           observer.disconnect();
+          window.removeEventListener('shared-link-lookup-started', lookupStarted);
           // Return the held network response at this render, before another driver round trip.
+          lookup.events.push({ name: 'release-held-response', at: performance.now() });
           void (Reflect.get(window, 'releaseMixedDialogLookup') as () => Promise<void>)().then(resolve);
         }
       }
@@ -112,6 +289,7 @@ for (const answer of ['Enter', 'Escape']) test(`connection help and shared confi
   });
   await page.goto('/play?code=browser-pack');
   await page.evaluate(() => Reflect.get(window, 'mixedDialogsReady') as Promise<void>);
+  await expectSharedLinkReady(page);
   const help = page.getByRole('dialog', { name: 'Connection and light help', exact: true });
   const previous = help.getByRole('region');
   const confirmation = page.getByRole('alertdialog', { name: 'Confirm install', exact: true });
@@ -208,6 +386,80 @@ async function connectStore(context: BrowserContext, firstHandshakeDelayMs = 0) 
   };
 }
 
+/** Opens a saved pack's deletion, then lets the shared link's install confirmation open over it. */
+async function openOverlappingConfirmations(page: Page, context: BrowserContext, { holdExits = false, focusLowerCancel = false, visibleExit = false } = {}) {
+  const database = await connectStore(context);
+  if (holdExits) await holdConfirmationExits(page, { transparent: !visibleExit });
+  await context.route(STORE_PACK_DOWNLOAD, route => route.fulfill({ body: readFileSync('e2e/fixtures/basic.uni'), contentType: 'application/octet-stream' }));
+  await verifyDatabase(page);
+  await seedSavedPacks(page, [{ id: 'saved-before-link', title: 'Saved before link', producerName: 'Tests', addedAt: 1 }]);
+  database.holdReplies();
+  await page.exposeFunction('releaseOverlappingDialogLookup', () => database.releaseReplies());
+  // Prepare the lower dialog at each render, without driver round trips consuming the
+  // real five-second lookup deadline. Only setup uses DOM events; the checks use native keys.
+  await page.addInitScript(({ focusLowerCancel }) => {
+    // Init scripts survive navigation. Consume this setup once so a later reload is inert.
+    const key = 'overlapping-dialog-setup-consumed';
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, 'true');
+    const setup = { status: 'waiting for the saved row' };
+    Object.assign(window, { overlappingDialogSetup: setup });
+    let step = 0;
+    const observer = new MutationObserver(advance);
+    observer.observe(document, { childList: true, subtree: true, attributes: true });
+    // Initial focus can arrive without a DOM mutation.
+    const onFocus = () => queueMicrotask(advance);
+    document.addEventListener('focusin', onFocus);
+    function advance() {
+      if (step === 3) return;
+      const row = document.querySelector<HTMLElement>('[data-pack-id="saved-before-link"]');
+      if (!row) return;
+      if (step === 0) {
+        step++;
+        setup.status = 'waiting for row selection after Space';
+        row.focus();
+        row.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
+      } else if (step === 1) {
+        if (row.getAttribute('aria-selected') !== 'true') return;
+        step++;
+        setup.status = 'waiting for the deletion dialog after Delete';
+        row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+      } else {
+        const deletion = document.querySelector('[role="alertdialog"][aria-label="Confirm deletion"]');
+        const label = focusLowerCancel ? 'Cancel' : 'Delete';
+        const target = Array.from(deletion?.querySelectorAll<HTMLButtonElement>('button') ?? []).find(button => button.textContent === label);
+        if (!target) return;
+        // The normal initial focus is Delete; preserve that setup for the double-input checks.
+        setup.status = `waiting for lower ${label} focus (current: ${document.activeElement?.textContent})`;
+        if (focusLowerCancel) target.focus();
+        if (document.activeElement !== target) return;
+        step = 3;
+        observer.disconnect();
+        document.removeEventListener('focusin', onFocus);
+        setup.status = 'waiting for the held lookup reply';
+        void (Reflect.get(window, 'releaseOverlappingDialogLookup') as () => Promise<void>)().then(
+          () => { setup.status = 'ready'; },
+          error => { setup.status = `lookup release failed: ${String(error)}`; },
+        );
+      }
+    }
+    advance();
+  }, { focusLowerCancel });
+  await page.goto('/play?code=browser-pack');
+  await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'overlappingDialogSetup') as { status: string })?.status), {
+    message: 'prepare the lower dialog and focus its expected button before releasing the shared lookup',
+  }).toBe('ready');
+  const opener = page.getByRole('option', { name: 'Saved before link by Tests', exact: true });
+  const deletion = page.getByRole('alertdialog', { name: 'Confirm deletion', exact: true });
+  const lowerCancel = deletion.getByRole('button', { name: 'Cancel', exact: true });
+  await expect(deletion).toBeVisible();
+  const installation = page.getByRole('alertdialog', { name: 'Confirm install', exact: true });
+  await expectSharedLinkReady(page);
+  await expect(installation).toBeVisible();
+  if (holdExits) await waitForConfirmationEntrance(installation);
+  return { opener, deletion, lowerCancel, installation };
+}
+
 async function verifyDatabase(page: Page) {
   await page.goto('/play');
   await expect(page.getByRole('button', { name: /^Store/ })).toContainText('42', {
@@ -215,11 +467,12 @@ async function verifyDatabase(page: Page) {
   });
 }
 
-async function openConnectedSharedLink(page: Page) {
+async function openNewSharedLink(page: Page) {
   // Route registration alone does not put the SDK online. Warm it before the
   // link's bounded lookup so a slow first connection is not an outage test.
   await verifyDatabase(page);
   await page.goto('/play?code=browser-pack');
+  await expectSharedLinkReady(page);
 }
 
 test.afterEach(async ({ page }, testInfo) => {
@@ -303,7 +556,7 @@ for (const firstHandshakeDelayMs of [0, 6000]) {
   test(`a connected shared link still asks before installing and plays the downloaded pack (first handshake delay: ${firstHandshakeDelayMs}ms)`, async ({ page, context }) => {
     await connectStore(context, firstHandshakeDelayMs);
     await context.route(STORE_PACK_DOWNLOAD, route => route.fulfill({ body: readFileSync('e2e/fixtures/basic.uni'), contentType: 'application/octet-stream' }));
-    await openConnectedSharedLink(page);
+    await openNewSharedLink(page);
     // Observe the late database reply before checking which view the link chose.
     await expect(page.getByRole('button', { name: /^Store/ })).toContainText('42', { timeout: 15000 });
     const confirmation = page.getByRole('alertdialog', { name: 'Confirm install', exact: true });
@@ -362,7 +615,7 @@ test('a shared pack that cannot open leaves the link out of the address', async 
     expect(failures).toBe(opened);
   };
 
-  await openConnectedSharedLink(page);
+  await openNewSharedLink(page);
   await page.getByRole('alertdialog', { name: 'Confirm install', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
   try {
     await expect(error).toContainText('1 sound file cannot be read');
@@ -371,9 +624,12 @@ test('a shared pack that cannot open leaves the link out of the address', async 
   }
   await expectNoReopen(1);
 
-  // The same link again finds the pack already downloaded and opens it without asking.
-  await openConnectedSharedLink(page);
+  // A saved link restores locally, without the new-install path's /store lookup.
+  await page.goto('/play?code=browser-pack');
+  await expectSharedLinkRestored(page);
   await expect(error).toContainText('1 sound file cannot be read');
+  await expect(page.getByRole('alertdialog', { name: 'Confirm install', exact: true })).toHaveCount(0);
+  expect((await sharedLinkState(page)).requests).toEqual([]);
   await expectNoReopen(2);
 });
 
@@ -384,7 +640,7 @@ test('Enter on the shared link confirmation\'s Cancel button installs nothing', 
     downloads += 1;
     return route.fulfill({ body: readFileSync('e2e/fixtures/basic.uni'), contentType: 'application/octet-stream' });
   });
-  await openConnectedSharedLink(page);
+  await openNewSharedLink(page);
   const confirmation = page.getByRole('alertdialog', { name: 'Confirm install', exact: true });
   await expect(confirmation.getByRole('button', { name: 'Install', exact: true })).toBeFocused();
   await confirmation.getByRole('button', { name: 'Cancel', exact: true }).focus();
@@ -403,7 +659,7 @@ test('ends a stalled shared pack download and retries it', async ({ page, contex
     if (stalled) return;
     return route.fulfill({ body: readFileSync('e2e/fixtures/basic.uni'), contentType: 'application/octet-stream' });
   });
-  await openConnectedSharedLink(page);
+  await openNewSharedLink(page);
   await page.getByRole('alertdialog', { name: 'Confirm install', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
   const row = page.getByRole('dialog', { name: 'Store', exact: true }).locator('[data-store-code="browser-pack"]');
   try {
