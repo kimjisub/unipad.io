@@ -68,7 +68,7 @@ The shared playback rules also require:
 - Several player inputs can hold the same pad. Each release stops only the endless sound and lights that input started; the pad's pressed highlight stays until the last input releases. A release follows the original press even after a chain change.
 - Manual and auto-play presses own their sound and lights separately. Releasing one must not stop what the other currently owns.
 
-App updates are aligning these overlapping-input and timing rules. Single-input playback uses the same format.
+ <VersionNote label="Sound input update note">App updates are aligning these overlapping-input and timing rules.</VersionNote> Single-input playback uses the same format.
 
 ## Text Encoding
 
@@ -87,4 +87,4 @@ Save new files as UTF-8.
 - A sound file name whose upper and lower case differ from the file in `sounds/` is still found (a file whose case matches exactly is used first). Write names with the same case as the files anyway.
 </Callout>
 
-All numeric fields use ASCII digits `0`–`9` with an optional ASCII `+` or `-`. Mapping, LED and auto-play numbers must fit a signed 32-bit integer. Internally subtracting one must preserve the exact result, including `-2147483649`. Non-ASCII digits are format errors in the shared format; Android support is being aligned.
+All numeric fields use ASCII digits `0`–`9` with an optional ASCII `+` or `-`. Mapping, LED and auto-play numbers must fit a signed 32-bit integer. Internally subtracting one must preserve the exact result, including `-2147483649`. Non-ASCII digits are format errors in the shared format. <VersionNote label="Numeric format update note">Android support is being aligned.</VersionNote>

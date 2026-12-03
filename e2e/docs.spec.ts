@@ -58,3 +58,132 @@ test('the app guide link opens a readable Korean get-started page', async ({ pag
   );
   expect(boxes, 'Korean text drawn as missing-glyph boxes').toEqual([]);
 });
+
+const notePages = {
+  guide: 5, theme: 8, 'unipack/sounds': 5, 'unipack/info': 5, 'unipack/key-led': 2,
+  'unipack/auto-play': 2, 'unipack/key-sound': 2, 'unipack/playback': 1,
+};
+
+for (const language of ['ko', 'en']) {
+  test.describe(`${language} version notes`, () => {
+    test.use({ locale: language === 'ko' ? 'ko-KR' : 'en-US', hasTouch: true });
+
+    for (const [route, count] of Object.entries(notePages)) {
+      test(`${route}: touch notes fit narrow screens and escape table clipping`, async ({ page }, info) => {
+        test.setTimeout(90_000);
+        const hydrationErrors: string[] = [];
+        page.on('console', message => {
+          // The shared fixture deliberately blocks analytics requests. Check React's
+          // hydration diagnostics here; checkedPage still rejects every uncaught error.
+          if (message.type() === 'error' && /hydrat|server.rendered|did not match|cannot be a descendant|minified react error/i.test(message.text())) {
+            hydrationErrors.push(message.text());
+          }
+        });
+        await page.goto(`/docs/${route}`);
+        await expect(page.locator('html')).toHaveAttribute('lang', language);
+        const buttons = page.locator('main button[popovertarget]');
+        await expect(buttons).toHaveCount(count);
+        for (const width of [320, 390]) {
+          await page.setViewportSize({ width, height: 844 });
+          for (let index = 0; index < count; index++) {
+            const button = buttons.nth(index);
+            await button.scrollIntoViewIfNeeded();
+            const label = await button.getAttribute('aria-label');
+            const panel = page.getByRole('note', { name: label!, exact: true, includeHidden: true });
+            await expect(panel).toBeHidden();
+            const size = await button.boundingBox();
+            expect(size!.width).toBeGreaterThanOrEqual(44);
+            expect(size!.height).toBeGreaterThanOrEqual(44);
+            // Capture a table example from each of the three main pages, closed and open.
+            const capture = (route === 'guide' && label!.startsWith('Launchpad Pro MK3'))
+              || (route === 'theme' && label === (language === 'ko' ? 'version 필드 버전 안내' : 'Version field compatibility note'))
+              || (route === 'unipack/sounds' && index === 0);
+            if (capture) await info.attach(`${language}-${width}-${route}-closed`, { body: await page.screenshot(), contentType: 'image/png' });
+            await button.tap();
+            await expect(button).toHaveAttribute('aria-expanded', 'true');
+            await expect(panel).toBeVisible();
+            await expect(panel).toBeFocused();
+            const bounds = await panel.boundingBox();
+            expect(bounds!.x).toBeGreaterThanOrEqual(8);
+            expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width - 8 + 1);
+            expect(bounds!.y).toBeGreaterThanOrEqual(8);
+            expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(844 - 8 + 1);
+            // A top-layer note must receive hits even outside its table's scroll container.
+            expect(await panel.evaluate(element => {
+              const r = element.getBoundingClientRect();
+              return element.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            })).toBe(true);
+            const accessible = await panel.ariaSnapshot();
+            expect(accessible).toContain(`note "${label}"`);
+            expect(accessible.length).toBeGreaterThan(label!.length + 20);
+            if (capture) await info.attach(`${language}-${width}-${route}-open`, { body: await page.screenshot(), contentType: 'image/png' });
+            // Stay well away from the panel: Chromium adjusts near-edge touches
+            // to the nearest target, even when the coordinates are just outside it.
+            const outsideY = bounds!.y > 128 ? 96 : 748;
+            await page.touchscreen.tap(2, outsideY);
+            await expect(panel).toBeHidden();
+            await expect(button).toHaveAttribute('aria-expanded', 'false');
+            await expect(button).toBeFocused();
+          }
+        }
+        expect(hydrationErrors, 'hydration console errors').toEqual([]);
+      });
+    }
+
+    test('keyboard opens with Enter and Space, Escape restores focus, and rich copy survives', async ({ page, browserName }) => {
+      await page.goto('/docs/guide');
+      const button = page.getByRole('button', { name: language === 'ko' ? 'Launchpad Open 이름 안내' : 'Launchpad Open name version note', exact: true });
+      await button.focus();
+      // macOS WebKit includes all controls in keyboard navigation with Option+Tab.
+      const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+      const previous = browserName === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab';
+      await page.keyboard.press(previous);
+      await page.keyboard.press(tab);
+      await expect(button).toBeFocused();
+      await expect(button).toHaveCSS('outline-style', 'solid');
+      await expect(button).toHaveCSS('outline-width', '2px');
+      const panel = page.getByRole('note', { name: await button.getAttribute('aria-label') ?? '', exact: true, includeHidden: true });
+      for (const key of ['Enter', 'Space']) {
+        await page.keyboard.press(key);
+        await expect(panel).toBeVisible();
+        await expect(panel.locator('strong')).toHaveCount(2);
+        await page.keyboard.press('Escape');
+        await expect(panel).toBeHidden();
+        await expect(button).toBeFocused();
+      }
+      await button.tap();
+      await expect(panel).toBeVisible();
+      await button.tap();
+      await expect(panel).toBeHidden();
+      await expect(button).toBeFocused();
+      await page.goto('/docs/theme');
+      const version = page.getByRole('button', { name: language === 'ko' ? '테마 정보 호환 안내' : 'Theme metadata compatibility note', exact: true });
+      await version.click();
+      const note = page.getByRole('note', { name: await version.getAttribute('aria-label') ?? '', exact: true });
+      await expect(note.locator('code')).toHaveText('version');
+      const next = page.getByRole('button', { name: language === 'ko' ? '옵션 색 호환 안내' : 'Options color compatibility note', exact: true });
+      await next.tap();
+      await expect(note).toBeHidden();
+      await expect(page.getByRole('note', { name: await next.getAttribute('aria-label') ?? '', exact: true })).toBeFocused();
+    });
+
+    test('a browser without popover support reads the inline fallback', async ({ page }) => {
+      let replaced = false;
+      await page.route('**/*.css*', async route => {
+        const response = await route.fetch();
+        const css = await response.text();
+        const fallback = css.replace(/@supports\s*selector\(:popover-open\)/g, '@supports (unknown-popover-capability: yes)');
+        replaced ||= fallback !== css;
+        await route.fulfill({ response, body: fallback });
+      });
+      await page.goto('/docs/unipack/sounds');
+      expect(replaced).toBe(true);
+      const panel = page.getByRole('note', { name: language === 'ko' ? 'OGG Vorbis 버전 안내' : 'OGG Vorbis version note', includeHidden: true, exact: true });
+      // Unknown popover attributes do not hide elements in older browsers.
+      await page.locator('[popover]').evaluateAll(elements => elements.forEach(element => element.removeAttribute('popover')));
+      await expect(panel).toBeVisible();
+      await expect(panel).toContainText('4.4.0');
+      await expect(page.locator('main button[popovertarget]').first()).toBeHidden();
+    });
+  });
+}

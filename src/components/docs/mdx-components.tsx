@@ -1,4 +1,5 @@
 import type { MDXComponents } from 'mdx/types';
+import { VersionNote } from './VersionNote';
 
 function Callout({
   title,
@@ -19,4 +20,5 @@ function Callout({
 
 export const mdxComponents: MDXComponents = {
   Callout,
+  VersionNote,
 };
