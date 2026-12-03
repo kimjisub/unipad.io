@@ -210,6 +210,10 @@ for (const language of ['ko', 'en']) {
     test('keyboard opens with Enter and Space, Escape restores focus, and rich copy survives', async ({ page, browserName }) => {
       await page.goto('/docs/guide');
       const button = page.getByRole('button', { name: language === 'ko' ? 'Launchpad Open 이름 안내' : 'Launchpad Open name version note', exact: true });
+      // Focusing an offscreen control starts the page's smooth scrolling.
+      // Settle the viewport before keyboard/touch actions: a retried touch
+      // during that scroll can dismiss the note, then reopen it on retry.
+      await button.scrollIntoViewIfNeeded();
       await button.focus();
       // macOS WebKit includes all controls in keyboard navigation with Option+Tab.
       const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
