@@ -95,6 +95,18 @@ regression to check saved volume and playback while subsequent opens are held.
 The default `home-analytics` case keeps the existing home-button reproduction.
 Both use the selected source's assertion limits, audio options and retry settings.
 
+For a single real screen-reader reproduction, dispatch **VoiceOver** with
+`isolated_source_sha` set to a full lowercase source commit SHA. This runs only
+the Chromium English audio-start state test, once, with no retries, on a hosted
+macOS 15 runner. Leave the input empty for the existing three-browser suite.
+The workflow tools come from the dispatched workflow commit; the app, test,
+locked dependencies and build come from the requested source commit in a separate
+checkout. `voiceover-state-isolated` retains both commit IDs, the selected test,
+every attempt's duration and exit code, real spoken phrases, and reports outside
+the source checkout. The build/source guard remains active. A missing speech
+record, source mismatch, extra test or retry fails the isolated job. This diagnostic
+run does not replace or clear the source commit's complete check results.
+
 Vercel builds only `main` (preview) and `prod` (production); `vercel.json` turns off
 automatic deployments for every other branch, so feature branches get no preview URL.
 
