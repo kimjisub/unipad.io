@@ -143,6 +143,7 @@ export function PlayPage() {
   const [storeWarning, setStoreWarning] = useState<string | null>(null);
   const [storeItems, setStoreItems] = useState<StoreItem[]>([]);
   const [downloadingStoreCode, setDownloadingStoreCode] = useState<string | null>(null);
+  const [storeDownloadCancellable, setStoreDownloadCancellable] = useState(false);
   const [failedStoreCode, setFailedStoreCode] = useState<string | null>(null);
   const [preferredStoreCode, setPreferredStoreCode] = useState<string | null>(null);
   const [storeProgress, setStoreProgress] = useState(0);
@@ -909,6 +910,7 @@ export function PlayPage() {
     setStoreError(null);
     const controller = new AbortController();
     storeDownloadAbortRef.current = controller;
+    setStoreDownloadCancellable(true);
 
     try {
       trackStoreEvent('store_download_start', { code: item.code });
@@ -926,6 +928,8 @@ export function PlayPage() {
         ledCount: parsed.ledCount,
         storeCode: item.code,
       }));
+      storeDownloadAbortRef.current = null;
+      setStoreDownloadCancellable(false);
       reportSaved();
 
       await refreshLists();
@@ -946,6 +950,7 @@ export function PlayPage() {
       showToast(shownMessage);
     } finally {
       storeDownloadAbortRef.current = null;
+      setStoreDownloadCancellable(false);
       setDownloadingStoreCode(null);
     }
   }, [downloadingStoreCode, loadStoreItems, refreshLists, showToast, tToast, trackStoreEvent]);
@@ -974,7 +979,9 @@ export function PlayPage() {
   );
 
   const handleCancelStoreDownload = useCallback(() => {
-    storeDownloadAbortRef.current?.abort();
+    const controller = storeDownloadAbortRef.current;
+    if (!controller) return;
+    controller.abort();
     trackStoreEvent('store_download_cancel');
   }, [trackStoreEvent]);
 
@@ -1247,7 +1254,7 @@ export function PlayPage() {
           onDownload={handleDownloadStoreItem}
           onRetryFailed={handleRetryStoreItem}
           onPlayDownloaded={handlePlayDownloadedStoreItem}
-          onCancelDownload={handleCancelStoreDownload}
+          onCancelDownload={storeDownloadCancellable ? handleCancelStoreDownload : undefined}
           onYoutube={handleStoreYoutube}
         />
 

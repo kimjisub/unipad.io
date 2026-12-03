@@ -95,10 +95,10 @@ export class DownloadAccounting {
       if (saved || signal?.aborted) return;
       saved = true;
       const completedAt = this.now();
+      // Once saving is confirmed, cancellation cannot undo that committed save.
       void issuing.then(async (receipt: Receipt | null) => {
-        if (!receipt || signal?.aborted) return;
+        if (!receipt) return;
         await this.options.lock(async () => {
-          if (signal?.aborted) return;
           const rows = this.read();
           if (Math.min(receipt.expiresAt, completedAt + WEEK) <= this.now()) return;
           if (!rows.some(row => row.receipt === receipt.receipt)) {

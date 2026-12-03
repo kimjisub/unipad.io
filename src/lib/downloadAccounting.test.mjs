@@ -224,7 +224,7 @@ test('a persisted report is not sent when its retry attempt cannot be recorded',
 
 
 for (const lateReceipt of [false, true]) {
-  test(`cancellation suppresses a saved report even with a late receipt: ${lateReceipt}`, async () => {
+  test(`cancellation before save suppresses a report with a late receipt: ${lateReceipt}`, async () => {
     const f = fixture(); let release;
     const client = new DownloadAccounting({ ...f.options, request: async (url, options) => {
       if (lateReceipt && url.endsWith('issueDownloadReceipt')) await new Promise(resolve => { release = resolve; });
@@ -232,9 +232,40 @@ for (const lateReceipt of [false, true]) {
     } });
     const controller = new AbortController();
     const saved = client.begin('pack', controller.signal);
-    if (lateReceipt) { saved(); controller.abort(); release(); }
+    if (lateReceipt) { controller.abort(); saved(); release(); }
     else { controller.abort(); saved(); }
     await settle();
     assert.equal(f.reports().length, 0); assert.deepEqual(f.queue(), []);
+  });
+}
+
+for (const waiting of ['receipt', 'lock']) {
+  test(`cancellation after save preserves completion while waiting for ${waiting}`, async () => {
+    const f = fixture();
+    let release;
+    const client = new DownloadAccounting({ ...f.options,
+      request: async (url, options) => {
+        if (waiting === 'receipt' && url.endsWith('issueDownloadReceipt')) {
+          await new Promise(resolve => { release = resolve; });
+        }
+        return f.options.request(url, options);
+      },
+      lock: async work => {
+        if (waiting === 'lock' && !release) await new Promise(resolve => { release = resolve; });
+        await f.options.lock(work);
+      },
+    });
+    const controller = new AbortController();
+    const saved = client.begin('pack', controller.signal);
+    saved();
+    await settle();
+    controller.abort();
+    release();
+    await settle();
+    assert.equal(f.reports().length, 1);
+    assert.deepEqual(f.reports()[0].body, { code: 'pack', receipt: receipt(1) });
+    assert.deepEqual(f.queue(), []);
+    saved(); await settle();
+    assert.equal(f.reports().length, 1);
   });
 }

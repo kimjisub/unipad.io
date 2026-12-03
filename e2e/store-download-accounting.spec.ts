@@ -224,6 +224,53 @@ for (const issue of ['disabled', 'fail'] as const) {
   });
 }
 
+
+test('storage commit ends cancellation while the receipt and saved list are pending', async ({ page }, info) => {
+  const f = await setup(page);
+  let issueRoute: Route | undefined;
+  await page.context().route(FN + 'issueDownloadReceipt', route => {
+    if (route.request().method() === 'OPTIONS') return route.fallback();
+    issueRoute = route;
+  });
+  await page.evaluate(() => {
+    let committed = false;
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args: Parameters<typeof put>) {
+      if (this.name === 'unipacks') this.transaction.addEventListener('complete', () => { committed = true; });
+      return Reflect.apply(put, this, args);
+    };
+    const cursor = IDBIndex.prototype.openCursor;
+    IDBIndex.prototype.openCursor = function (...args: Parameters<typeof cursor>) {
+      if (committed && this.objectStore.name === 'unipackMetadata') {
+        const request = { result: null, onsuccess: null as null | (() => void) };
+        Object.assign(window, { releaseSavedList: () => request.onsuccess?.() });
+        return request as unknown as IDBRequest<IDBCursorWithValue | null>;
+      }
+      return Reflect.apply(cursor, this, args);
+    };
+  });
+  await f.row.getByRole('button', { name: 'Download', exact: true }).click();
+  await expect.poll(() => archiveCount(page)).toBe(1);
+  await expect.poll(() => Boolean(issueRoute)).toBe(true);
+  await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, 'releaseSavedList'))).toBe('function');
+  try {
+    await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
+  } finally {
+    await info.attach('saved-before-list-refresh', { body: await page.screenshot(), contentType: 'image/png' });
+    await issueRoute!.fulfill({ json: { status: 'issued', receipt: '000000000001.' + 'a'.repeat(64),
+      expiresAt: Date.now() + 86400000 }, headers: { 'access-control-allow-origin': '*' } });
+    await page.evaluate(() => Reflect.get(window, 'releaseSavedList')());
+  }
+  await expect(page.getByText('Downloaded: Browser Test Pack')).toBeVisible();
+  await expect.poll(() => f.calls.filter(call => call.url === 'completeDownload').length).toBe(1);
+  expect(f.calls[0].saved).toBe(1);
+  await expect.poll(() => queue(page)).toEqual([]);
+  expect(f.forbidden).toEqual([]);
+  await info.attach('saved-completion', { body: JSON.stringify({ saved: await archiveCount(page),
+    calls: f.calls, queue: await queue(page), forbidden: f.forbidden }), contentType: 'application/json' });
+  await info.attach('saved-after-list-refresh', { body: await page.screenshot(), contentType: 'image/png' });
+});
+
 test('failed list refresh does not cancel an already saved pack completion', async ({ page }) => {
   const f = await setup(page, { failure: 'refresh' });
   await f.row.getByRole('button', { name: 'Download', exact: true }).click();
