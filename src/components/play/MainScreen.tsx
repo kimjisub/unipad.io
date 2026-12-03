@@ -805,7 +805,7 @@ function UnipackListItem({
         style={{ background: 'var(--accent)' }}
         initial={false}
         animate={{
-          width: isSelected ? 90 : 3,
+          width: isSelected ? 'auto' : 3,
           opacity: 1,
         }}
         transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 300, damping: 30 }}
@@ -813,7 +813,7 @@ function UnipackListItem({
       >
         {isSelected && (
           <motion.span
-            className="flex items-center gap-1 text-white text-xs font-bold whitespace-nowrap"
+            className="flex min-w-[90px] items-center justify-center gap-1 text-white text-xs font-bold whitespace-nowrap"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.1 }}
