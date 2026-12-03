@@ -117,50 +117,48 @@ for (const locale of ['en-US', 'ko-KR']) {
     test.describe(`${locale} ${textPercent}% text collapse`, () => {
       test.use({ locale, reducedMotion: 'no-preference' });
 
-      test('selection changes collapse the previous play flag gradually', async ({ page }, info) => {
-        await page.goto('/play');
-        await seedSavedPacks(page, packs);
-        await page.reload();
-        await page.addStyleTag({ content: `html { font-size: ${textPercent}% !important; }` });
-        const first = page.locator('[data-pack-id="first"]');
-        const second = page.locator('[data-pack-id="second"]');
-        const flag = first.locator(':scope > [aria-hidden]');
-        for (const screen of screens) {
-          await resize(page, screen);
-          await first.click();
-          await expect(first).toHaveAttribute('aria-selected', 'true');
-          await expect(flag.locator('span')).toHaveCSS('opacity', '1');
-          // Settle the auto width before deselecting, as in the reported reproduction.
-          await page.waitForTimeout(1000);
-          await flag.evaluate(element => {
-            const samples = [{ time: performance.now(), width: element.getBoundingClientRect().width }];
-            const start = performance.now();
-            const finished = new Promise<void>(resolve => {
-              const sample = () => {
-                samples.push({ time: performance.now(), width: element.getBoundingClientRect().width });
-                if (performance.now() - start < 1600) requestAnimationFrame(sample);
-                else resolve();
-              };
-              requestAnimationFrame(sample);
-            });
-            Reflect.set(window, 'playFlagCollapse', { samples, finished });
+      for (const screen of screens) {
+        for (const clickDelay of [0, 2000]) {
+          test(`selection changes collapse the previous play flag gradually (${screen.width}px, click delay ${clickDelay}ms)`, async ({ page }, info) => {
+            // Install before Motion captures the browser's animation clock.
+            await page.clock.install();
+            await page.goto('/play');
+            await seedSavedPacks(page, packs);
+            await page.reload();
+            await page.addStyleTag({ content: `html { font-size: ${textPercent}% !important; }` });
+            await resize(page, screen);
+            const first = page.locator('[data-pack-id="first"]');
+            const second = page.locator('[data-pack-id="second"]');
+            const flag = first.locator(':scope > [aria-hidden]');
+            // Pause once, before selecting. Fast-forwarding a running spring can skip its
+            // frames; runFor delivers every 16ms frame for both expansion and collapse.
+            await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
+            await first.click({ force: true });
+            await expect(first).toHaveAttribute('aria-selected', 'true');
+            await page.clock.runFor(1000);
+            const expandedWidth = await flag.evaluate(element => element.getBoundingClientRect().width);
+            expect(expandedWidth).toBeGreaterThanOrEqual(90);
+            // A real runner delay must not spend any of the paused animation's time.
+            if (clickDelay) await page.waitForTimeout(clickDelay);
+            await second.click({ force: true });
+            await expect(second).toHaveAttribute('aria-selected', 'true');
+            await expect(first).toHaveAttribute('aria-selected', 'false');
+            const samples: { time: number; width: number }[] = [];
+            const startedAt = await page.evaluate(() => performance.now());
+            for (let elapsed = 0; elapsed <= 1600; elapsed += 16) {
+              if (elapsed) await page.clock.runFor(16);
+              samples.push(await flag.evaluate((element, start) => ({
+                time: performance.now() - start, width: element.getBoundingClientRect().width,
+              }), startedAt));
+            }
+            await info.attach('collapse-widths', { body: JSON.stringify(samples), contentType: 'application/json' });
+            await info.attach('after-selection', { body: await page.screenshot(), contentType: 'image/png' });
+            expect.soft(samples.some(({ width }) => width > 10 && width < expandedWidth - 10),
+              'collapse passes through intermediate widths instead of jumping to zero').toBe(true);
+            expect(samples.at(-1)!.width, 'collapse finishes at the unselected 3px stripe').toBe(3);
           });
-          await second.click();
-          await expect(second).toHaveAttribute('aria-selected', 'true');
-          await expect(first).toHaveAttribute('aria-selected', 'false');
-          const samples: { time: number; width: number }[] = await page.evaluate(async () => {
-            const { samples, finished } = Reflect.get(window, 'playFlagCollapse');
-            await finished;
-            return samples;
-          });
-          await info.attach(`collapse-widths-${screen.width}`, { body: JSON.stringify(samples), contentType: 'application/json' });
-          await info.attach(`after-selection-${screen.width}`, { body: await page.screenshot(), contentType: 'image/png' });
-          const expandedWidth = samples[0].width;
-          expect.soft(samples.some(({ width }) => width > 10 && width < expandedWidth - 10),
-            'collapse passes through intermediate widths instead of jumping to zero').toBe(true);
-          await expect.poll(() => flag.evaluate(element => element.getBoundingClientRect().width)).toBe(3);
         }
-      });
+      }
     });
   }
 }
