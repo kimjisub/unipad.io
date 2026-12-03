@@ -811,19 +811,18 @@ function UnipackListItem({
         transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 300, damping: 30 }}
         onClick={(e) => { e.stopPropagation(); if (isSelected) onPlay(); }}
       >
-        {isSelected && (
-          <motion.span
-            className="flex min-w-[90px] items-center justify-center gap-1 text-white text-xs font-bold whitespace-nowrap"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.1 }}
-          >
-            <svg className="w-4 h-4 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
-              <path d="M8 5v14l11-7z" />
-            </svg>
-            {tCommon('play')}
-          </motion.span>
-        )}
+        {/* Keep the label measurable when deselected so auto width collapses from its full size. */}
+        <motion.span
+          className="flex w-max min-w-[90px] shrink-0 items-center justify-center gap-1 text-white text-xs font-bold whitespace-nowrap"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: isSelected ? 1 : 0 }}
+          transition={isSelected ? { delay: 0.1 } : { duration: 0 }}
+        >
+          <svg className="w-4 h-4 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M8 5v14l11-7z" />
+          </svg>
+          {tCommon('play')}
+        </motion.span>
       </motion.div>
 
       {/* Content area */}
