@@ -88,10 +88,12 @@ The model details in this section come from the code UniPad uses to recognise ea
 1. **Cable and adapter**: connect the Launchpad's USB cable through an adapter that fits your phone or tablet. Android devices must support USB OTG (connecting external USB devices). For a Lightning iPhone or iPad, use Apple's Lightning to USB Camera Adapter.
 2. **Power**: the Launchpad is powered over USB. Novation says Launchpad MK2, Launchpad Mini MK3 and Launchpad X need a powered USB hub to connect to an iPad, and Launchpad S must be started in low power mode. If the Launchpad doesn't light up or only blinks, check the power first.
 3. **Check the app**:
-   - **Android**: open **Setting › Device › Reconnect Launchpad**. If "MIDI Devices Not Detected" shows at the top, the phone cannot see the Launchpad, so check steps 1 and 2 again.
-   - **iPhone and iPad**: when **Settings › Device** shows "Connected: (device name)" in the MIDI row, it is connected. Before that it shows "Not connected". Also see **Connection and light help** on the **Reconnect Launchpad** screen.
+   - **Android**: open **Setting › Device › Connect MIDI device**. If the status on the left of the **USB devices** tab shows "No Launchpad found", the phone cannot see the Launchpad, so check steps 1 and 2 again. Also see **Not connecting?** on the same screen.
+   - **iPhone and iPad**: when **Settings › Device** shows "Connected: (device name)" in the MIDI row, it is connected. Before that it shows "Not connected". Also see **Not connecting?** on the **Reconnect Launchpad** screen.
    - **Web**: in **Launchpad Settings** from the menu, check that the status is **Connected** and that **Resolved Type** is your Launchpad.
-4. **Choose the model**: the app usually recognises the model on its own. If it picks the wrong one, choose the name from the table below on the **Reconnect Launchpad** screen (on the web, **Launchpad Type** in **Launchpad Settings**). The model you choose goes back to automatic when you plug the cable in again. If your model is not in the table, don't pick another model in its place.
+
+   The app screen names here are from Android app 4.3.0 and iPhone and iPad app 4.4.1. If you see different names, update the app to the latest version.
+4. **Choose the model**: the app usually recognises the model on its own. If it picks the wrong one, choose the name from the table below on the **Connect MIDI device** screen on Android or the **Reconnect Launchpad** screen on iPhone and iPad (on the web, **Launchpad Type** in **Launchpad Settings**). The model you choose goes back to automatic when you plug the cable in again. If your model is not in the table, don't pick another model in its place.
 
 ### Model names and notes
 
@@ -114,7 +116,7 @@ For a Midi Fighter 64 choose **Midi Fighter**. For a Mystrix choose **Matrix** o
 | What happens | What to check |
 |---|---|
 | The app can't find the Launchpad | Check that the cable is fully inserted, the adapter fits, the device supports USB OTG and there is enough power (step 2 above). Try another cable. |
-| It's found, but pressing pads makes no sound | Check that the model you chose matches the table, then tap **Reconnect Launchpad** (on the web, **Reconnect**). A pack must be open to make sound. If you changed the mode in the Launchpad's own settings while playing, unplug the cable and plug it in again. |
+| It's found, but pressing pads makes no sound | Check that the model you chose matches the table, then tap **Connect MIDI device** on Android or **Reconnect Launchpad** on iPhone and iPad (on the web, **Reconnect**). A pack must be open to make sound. If you changed the mode in the Launchpad's own settings while playing, unplug the cable and plug it in again. |
 | Sound plays, but no lights | Check that the pack has light data. Packs marked "No LED / AutoPlay" in the store have no lights. Launchpad X and Mini MK3 may start with the lights off. |
 | The right-side buttons don't change chains | The eight buttons down the right side are chains 1 – 8 from the top. Buttons below the pack's number of chains do nothing. While the option window (the menu on the web) is open on the play screen, the right-side buttons change the volume, so close it. |
 | The top-row buttons do something unexpected | The top row is not chains; these are app buttons. From the left they switch the light where you press, the pack's lights and the auto play mode, and the fourth button (▶ on Launchpad X and Mini MK3) opens and closes the option window (the menu on the web). |
@@ -132,7 +134,7 @@ Custom firmware is software inside the Launchpad made by developers other than N
 - **What it is**: the [Launchpad Pro custom firmware](https://github.com/mat1jaczyyy/lpp-performance-cfw). Once installed, the device shows up as "Launchpad Open".
 - **Models**: Launchpad Pro (first model). It is not for Launchpad Pro MK3.
 - **How the app recognises it**: automatically, when the device name contains "Launchpad Open". When it connects, the app switches it to the firmware's performance mode and clears the lights.
-- **Name to choose in the app**: Android **Launchpad Pro MK2 (CFW)**, iPhone and iPad **Launchpad Pro (mat1jaczyyy CFW)**, web **Launchpad Pro (Launchpad Open)**
+- **Name to choose in the app**: **Launchpad Pro (Launchpad Open)** on Android, iPhone and iPad, and the web. In versions before Android app 4.3.0 and iPhone and iPad app 4.4.1, it may show as **Launchpad Pro MK2 (CFW)** or **Launchpad Pro (mat1jaczyyy CFW)**.
 
 ### CoreFW
 
