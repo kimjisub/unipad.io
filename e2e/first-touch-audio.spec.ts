@@ -9,7 +9,10 @@ import { point, touch as browserTouch } from './touch';
 // autoplay switch gives that audio here and CDP sends real touches, so the browser's own rule (audio
 // starts as a finger lifts) decides. Only the Chromium project runs this file; Safari is checked on
 // the iOS simulator.
-test.use({ launchOptions: { args: ['--autoplay-policy=user-gesture-required'] }, hasTouch: true });
+test.use({
+  launchOptions: { ignoreDefaultArgs: ['--autoplay-policy=no-user-gesture-required'], args: ['--autoplay-policy=user-gesture-required'] },
+  hasTouch: true,
+});
 
 const mode = (page: Page, name: 'Auto' | 'Guide' | 'Step') => page.getByRole('button', { name: `Play mode: ${name}`, exact: true });
 const starts = (page: Page) => page.evaluate(() => window.browserProbe.audio.starts.length);
