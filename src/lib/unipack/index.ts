@@ -1,5 +1,5 @@
 export { parseUniPack, readUniPackMetadata } from './parser';
-export { SoundEngine, AUTO_PLAY_INPUT } from './SoundEngine';
+export { SoundEngine, AUTO_PLAY_INPUT, fingerGoingDown } from './SoundEngine';
 export { LedRunner } from './LedRunner';
 export type { LedRunnerListener } from './LedRunner';
 export { AutoPlayRunner } from './AutoPlayRunner';
@@ -28,6 +28,7 @@ export {
   deleteTheme,
   setSetting,
   getSetting,
+  getSettings,
 } from './storage';
 export type { StoredUniPack, StoredTheme, StoredAutoPlay } from './storage';
 export { packDisplayTitle, packNameFromFileName } from './packTitle';

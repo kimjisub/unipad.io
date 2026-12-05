@@ -22,7 +22,7 @@ Skins and themes are the same thing. They change how the pads, background and ch
 2. Tap **Theme**.
 3. Tap **+** at the top right or **Add Theme** at the end of the list, then tap **Import ZIP file** on the right.
 4. Pick the .zip file in the file picker. The theme is added to the end of the list, marked ZIP. Importing alone does not switch to it.
-   - On Android 7.0 and 7.1, update UniPad to 4.2.2 or later first, then open the folder that directly holds the .zip file (such as Download), tap **Select**, and pick the .zip file from the list the app shows.
+   - On Android 7.0 and 7.1, open the folder that directly holds the .zip file (such as Download), tap **Select**, and pick the .zip file from the list the app shows. <VersionNote label="Theme import version note">Update UniPad to 4.2.2 or later first, then pick the .zip file.</VersionNote>
 5. Tap the theme in the list, then tap **Apply** on that row. A check mark shows the theme in use.
 
 ### Apply on iPhone and iPad
@@ -92,7 +92,7 @@ The model details in this section come from the code UniPad uses to recognise ea
    - **iPhone and iPad**: when **Settings › Device** shows "Connected: (device name)" in the MIDI row, it is connected. Before that it shows "Not connected". Also see **Not connecting?** on the **Reconnect Launchpad** screen.
    - **Web**: in **Launchpad Settings** from the menu, check that the status is **Connected** and that **Resolved Type** is your Launchpad.
 
-   The app screen names here are from Android app 4.3.0 and iPhone and iPad app 4.4.1. If you see different names, update the app to the latest version.
+   <VersionNote label="Connection screen names version note">The app screen names here are from Android app 4.3.0 and iPhone and iPad app 4.4.1. If you see different names, update the app to the latest version.</VersionNote>
 4. **Choose the model**: the app usually recognises the model on its own. If it picks the wrong one, choose the name from the table below on the **Connect MIDI device** screen on Android or the **Reconnect Launchpad** screen on iPhone and iPad (on the web, **Launchpad Type** in **Launchpad Settings**). The model you choose goes back to automatic when you plug the cable in again. If your model is not in the table, don't pick another model in its place.
 
 ### Model names and notes
@@ -105,7 +105,7 @@ The model details in this section come from the code UniPad uses to recognise ea
 | Launchpad Pro (first model) | Android: Launchpad PRO<br />iPhone and iPad: Launchpad Pro<br />Web: Launchpad Pro (Original) | A different model from Launchpad Pro MK3. If it runs on its power adapter and you unplug USB, it goes to sleep; press **Setup** to wake it. |
 | Launchpad X | Launchpad X | The app switches it to Programmer mode when it connects, so you don't need to change modes. Needs a powered USB hub for an iPad. |
 | Launchpad Mini MK3 | Launchpad Mini MK3 | The app switches it to Programmer mode when it connects. The lights may be off at first, so check with a pack that has lights. Needs a powered USB hub for an iPad. |
-| Launchpad Pro MK3 | Launchpad Pro MK3 | The app switches it to Programmer mode when it connects. On iPhone and iPad, app versions 4.3.0 and earlier do not receive this model's pad and chain presses. Update to version 4.4.0 or later. |
+| Launchpad Pro MK3 | Launchpad Pro MK3 | The app switches it to Programmer mode when it connects. <VersionNote label="Launchpad Pro MK3 version note">On iPhone and iPad, app versions 4.3.0 and earlier do not receive this model's pad and chain presses. Update to version 4.4.0 or later.</VersionNote> |
 
 The name is the same on Android, iPhone and iPad, and the web unless the table shows otherwise.
 
@@ -116,7 +116,7 @@ For a Midi Fighter 64 choose **Midi Fighter**. For a Mystrix choose **Matrix** o
 | What happens | What to check |
 |---|---|
 | The app can't find the Launchpad | Check that the cable is fully inserted, the adapter fits, the device supports USB OTG and there is enough power (step 2 above). Try another cable. |
-| It's found, but pressing pads makes no sound | Check that the model you chose matches the table, then tap **Connect MIDI device** on Android or **Reconnect Launchpad** on iPhone and iPad (on the web, **Reconnect**). A pack must be open to make sound. If you changed the mode in the Launchpad's own settings while playing, unplug the cable and plug it in again. |
+| It's found, but pressing pads makes no sound | On Android, tap **Connect MIDI device** to open the selection screen, choose the model shown in the table above, then tap **OK**. On iPhone and iPad, check that the model you chose matches the table, then tap **Reconnect Launchpad** (on the web, **Reconnect**). A pack must be open to make sound. If you changed the mode in the Launchpad's own settings while playing, unplug the cable and plug it in again. |
 | Sound plays, but no lights | Check that the pack has light data. Packs marked "No LED / AutoPlay" in the store have no lights. Launchpad X and Mini MK3 may start with the lights off. |
 | The right-side buttons don't change chains | The eight buttons down the right side are chains 1 – 8 from the top. Buttons below the pack's number of chains do nothing. While the option window (the menu on the web) is open on the play screen, the right-side buttons change the volume, so close it. |
 | The top-row buttons do something unexpected | The top row is not chains; these are app buttons. From the left they switch the light where you press, the pack's lights and the auto play mode, and the fourth button (▶ on Launchpad X and Mini MK3) opens and closes the option window (the menu on the web). |
@@ -134,7 +134,7 @@ Custom firmware is software inside the Launchpad made by developers other than N
 - **What it is**: the [Launchpad Pro custom firmware](https://github.com/mat1jaczyyy/lpp-performance-cfw). Once installed, the device shows up as "Launchpad Open".
 - **Models**: Launchpad Pro (first model). It is not for Launchpad Pro MK3.
 - **How the app recognises it**: automatically, when the device name contains "Launchpad Open". When it connects, the app switches it to the firmware's performance mode and clears the lights.
-- **Name to choose in the app**: **Launchpad Pro (Launchpad Open)** on Android, iPhone and iPad, and the web. In versions before Android app 4.3.0 and iPhone and iPad app 4.4.1, it may show as **Launchpad Pro MK2 (CFW)** or **Launchpad Pro (mat1jaczyyy CFW)**.
+- **Name to choose in the app**: **Launchpad Pro (Launchpad Open)** on Android, iPhone and iPad, and the web. <VersionNote label="Launchpad Open name version note">In versions before Android app 4.3.0 and iPhone and iPad app 4.4.1, it may show as **Launchpad Pro MK2 (CFW)** or **Launchpad Pro (mat1jaczyyy CFW)**.</VersionNote>
 
 ### CoreFW
 
@@ -146,7 +146,7 @@ Custom firmware is software inside the Launchpad made by developers other than N
 ### Both
 
 - Both send pad signals in a different layout from the official firmware. UniPad converts the pads and lights to match.
-- If pads are in the wrong place or the wrong lights turn on, choose the name from the table yourself. If that doesn't help, tell us the firmware name and version on [Discord](https://discord.gg/ESDgyNs).
+- If pads are in the wrong place or the wrong lights turn on, choose the name listed under **Name to choose in the app** for your firmware above. If that doesn't help, tell us the firmware name and version on [Discord](https://discord.gg/ESDgyNs).
 - To install a custom firmware or go back to the official one, follow that firmware maker's guide. Novation says official firmware for Launchpad X, Mini MK3 and Pro MK3 can be installed with [Components](https://components.novationmusic.com). UniPad has not checked whether a device running custom firmware goes back this way.
 
 <h2 id="faq">Frequently asked questions</h2>
@@ -157,7 +157,7 @@ UniPad is free and continues to receive updates. Get the Android app on [Google 
 
 <h3 id="packs">Where do I get packs to play?</h3>
 
-Download them for free from the **Store** in the app or the web player. Add a .zip pack you already have with **Import downloaded packs** in the app or **Import UniPack** on the web. On Android 7.0 and 7.1, update UniPad to 4.2.2 or later first, then open the folder that directly holds the .zip file (such as Download), tap **Select**, and pick the .zip file from the list the app shows. To make your own, see the [UniPack documentation](/docs/unipack).
+Download them for free from the **Store** in the app or the web player. Add a .zip pack you already have with **Import downloaded packs** in the app or **Import UniPack** on the web. On Android 7.0 and 7.1, open the folder that directly holds the .zip file (such as Download), tap **Select**, and pick the .zip file from the list the app shows. <VersionNote label="FAQ pack import version note">Update UniPad to 4.2.2 or later first, then pick the .zip file.</VersionNote> To make your own, see the [UniPack documentation](/docs/unipack).
 
 ### How do I check my app version?
 

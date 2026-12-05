@@ -37,7 +37,7 @@ interface StoreModalProps {
   onDownload: (item: StoreItem) => void;
   onRetryFailed: (item: StoreItem) => void;
   onPlayDownloaded: (item: StoreItem) => void;
-  onCancelDownload: () => void;
+  onCancelDownload?: () => void;
   onYoutube: (item: StoreItem) => void;
 }
 
@@ -363,7 +363,7 @@ export function StoreModal({
                   </div>
                 </div>
                 <div className="mt-4 flex gap-2">
-                  {downloadingCode && (
+                  {downloadingCode && onCancelDownload && (
                     <button
                       className="flex-1 py-1.5 rounded-lg text-xs bg-red-500/15 text-red-300 hover:bg-red-500/25 transition-colors"
                       tabIndex={-1}

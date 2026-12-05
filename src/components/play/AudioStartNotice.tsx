@@ -35,7 +35,11 @@ export function AudioStartNotice({ notice, onRetry, onCancel, returnFocusTarget 
   const copyRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const pending = notice.phase === 'preparing';
-  const copy = pending ? (notice.retry ? 'retrying' : 'preparing') : notice.phase;
+  // A first touch's preparation plays nothing when it finishes, Try again's included, so it never
+  // promises that playback continues.
+  const copy = !pending ? notice.phase
+    : notice.intent.kind === 'touch' ? 'touchPreparing'
+    : notice.retry ? 'retrying' : 'preparing';
   const title = t(`${copy}.title`);
   const body = t(`${copy}.body`);
 
