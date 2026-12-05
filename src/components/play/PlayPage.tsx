@@ -725,8 +725,12 @@ export function PlayPage() {
   useEffect(() => {
     if (audioStart?.intent.kind === 'touch') audioStartOpenerRef.current = null;
   }, [audioStart]);
-  // The first touch only prepared the audio, even when that was too quick for the notice: say so.
+  // The first touch only prepared the audio, even when that was too quick for the notice: say so,
+  // once per preparation (not again when the language or the toast changes).
+  const audioReadyShownRef = useRef(0);
   useEffect(() => {
+    if (audioReadyCount === audioReadyShownRef.current) return;
+    audioReadyShownRef.current = audioReadyCount;
     if (audioReadyCount > 0) showToast(tToast('audioReady'));
   }, [audioReadyCount, showToast, tToast]);
   /** The button that asked, or what stands in for it when it is gone or covered by the rotate hint. */
