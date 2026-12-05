@@ -5,7 +5,11 @@ import { attachLogsSince, firefoxLogsEnabled, logOffsets, withFirefoxLogs } from
 import { prepareStartupCache, withStartupCache } from './firefox-startup-cache';
 
 export interface BrowserProbe {
-  audio: { decoded: number[]; starts: { id: number; duration: number; loop: boolean }[]; stops: number[]; outputRms: () => number | null; outputState: () => string | null };
+  audio: {
+    decoded: number[]; starts: { id: number; duration: number; loop: boolean }[]; stops: number[]; outputRms: () => number | null; outputState: () => string | null;
+    /** Samples the latest output has rendered since it last started running: outputRms reads the last 2,048. */
+    outputSamplesSinceStart: () => number | null;
+  };
   /** `messages` reach the launchpad output, `synthMessages` the synthesizer Windows always lists. */
   midi: { supported: boolean; requests: MIDIOptions[]; messages: number[][]; synthMessages: number[][]; emit: (data: number[]) => void; unplug: () => void; plugAnother: () => void };
 }
@@ -113,7 +117,21 @@ function collectPageErrors(page: Page): PageErrors {
   return collected;
 }
 
-export const test = base.extend<{ checkedPage: PageErrors; firefoxLogsOnFailure: void }, { firefoxLogDir: string | undefined }>({
+export const test = base.extend<{ checkedPage: PageErrors; firefoxLogsOnFailure: void }, { firefoxLogDir: string | undefined; importPressReady: void }>({
+  // Pressing an import button starts a sound engine (prepareAudioContext, skipped in Firefox), then opens a file
+  // chooser. The first sound engine a browser starts launches its audio service: on a busy Mac the first press
+  // took 1.2-3.2 s in Chromium, against 0.2-0.6 s for each later one, and it fell inside the time limit of
+  // whichever test pressed an import button first. Press one per worker first, the same way: Playwright times
+  // worker fixtures apart from the tests, by the project's timeout.
+  importPressReady: [async ({ browser, browserName }, use) => {
+    const context = await browser.newContext();
+    try {
+      await pressImportOnce(await context.newPage(), browserName);
+    } finally {
+      await context.close();
+    }
+    await use();
+  }, { scope: 'worker', auto: true }],
   // One folder per worker: a worker launches one browser, and a failure starts the next worker.
   firefoxLogDir: [async ({ browserName }, use, workerInfo) => {
     if (!firefoxLogsEnabled(browserName)) return await use(undefined);
@@ -158,6 +176,38 @@ export const test = base.extend<{ checkedPage: PageErrors; firefoxLogsOnFailure:
 
 export { expect };
 
+declare global {
+  interface Window { importPressAudio?: string; importPressContext?: AudioContext }
+}
+
+/**
+ * Presses an import button the way the app's own does and returns once the sound engine it starts runs.
+ * The file chooser opens before that: in WebKit the engine was still suspended there 3 times in 4 and ran
+ * about 80 ms later, so closing the page at the chooser ended a start that had not finished. A refused start
+ * fails here at once, and one that never ends within the state wait, each with what the engine last reported.
+ */
+export async function pressImportOnce(page: Page, browserName: string) {
+  const startsAudio = browserName !== 'firefox';
+  await page.setContent(`<input type="file" accept=".zip,.uni" hidden><button onclick="press(this)">Import</button><script>
+    function press(button) {
+      if (${startsAudio}) {
+        const context = window.importPressContext = new AudioContext({ latencyHint: 'interactive', sampleRate: 44100 });
+        window.importPressAudio = 'resume pending';
+        context.resume().then(() => { window.importPressAudio = 'resumed'; }, error => { window.importPressAudio = 'resume refused: ' + error.name; });
+      }
+      button.previousSibling.click();
+    }
+  </script>`);
+  await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Import', exact: true }).click()]);
+  if (startsAudio) {
+    // Both: the reply the app waits for, then the state the browser reports.
+    const reported = () => page.evaluate(() => window.importPressAudio === 'resumed' ? `resumed, ${window.importPressContext!.state}` : window.importPressAudio);
+    const message = 'the sound engine an import press starts did not run';
+    await expect.poll(reported, { timeout: stateTimeout, message }).toMatch(/^resumed, running$|^resume refused/);
+    expect(await reported(), message).toBe('resumed, running');
+  }
+}
+
 // Waits that check state, not speed. On a busy shared machine one browser round trip has stalled for 5-10 s,
 // and opening a 10 KB pack (reading the archive and decoding its sounds before the pads appear) has taken 8 s.
 export const stateTimeout = 15_000;
@@ -193,7 +243,7 @@ export const expectAudioOutputRunning = (page: Page) =>
 
 export async function installBrowserProbe(page: Page) {
     await page.addInitScript(() => {
-      const outputs: { analyser: AnalyserNode; samples: Float32Array<ArrayBuffer> }[] = [];
+      const outputs: { analyser: AnalyserNode; samples: Float32Array<ArrayBuffer>; runningSince: number | null }[] = [];
       const audio: BrowserProbe['audio'] = {
         decoded: [], starts: [], stops: [],
         outputRms: () => {
@@ -205,6 +255,12 @@ export async function installBrowserProbe(page: Page) {
           }));
         },
         outputState: () => outputs.at(-1)?.analyser.context.state ?? null,
+        outputSamplesSinceStart: () => {
+          const output = outputs.at(-1);
+          if (!output || output.runningSince === null) return null;
+          const { context } = output.analyser;
+          return Math.floor((context.currentTime - output.runningSince) * context.sampleRate);
+        },
       };
       const midi: BrowserProbe['midi'] = { supported: typeof navigator.requestMIDIAccess === 'function', requests: [], messages: [], synthMessages: [], emit: () => {}, unplug: () => {}, plugAnother: () => {} };
       window.browserProbe = { audio, midi };
@@ -215,7 +271,12 @@ export async function installBrowserProbe(page: Page) {
         if (this instanceof GainNode && destination === this.context.destination) {
           const analyser = this.context.createAnalyser();
           analyser.fftSize = 2048;
-          outputs.push({ analyser, samples: new Float32Array(analyser.fftSize) });
+          const meter = { analyser, samples: new Float32Array(analyser.fftSize), runningSince: null as number | null };
+          // A stopped output keeps its last samples in the analyser until new ones are rendered.
+          const started = () => { meter.runningSince = this.context.state === 'running' ? this.context.currentTime : null; };
+          started();
+          this.context.addEventListener('statechange', started);
+          outputs.push(meter);
           Reflect.apply(connect, this, [analyser, output ?? 0, 0]);
           Reflect.apply(connect, analyser, [destination, 0, input ?? 0]);
           return destination;

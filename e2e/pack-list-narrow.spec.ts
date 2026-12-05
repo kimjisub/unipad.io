@@ -273,19 +273,21 @@ for (const text of locales) {
   test.describe(text.locale, () => {
     test.use({ locale: text.locale });
 
-    test('every control works on a phone-width screen with no saved packs', async ({ page, context }) => {
-      // Check controls independently of decorative motion; set this before the app mounts.
-      await page.emulateMedia({ reducedMotion: 'reduce' });
-      await showStoreCount(page, context, text, async () => { await page.goto('/play'); });
-      const { theme, store, import: importButton } = bar(page, text);
-      for (const viewport of viewports) {
+    // One test per screen size, with the same checks. All three sizes in one test made about 25 browser
+    // calls, and on a busy machine each took 0.3-4 s, which did not fit one test's time limit.
+    for (const viewport of viewports) {
+      test(`every control works on a phone-width screen with no saved packs at ${viewport.width}x${viewport.height}`, async ({ page, context }) => {
+        // Check controls independently of decorative motion; set this before the app mounts.
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await showStoreCount(page, context, text, async () => { await page.goto('/play'); });
+        const { theme, store, import: importButton } = bar(page, text);
         await resize(page, viewport);
         await expectAllReachable({ theme, store, import: importButton });
         await expectFileChooser(page, theme);
         await expectStoreOpens(page, store);
         await expectFileChooser(page, importButton);
-      }
-    });
+      });
+    }
 
     test('the bar and the first pack fit a short screen at every narrow width', async ({ page, context }) => {
       test.setTimeout(90_000);
