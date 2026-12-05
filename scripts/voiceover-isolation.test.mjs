@@ -15,7 +15,11 @@ test('a pinned isolated run has its own job and leaves the complete suite intact
   assert.match(workflow, /if: inputs\.isolated_source_sha != ''/);
   assert.match(workflow, /browser: \[chromium, webkit, firefox\]/);
   assert.match(workflow, /ref: \$\{\{ inputs\.isolated_source_sha \}\}/);
-  assert.match(workflow, /ref: \$\{\{ github\.workflow_sha \}\}/);
+  assert.match(workflow, /ref: \$\{\{ github\.workflow_sha \}\}\n\s+path: tools\n/);
+  assert.match(workflow, /ref: \$\{\{ inputs\.isolated_source_sha \}\}\n\s+path: source\n/);
+  assert.match(workflow, /run: node \.\.\/tools\/scripts\/voiceover-isolation\.mjs/);
+  // Repeated isolated runs never share a cancel group with each other or with a suite run.
+  assert.match(workflow, /group: voiceover-.*github\.event_name.*format\('isolated-\{0\}', github\.run_id\)/);
   assert.doesNotMatch(workflow, /continue-on-error|secrets\.|pull_request_target/);
 });
 
@@ -28,6 +32,7 @@ test('the isolated runner preserves one real attempt, exact source and failure e
   git(cwd, 'config', 'user.name', 'Test');
   writeFileSync(join(cwd, '.gitignore'), '.next/\n');
   writeFileSync(join(cwd, 'source.txt'), 'original');
+  writeFileSync(join(cwd, 'playwright.voiceover.config.ts'), 'export default {};\n');
   git(cwd, 'add', '.');
   git(cwd, 'commit', '-m', 'test: source');
   mkdirSync(join(cwd, '.next'));
@@ -85,6 +90,16 @@ test('the isolated runner preserves one real attempt, exact source and failure e
   assert.equal(calls.length, 0);
   writeFileSync(join(cwd, 'source.txt'), 'original');
 
+  // A source commit from before the VoiceOver suite is named as unsupported, not as a stale build.
+  git(cwd, 'rm', '-q', 'playwright.voiceover.config.ts');
+  git(cwd, 'commit', '-q', '-m', 'test: older source');
+  recordBuild(sourceState(cwd), cwd);
+  assert.equal(await run({ env: { ...env, SOURCE_SHA: git(cwd, 'rev-parse', 'HEAD') } }), 1);
+  assert.equal(calls.length, 0);
+  assert.match(JSON.parse(readFileSync(join(evidenceDir, 'exit.json'))).error, /Unsupported source commit/);
+  git(cwd, 'checkout', '-q', sha);
+  recordBuild(sourceState(cwd), cwd);
+
   const goodExecute = execute;
   for (const count of [0, 2]) {
     assert.equal(await run({ execute: (command, args) => {
@@ -118,6 +133,10 @@ test('the isolated runner preserves one real attempt, exact source and failure e
     } }), 7);
     assert.equal(JSON.parse(readFileSync(join(evidenceDir, 'exit.json'))).testExitCode, 7);
   }
+  // pnpm itself failing to start is recorded as that cause, not as a missing report.
+  assert.equal(await run({ execute: (command, args, options) => args.includes('--list')
+    ? goodExecute(command, args, options) : { status: null, error: new Error('spawn pnpm ENOENT') } }), 1);
+  assert.match(JSON.parse(readFileSync(join(evidenceDir, 'exit.json'))).error, /Could not start the isolated test/);
   for (const bad of ['missing-report', 'dry', 'retry', 'wrong-title']) {
     assert.equal(await run({ execute: (command, args, options) => {
       const result = goodExecute(command, args, options);
@@ -134,11 +153,12 @@ test('the isolated runner preserves one real attempt, exact source and failure e
   }
 });
 
-test('the fixed selector collects exactly one real test without starting VoiceOver', () => {
-  const result = spawnSync(process.execPath, ['node_modules/@playwright/test/cli.js', 'test',
-    '--config', 'playwright.voiceover.config.ts', '--project=chromium', '--grep',
-    'audio start notice read by VoiceOver \\(en-US\\).*VoiceOver reads each state',
-    '--retries=0', '--list'], { encoding: 'utf8' });
+test('the fixed selector collects exactly one real test without starting VoiceOver', async () => {
+  const { testArguments } = await import('./voiceover-isolation.mjs');
+  // The runner's own arguments after `pnpm exec playwright`; the list reporter writes no results file.
+  assert.deepEqual(testArguments.slice(0, 3), ['exec', 'playwright', 'test']);
+  const result = spawnSync(process.execPath, ['node_modules/@playwright/test/cli.js', ...testArguments.slice(2),
+    '--list', '--reporter=list'], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /Total: 1 test in 1 file/);
 });

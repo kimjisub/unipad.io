@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { assertCurrentBuild } from './build-source.mjs';
@@ -42,6 +42,10 @@ export function runIsolation({ cwd = process.cwd(), evidenceDir, env = process.e
     const sourceSha = git(cwd, 'rev-parse', 'HEAD');
     if (sourceSha !== env.SOURCE_SHA) throw new Error('Checked-out source differs from the requested commit');
     if (git(cwd, 'status', '--porcelain')) throw new Error('Source checkout is not clean');
+    // Source commits before the real VoiceOver suite have no config to select the test from.
+    if (!existsSync(join(cwd, 'playwright.voiceover.config.ts'))) {
+      throw new Error('Unsupported source commit: it has no playwright.voiceover.config.ts');
+    }
     assertCurrentBuild(cwd);
     const childEnv = { ...env, PLAYWRIGHT_JSON_OUTPUT_FILE: join(evidenceDir, 'results.json'),
       PLAYWRIGHT_HTML_OUTPUT_DIR: join(evidenceDir, 'report') };
@@ -68,6 +72,7 @@ export function runIsolation({ cwd = process.cwd(), evidenceDir, env = process.e
     const run = execute('pnpm', args, { cwd, env: childEnv, stdio: 'inherit' });
     testExitCode = run.status ?? 1;
     result = { testExitCode, signal: run.signal, realVoiceOver: false };
+    if (run.error) throw new Error('Could not start the isolated test', { cause: run.error });
     const report = JSON.parse(readFileSync(join(evidenceDir, 'results.json'), 'utf8'));
     const selected = singleTest(report);
     const attempts = selected.results ?? [];

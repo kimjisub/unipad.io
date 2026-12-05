@@ -106,6 +106,12 @@ every attempt's duration and exit code, real spoken phrases, and reports outside
 the source checkout. The build/source guard remains active. A missing speech
 record, source mismatch, extra test or retry fails the isolated job. This diagnostic
 run does not replace or clear the source commit's complete check results.
+Supported source commits are those that already contain `playwright.voiceover.config.ts`
+and the English state test; an older commit fails before the build check with
+`Unsupported source commit`. The workflow tools and the source are checked out as
+sibling folders (`tools/`, `source/`), so the source build uses only its own lockfile
+and dependencies. Each isolated dispatch runs in its own concurrency group, so a
+repeated reproduction does not cancel an earlier one or a three-browser run.
 
 Vercel builds only `main` (preview) and `prod` (production); `vercel.json` turns off
 automatic deployments for every other branch, so feature branches get no preview URL.
