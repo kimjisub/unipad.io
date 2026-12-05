@@ -3,8 +3,15 @@ export const AUDIO_START_NOTICE_DELAY_MS = 300;
 /** A preparation that has not finished by then no longer starts playback. */
 export const AUDIO_START_LIMIT_MS = 5000;
 
-/** What the player asked to start: a play mode, or Play on the paused or interrupted song. */
-export type AudioStartIntent = { kind: 'mode'; mode: 'autoPlay' | 'guidePlay' | 'stepPractice' } | { kind: 'resume' };
+/**
+ * What the player asked to start: a play mode, Play on the paused or interrupted song, or audio for
+ * the pads alone, asked for by a first touch on pads whose audio does not run yet. That touch plays
+ * nothing; once the audio runs, the next new touch plays.
+ */
+export type AudioStartIntent =
+  | { kind: 'mode'; mode: 'autoPlay' | 'guidePlay' | 'stepPractice' }
+  | { kind: 'resume' }
+  | { kind: 'touch' };
 
 export type AudioStartPhase = 'preparing' | 'failed' | 'delayed';
 
@@ -18,7 +25,7 @@ export interface AudioStartNotice {
 }
 
 export function sameIntent(a: AudioStartIntent, b: AudioStartIntent): boolean {
-  return a.kind === b.kind && (a.kind === 'resume' || a.mode === (b as typeof a).mode);
+  return a.kind === b.kind && (a.kind !== 'mode' || a.mode === (b as typeof a).mode);
 }
 
 export interface AudioStartHost {
@@ -58,6 +65,11 @@ export class AudioStartRequests {
   /** A start was asked for and has not finished, failed or been dismissed. */
   get active(): boolean {
     return this.notice !== null;
+  }
+
+  /** What the request not yet finished, failed or dismissed asked for. */
+  get intent(): AudioStartIntent | null {
+    return this.notice?.intent ?? null;
   }
 
   request(intent: AudioStartIntent): void {
