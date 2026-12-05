@@ -838,8 +838,9 @@ function UnipackListItem({
       }`}
         style={isSelected ? { boxShadow: '0 0 25px -5px rgba(255,143,0,0.12)' } : undefined}
       >
-        {/* Pad icon */}
-        <div className={`w-10 h-10 rounded-lg shrink-0 flex items-center justify-center text-[10px] font-bold transition-colors ${
+        {/* Pad icon. Its label is a fixed 10px, so the box stays 40px with larger page text
+            and leaves that width to the feature labels beside it. */}
+        <div className={`w-[40px] h-[40px] rounded-lg shrink-0 flex items-center justify-center text-[10px] font-bold transition-colors ${
           isSelected ? 'bg-accent/15 text-accent' : 'bg-white/[0.04] text-white/20'
         }`}>
           {pack.buttonX}×{pack.buttonY}
