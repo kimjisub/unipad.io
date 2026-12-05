@@ -29,6 +29,15 @@ interface PendingChainChange {
   timer: ReturnType<typeof setTimeout> | null;
 }
 
+/**
+ * A finger or pen going down. Android Chrome and Safari start audio that never ran only as it lifts,
+ * and the lift asks then (its touchend, or a first touch on the pads itself), so a request here only
+ * comes first. Audio that ran resumes as the finger goes down, as before.
+ */
+export function fingerGoingDown(event: Event): boolean {
+  return event.type === 'pointerdown' && 'pointerType' in event && (event as PointerEvent).pointerType !== 'mouse';
+}
+
 export class SoundEngine {
   private audioContext: AudioContext;
   private gainNode: GainNode;
@@ -53,9 +62,10 @@ export class SoundEngine {
   onInterrupted: (() => void) | null = null;
   private pendingSuspensions = 0;
   private pendingResumptions = 0;
-  private gestureResume: (() => void) | null = null;
+  private gestureResume: ((event: Event) => void) | null = null;
   /** A start the player asked for prepares the audio itself meanwhile; presses do not ask again. */
   holdGestureResume = false;
+  private ran = false;
 
   constructor(
     unipack: UniPackData,
@@ -68,9 +78,12 @@ export class SoundEngine {
     this.setChain = setChain;
     this.onLoadProgress = onLoadProgress;
 
-    const { context, ready } = takeAudioContext();
+    const { context, ready, started } = takeAudioContext();
     this.audioContext = context;
+    // A context the opening tap started has run, even while it is parked.
+    this.ran = started || context.state === 'running';
     this.audioContext.onstatechange = () => {
+      this.noteRunning();
       if (!this.visibilitySuspended && this.pendingSuspensions === 0 && this.pendingResumptions === 0 && this.audioContext.state !== 'running' && this.audioContext.state !== 'closed') {
         this.onInterrupted?.();
       }
@@ -85,8 +98,8 @@ export class SoundEngine {
       ? this.setSuspended(true) : this.resume());
     void (ready ? this.afterParking(ready, start) : start()).catch(() => {});
     if (typeof document !== 'undefined') {
-      const resumeOnGesture = () => {
-        if (this.visibilitySuspended || this.holdGestureResume) return;
+      const resumeOnGesture = (event: Event) => {
+        if (this.visibilitySuspended || this.holdGestureResume || (fingerGoingDown(event) && !this.hasRun)) return;
         if (this.audioContext.state === 'running' || this.audioContext.state === 'closed') {
           this.removeGestureResume();
           return;
@@ -270,7 +283,21 @@ export class SoundEngine {
   async resume(): Promise<void> {
     if (!this.visibilitySuspended && this.audioContext.state === 'suspended') {
       await this.audioContext.resume();
+      this.noteRunning();
     }
+  }
+
+  /**
+   * The output has run since this pack opened. Browsers resume such a context later without a new
+   * gesture (after a hidden page or lost focus); one that never ran waits for the player's tap.
+   */
+  get hasRun(): boolean {
+    this.noteRunning();
+    return this.ran;
+  }
+
+  private noteRunning(): void {
+    if (this.audioContext.state === 'running') this.ran = true;
   }
 
   /** Freeze existing sources and scheduled sample ends on the audio device's own clock. */
@@ -278,6 +305,7 @@ export class SoundEngine {
     // A ready connection needs no native permission round trip. Keep pending or muted transitions
     // on the acknowledged path below, including a resume requested before suspension completes.
     if (!suspended && !this.visibilitySuspended && !this.outputMuted && this.audioContext.state === 'running') return;
+    this.noteRunning();
     this.visibilitySuspended = suspended;
     const revision = ++this.suspensionRevision;
     if (this.audioContext.state === 'closed') return;
@@ -302,6 +330,7 @@ export class SoundEngine {
       this.pendingResumptions++;
       try { await this.audioContext.resume(); }
       finally { this.pendingResumptions--; }
+      this.noteRunning();
       if (revision !== this.suspensionRevision || this.audioContext.state !== 'running') return;
       this.outputMuted = false;
       this.applyOutputVolume();

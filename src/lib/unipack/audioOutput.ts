@@ -26,6 +26,8 @@ interface PreparedContext {
   context: AudioContext;
   /** The suspension that parks the started context until a pack takes it. */
   parking: Promise<void> | null;
+  /** The tap started the context: it resumes later without another tap. */
+  started: boolean;
 }
 
 let prepared: PreparedContext | null = null;
@@ -44,10 +46,11 @@ export function prepareAudioContext(): void {
   // context once: warming and parking it here adds an unnecessary native stop/restart.
   // Firefox on iOS identifies as FxiOS and uses WebKit, so it still needs the tap preparation.
   if (typeof navigator !== 'undefined' && /\bFirefox\//.test(navigator.userAgent)) return;
-  const entry = prepared ??= { context: createAudioContext(), parking: null };
+  const entry = prepared ??= { context: createAudioContext(), parking: null, started: false };
   const { context } = entry;
   if (context.state === 'running') return;
   void context.resume().then(() => {
+    if (context.state === 'running') entry.started = true;
     if (prepared === entry) entry.parking = context.suspend().catch(() => {});
   }, () => {});
 }
@@ -55,10 +58,11 @@ export function prepareAudioContext(): void {
 /**
  * The context a pack's sounds play through: the one a tap prepared, or a new one. `ready` settles
  * once a parking suspension still in flight has finished, so a resume requested after it sticks.
+ * `started` once the tap that prepared it started it.
  */
-export function takeAudioContext(): { context: AudioContext; ready: Promise<void> | null } {
+export function takeAudioContext(): { context: AudioContext; ready: Promise<void> | null; started: boolean } {
   const entry = prepared;
   prepared = null;
-  if (!entry) return { context: createAudioContext(), ready: null };
-  return { context: entry.context, ready: entry.parking };
+  if (!entry) return { context: createAudioContext(), ready: null, started: false };
+  return { context: entry.context, ready: entry.parking, started: entry.started };
 }

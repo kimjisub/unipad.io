@@ -15,7 +15,7 @@ my-theme.zip
 ├── phantom.png         가이드 오버레이
 ├── phantom_.png        가이드 오버레이 변형 (선택)
 ├── custom_logo.png     화면 오른쪽 위 로고 (선택)
-├── logo_led.png        프로 라이트 모드 로고 칸 (선택, Android 4.3.0부터)
+├── logo_led.png        프로 라이트 모드 로고 칸 (선택)
 ├── chainled.png        체인 LED 모드 이미지 (모드 A)
 ├── chain.png           체인 기본 상태 (모드 B)
 ├── chain_.png          체인 선택 상태 (모드 B)
@@ -23,7 +23,7 @@ my-theme.zip
 └── colors.json         UI 색상 커스터마이징 (선택)
 ```
 
-`theme.json` 말고는 모두 빼도 됩니다. 파일 이름은 위와 똑같이 소문자로 쓰세요.
+`theme.json` 말고는 모두 빼도 됩니다. 파일 이름은 위와 똑같이 소문자로 쓰세요. <VersionNote label="로고 파일 지원 버전 안내">`logo_led.png`: Android 4.3.0부터</VersionNote>
 
 ## 테마 정보
 
@@ -43,11 +43,11 @@ my-theme.zip
 |------|------|------|------|
 | `name` | string | O | 테마 표시 이름 |
 | `author` | string | O | 제작자 이름 |
-| `version` | string | O | 버전 문자열 (예: `"1.0.0"`). iOS 4.4.1 이전 버전에서 필수 |
+| `version` | string | O | 버전 문자열 (예: `"1.0.0"`). <VersionNote label="version 필드 버전 안내">iOS 4.4.1 이전 버전에서 필수</VersionNote> |
 
-Android·iOS 앱에서는 `name`과 `author`가 꼭 있어야 합니다. iOS 4.4.1 이전 버전에서도 쓸 수 있도록 `version`도 넣는 것을 권장합니다. 필드가 빠졌을 때는 다음과 같이 동작합니다.
+Android·iOS 앱에서는 `name`과 `author`가 꼭 있어야 합니다. `version`도 넣는 것을 권장합니다. <VersionNote label="테마 정보 호환 안내">iOS 4.4.1 이전 버전에서도 쓸 수 있도록 `version`도 넣는 것을 권장합니다.</VersionNote> 필드가 빠졌을 때는 다음과 같이 동작합니다.
 
-- **iOS 앱**: 4.4.1부터는 `version`이 빠지면 `"1.0"`으로 채웁니다. 그 이전 버전에서는 `version`이 꼭 필요합니다. 모든 버전에서 `theme.json`이 올바른 JSON이 아니거나 `name`·`author`가 빠지면 가져오기에 실패합니다.
+- **iOS 앱**: `version`이 빠지면 `"1.0"`으로 채웁니다. <VersionNote label="iOS 테마 가져오기 버전 안내">4.4.1부터는 `version`이 빠지면 `"1.0"`으로 채웁니다. 그 이전 버전에서는 `version`이 꼭 필요합니다.</VersionNote> 모든 버전에서 `theme.json`이 올바른 JSON이 아니거나 `name`·`author`가 빠지면 가져오기에 실패합니다.
 - **Android 앱**: `version`이 빠지면 `"1.0"`으로 채웁니다. `theme.json`이 올바른 JSON이 아니거나 `name`·`author`가 빠지면 가져오기가 끝나도 테마 목록에 나타나지 않습니다.
 - **웹 플레이어**: `name`·`author`가 빠지면 `Unknown`, `version`이 빠지면 `"1.0"`으로 채웁니다. `theme.json`이 없거나 올바른 JSON이 아니면 기본 테마와 같은 이름(`Default`, 제작자 `UniPad`)으로 목록에 보입니다.
 
@@ -95,7 +95,7 @@ Android·iOS 앱에서는 `name`과 `author`가 꼭 있어야 합니다. iOS 4.4
 ### 프로 라이트 모드 로고 칸 (logo\_led.png)
 
 <Callout title="지원 범위">
-Android 4.3.0부터 적용됩니다. iOS 앱과 웹 플레이어는 아직 이 칸을 그리지 않으므로, 파일을 넣어 두어도 무시됩니다.
+iOS 앱과 웹 플레이어는 아직 이 칸을 그리지 않으므로, 파일을 넣어 두어도 무시됩니다. <VersionNote label="로고 칸 지원 버전 안내">Android 4.3.0부터 적용됩니다.</VersionNote>
 </Callout>
 
 옵션에서 **프로 라이트 모드**를 켜면 패드 둘레에 둥근 버튼이 생기고, 위쪽 줄과 오른쪽 줄이 만나는 모서리에 로고 칸이 나타납니다.
@@ -182,9 +182,9 @@ Android·iOS 앱과 웹 플레이어는 읽지 못하는 문자열을 그 항목
 | `checkbox` | 연주 화면 왼쪽 조작 칸. Android·iOS 앱은 자동 연주 진행 막대의 채움색만 바뀝니다. 웹 플레이어는 진행 막대와 함께 **피드백**·**LED**·**흔적** 버튼의 점(켜지면 진하게, 꺼지면 흐리게), 선택된 연주 방식 버튼도 바뀝니다 |
 | `trace_log` | **흔적 기록** 옵션이 패드 위에 남기는 숫자·선 색상 |
 | `option_window` | 옵션 패널 배경, 94% 불투명하게 칠함 (Android·iOS 앱·웹 플레이어). Android 앱과 웹 플레이어는 밝은 배경이면 패널 글자를 어두운 색으로 바꿈 |
-| `option_window_checkbox` | 옵션 패널의 켜진 스위치와 강조 색 (Android 앱·웹 플레이어, iOS 앱은 4.4.1부터). iOS 앱은 켜진 스위치·강조 글자·선택한 연주 방식에 쓰며, 이 색을 넣은 테마에만 적용합니다. 패널 배경 위에서 잘 안 보이는 색이면 웹 플레이어와 iOS 앱은 눈에 띌 때까지 밝게 또는 어둡게 바꿈 |
+| `option_window_checkbox` | 옵션 패널의 켜진 스위치와 강조 색 (Android 앱·웹 플레이어, iOS 앱 <VersionNote label="옵션 강조 색 버전 안내">iOS 앱은 4.4.1부터</VersionNote>). iOS 앱은 켜진 스위치·강조 글자·선택한 연주 방식에 쓰며, 이 색을 넣은 테마에만 적용합니다. 패널 배경 위에서 잘 안 보이는 색이면 웹 플레이어와 iOS 앱은 눈에 띌 때까지 밝게 또는 어둡게 바꿈 |
 
-앱마다 쓰지 않는 색이 있습니다. iOS 4.4.1 이전 버전은 `option_window_checkbox`를 쓰지 않으니, 이 색을 바꿔도 옵션 스위치는 앱 고유 색 그대로입니다. iOS 앱은 4.4.1부터 이 색을 씁니다. 이 색을 넣지 않은 테마는 4.4.1부터도 앱 고유 색입니다.
+앱마다 쓰지 않는 색이 있습니다. 이 색을 넣지 않은 테마는 앱 고유 색입니다. <VersionNote label="옵션 색 호환 안내">iOS 4.4.1 이전 버전은 `option_window_checkbox`를 쓰지 않으니, 이 색을 바꿔도 옵션 스위치는 앱 고유 색 그대로입니다. iOS 앱은 4.4.1부터 이 색을 씁니다. 이 색을 넣지 않은 테마는 4.4.1부터도 앱 고유 색입니다.</VersionNote>
 
 ## 화면 레이아웃
 
@@ -249,7 +249,7 @@ full-theme.zip
 Android·iOS 앱에서 쓰려면 다음을 지켜야 합니다.
 
 - `theme.json`이 ZIP 루트에 있어야 합니다. 없으면 테마가 설치되지 않고 오류 메시지가 표시됩니다.
-- `theme.json`은 올바른 JSON이어야 하며 `name`, `author`가 있어야 합니다. 이전 iOS 앱과도 호환되려면 `version`도 넣으세요. `version`은 iOS 4.4.1 이전 버전에서 꼭 필요하며, iOS 4.4.1부터는 빠지면 `"1.0"`으로 채웁니다. 빠졌을 때 앱마다 어떻게 되는지는 위 theme.json 항목을 참고하세요.
+- `theme.json`은 올바른 JSON이어야 하며 `name`, `author`가 있어야 합니다. `version`도 넣으세요. <VersionNote label="테마 점검 호환 안내">이전 iOS 앱과도 호환되려면 `version`도 넣으세요. `version`은 iOS 4.4.1 이전 버전에서 꼭 필요하며, iOS 4.4.1부터는 빠지면 `"1.0"`으로 채웁니다.</VersionNote> 빠졌을 때 앱마다 어떻게 되는지는 위 theme.json 항목을 참고하세요.
 
 `theme_ic.png`를 비롯한 이미지 파일은 검사하지 않습니다. 없거나 읽을 수 없는 이미지는 기본 테마 이미지로 대체됩니다.
 웹 플레이어는 검사가 느슨해서 `theme.json`이 없어도 가져오지만, 앱에서도 쓰려면 위 조건을 지키세요.
