@@ -560,6 +560,42 @@ navigation without the marker. This checks real tag execution rather than
 counting requests blocked by Playwright routing. Vercel Analytics and Firebase
 Performance are unaffected by this Google Analytics policy.
 
+### Screen reader entry and attempt evidence
+
+The hosted Mac VoiceOver workflow confirms entry by focusing a temporary, unique
+page probe and asking VoiceOver to move its cursor to keyboard focus. Chromium
+first uses Guidepup's established native web-content navigation because DOM focus
+can leave its native reader in the toolbar. WebKit and Firefox synchronize directly
+to the probe, avoiding the generic Item Chooser search.
+
+The reader must identify the probe before notice checks start. Missed cursor moves
+are recorded and re-sent within the existing 15-second page-state confirmation
+limit after native preparation. Chromium's native navigation retains Guidepup's
+original search limits; the overall test deadline is unchanged. Entry records
+separate preparation time from total elapsed time. The probe is removed on success
+or failure. No pointer input is injected and app assertions remain outside recovery.
+Cursor movement and item/speech collection run in one disposable process group:
+the remaining confirmation budget covers the entire capture, and timeout kills
+and reaps the group, including native subprocesses, before probe cleanup. The
+already-started reader remains owned by the existing fixture.
+
+Every test attempt attaches `reader-observation` with its retry index and
+phase (`page-setup`, `reader-entry` or `app-check`); real entry also attaches the
+observed cursor items as `reader-entry`. `node scripts/voiceover-summary.mjs`
+prints each attempt and separates first-attempt passes from retry passes. The
+workflow fails on retry-only passes while retaining the original failed attempt.
+The observation is explicitly taken in `afterEach`, before fixture teardown;
+it never claims a final status, duration or error list. Those values come from
+that test/retry's final Playwright JSON result, including teardown failures.
+Test deadlines, both languages and all three browsers remain required.
+
+`pnpm test` includes mocked missed-command checks, browser-specific native entry
+requirements and a browser-free Playwright fault-injection run that requires entry
+and application/fixture-teardown failures to keep distinct records and nonzero exit codes. Stalled
+command, cursor and speech boundaries exercise the pinned capture queue with OS APIs mocked. Those
+results and `VOICEOVER_DRY=1` page checks are supplemental; real speech and cursor
+evidence comes only from the hosted Mac workflow. Do not start or configure
+VoiceOver on a shared desktop to run it.
 
 ### Saved-download accounting
 
