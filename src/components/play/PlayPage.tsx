@@ -1,5 +1,7 @@
 'use client';
 
+import { beginStoreDownloadReport, retryStoreDownloadReports } from '@/lib/downloadAccounting';
+
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useTranslations } from 'next-intl';
@@ -143,6 +145,7 @@ export function PlayPage() {
   const [storeWarning, setStoreWarning] = useState<string | null>(null);
   const [storeItems, setStoreItems] = useState<StoreItem[]>([]);
   const [downloadingStoreCode, setDownloadingStoreCode] = useState<string | null>(null);
+  const [storeDownloadCancellable, setStoreDownloadCancellable] = useState(false);
   const [failedStoreCode, setFailedStoreCode] = useState<string | null>(null);
   const [preferredStoreCode, setPreferredStoreCode] = useState<string | null>(null);
   const [storeProgress, setStoreProgress] = useState(0);
@@ -899,6 +902,18 @@ export function PlayPage() {
     };
   }, [storeOpen, tStore]);
 
+  useEffect(() => {
+    retryStoreDownloadReports();
+    window.addEventListener('focus', retryStoreDownloadReports);
+    window.addEventListener('online', retryStoreDownloadReports);
+    document.addEventListener('visibilitychange', retryStoreDownloadReports);
+    return () => {
+      window.removeEventListener('focus', retryStoreDownloadReports);
+      window.removeEventListener('online', retryStoreDownloadReports);
+      document.removeEventListener('visibilitychange', retryStoreDownloadReports);
+    };
+  }, []);
+
   const handleDownloadStoreItem = useCallback(async (item: StoreItem) => {
     if (downloadingStoreCode) return;
 
@@ -909,12 +924,18 @@ export function PlayPage() {
     setStoreError(null);
     const controller = new AbortController();
     storeDownloadAbortRef.current = controller;
+    setStoreDownloadCancellable(true);
 
     try {
       trackStoreEvent('store_download_start', { code: item.code });
+      const reportSaved = beginStoreDownloadReport(item.code, controller.signal);
       const zipData = await downloadStoreItem(item, (percent) => {
         setStoreProgress(percent);
       }, controller.signal);
+      controller.signal.throwIfAborted();
+      // Parsing and saving cannot be canceled. End cancellation before either starts.
+      storeDownloadAbortRef.current = null;
+      setStoreDownloadCancellable(false);
       const parsed = await runStoreDownloadStep('invalid_pack', () => readUniPackMetadata(zipData));
 
       await runStoreDownloadStep('storage', () => saveStoreUniPack(zipData, {
@@ -925,6 +946,7 @@ export function PlayPage() {
         ledCount: parsed.ledCount,
         storeCode: item.code,
       }));
+      reportSaved();
 
       await refreshLists();
       await loadStoreItems();
@@ -944,6 +966,7 @@ export function PlayPage() {
       showToast(shownMessage);
     } finally {
       storeDownloadAbortRef.current = null;
+      setStoreDownloadCancellable(false);
       setDownloadingStoreCode(null);
     }
   }, [downloadingStoreCode, loadStoreItems, refreshLists, showToast, tToast, trackStoreEvent]);
@@ -972,7 +995,9 @@ export function PlayPage() {
   );
 
   const handleCancelStoreDownload = useCallback(() => {
-    storeDownloadAbortRef.current?.abort();
+    const controller = storeDownloadAbortRef.current;
+    if (!controller) return;
+    controller.abort();
     trackStoreEvent('store_download_cancel');
   }, [trackStoreEvent]);
 
@@ -1245,7 +1270,7 @@ export function PlayPage() {
           onDownload={handleDownloadStoreItem}
           onRetryFailed={handleRetryStoreItem}
           onPlayDownloaded={handlePlayDownloadedStoreItem}
-          onCancelDownload={handleCancelStoreDownload}
+          onCancelDownload={storeDownloadCancellable ? handleCancelStoreDownload : undefined}
           onYoutube={handleStoreYoutube}
         />
 
