@@ -5,6 +5,8 @@ import { test, expect, expectAudioOutputRunning, installBrowserProbe, stateTimeo
 import { themeFile, themeSetting } from './saved-packs';
 import { longTone, openBasicWith } from './basic-pack';
 import { freezeClock, installAudioGate, notice, noticeAnnouncedTexts, noticeAnnouncements, openWithStoppedOutput, recordNoticeAnnouncements } from './audio-gate';
+import { pointerTouch } from './pointer-touch';
+import { point } from './touch';
 
 const mode = (page: Page, name: 'Auto' | 'Guide' | 'Step') => page.getByRole('button', { name: `Play mode: ${name}`, exact: true });
 const starts = (page: Page) => page.evaluate(() => window.browserProbe.audio.starts.length);
@@ -463,6 +465,76 @@ test.describe('audio start notice', () => {
     await expect(mode(page, 'Auto')).toHaveCount(0);
     await page.clock.resume();
     await expect.poll(() => starts(page), { timeout: stateTimeout }).toBeGreaterThan(before);
+  });
+
+  test.describe('first touch on a stopped output', () => {
+    const preparing = 'Your first touch only prepares audio. It doesn’t play the pad.';
+    const ready = 'Audio is ready. Lift all fingers, then tap again to play.';
+    const readyLine = (page: Page) => page.getByRole('status').getByText(ready, { exact: true });
+
+    test('only prepares the audio on its lift, says so, and the next new touch plays', async ({ page }, info) => {
+      await openWithStoppedOutput(page, 'hold');
+      const before = await starts(page);
+      const input = await pointerTouch(page);
+      const first = await point(page, '0,0', 1);
+      await input('touchStart', [first]);
+      await page.clock.runFor(100);
+      expect(await gateCalls(page), 'a finger going down asks for nothing').toBe(0);
+      await input('touchEnd', [first]);
+      expect(await gateCalls(page), 'its lift asks once').toBe(1);
+      await page.clock.runFor(300);
+      await expectNotice(page, 'preparing');
+      await expect(notice(page).getByText(preparing, { exact: true })).toBeVisible();
+      await attachState(page, info, 'first-touch-preparing');
+      expect(await settle(page, 'resolve')).toBe(1);
+      await expect(notice(page)).toHaveCount(0);
+      await expect(readyLine(page)).toBeVisible();
+      await attachState(page, info, 'first-touch-ready');
+      await page.clock.runFor(2000);
+      expect(await starts(page), 'the held-back touch never plays').toBe(before);
+      for (const name of ['Auto', 'Guide', 'Step'] as const) await expect(mode(page, name)).toHaveAttribute('aria-pressed', 'false');
+      const next = await point(page, '0,0', 2);
+      await input('touchStart', [next]);
+      await expect.poll(() => starts(page), { timeout: stateTimeout }).toBe(before + 1);
+      await input('touchEnd', [next]);
+      expect(await gateCalls(page)).toBe(1);
+    });
+
+    test('a quick preparation opens no dialog but still shows the ready line', async ({ page }) => {
+      await openWithStoppedOutput(page, 'hold');
+      const before = await starts(page);
+      const input = await pointerTouch(page);
+      const first = await point(page, '0,0', 1);
+      await input('touchStart', [first]);
+      await input('touchEnd', [first]);
+      await page.clock.runFor(299);
+      await settle(page, 'resolve');
+      await expect(readyLine(page)).toBeVisible();
+      await page.clock.runFor(1000);
+      await expect(notice(page)).toHaveCount(0);
+      expect(await starts(page)).toBe(before);
+    });
+
+    test('a refused first touch offers Try again, which keeps the first-touch words', async ({ page }) => {
+      await openWithStoppedOutput(page, 'reject');
+      const before = await starts(page);
+      const input = await pointerTouch(page);
+      const first = await point(page, '0,0', 1);
+      await input('touchStart', [first]);
+      await input('touchEnd', [first]);
+      await page.clock.runFor(1);
+      await expectNotice(page, 'failed');
+      await page.evaluate(() => { window.audioGate.mode = 'hold'; });
+      await notice(page).getByRole('button', { name: 'Try again' }).dispatchEvent('click');
+      // Not "Preparing audio again": a retried first touch still plays nothing when ready.
+      await expect(notice(page).getByRole('heading')).toHaveText('Preparing audio');
+      await expect(notice(page).getByText(preparing, { exact: true })).toBeVisible();
+      await settle(page, 'resolve');
+      await expect(notice(page)).toHaveCount(0);
+      await expect(readyLine(page)).toBeVisible();
+      expect(await starts(page)).toBe(before);
+      expect(await gateCalls(page)).toBe(2);
+    });
   });
 });
 

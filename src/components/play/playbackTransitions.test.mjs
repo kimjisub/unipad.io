@@ -1699,3 +1699,168 @@ test('a mode switch refused by the audio output keeps one Play resuming the paus
   assert.deepEqual(await run(true), uninterrupted);
   assert.deepEqual([uninterrupted.autoPlayPlaying, uninterrupted.stepPractice, uninterrupted.sounds], [true, false, 0]);
 });
+
+// A pack opened without a tap (its address opened directly, a reload, a shared pack opening itself)
+// has audio that does not run yet. A first touch on its pads only prepares the audio, on its lift.
+const suspendAudio = () => { audio.state = 'suspended'; };
+const touchDown = (result, x, y, pointer, type = 'touch') => flush(() => result.current.padTouchOn(x, y, `pointer-${pointer}`, type));
+const touchUp = (result, x, y, pointer, lifted = true) => flush(() => {
+  result.current.padTouchOff(x, y, `pointer-${pointer}`);
+  result.current.pointerEnd(`pointer-${pointer}`, lifted);
+});
+
+test('a first touch on audio that does not run only prepares it, and the next new touch plays once', async () => {
+  const { result } = await mount();
+  await flush(() => result.current.toggleTraceLog());
+  suspendAudio();
+  const resumes = audio.resumes;
+  await touchDown(result, 0, 0, 1); await draw();
+  assert.equal(starts.length, 0, 'the first touch plays nothing');
+  assert.equal(result.current.state.padStates[0][0].pressed, false, 'nor lights the pad');
+  assert.equal(audio.resumes, resumes, 'the finger going down does not ask for the audio');
+  await touchUp(result, 0, 0, 1);
+  assert.equal(audio.resumes, resumes + 1, 'its lift asks once');
+  await tick(10000); await draw();
+  assert.equal(audio.state, 'running');
+  assert.equal(result.current.audioStart, null);
+  assert.equal(result.current.audioReadyCount, 1);
+  assert.equal(starts.length, 0, 'the prepared audio starts nothing by itself');
+  assert.equal(result.current.state.autoPlayEnabled, false);
+  assert.deepEqual(result.current.state.traceLogSequence[0], [], 'the held-back touch is not traced');
+  await touchDown(result, 0, 0, 2); await draw();
+  assert.equal(starts.length, 1, 'the next new touch plays');
+  assert.equal(result.current.state.padStates[0][0].pressed, true);
+  await touchUp(result, 0, 0, 2); await tick(10000);
+  assert.equal(starts.length, 1);
+  assert.equal(result.current.audioReadyCount, 1);
+});
+
+test('fingers down with the first touch stay held back, even sliding, until every one is lifted', async () => {
+  const { result } = await mount();
+  suspendAudio();
+  let finish; audio.pendingResume = new Promise(resolve => { finish = resolve; });
+  await touchDown(result, 0, 0, 1);
+  await touchDown(result, 0, 1, 2, 'pen');
+  await touchUp(result, 0, 0, 1);
+  const resumes = audio.resumes;
+  // While the audio is prepared: another finger, a repeated tap and a slide neither play nor ask again.
+  await touchDown(result, 1, 0, 3);
+  await touchUp(result, 1, 0, 3);
+  await flush(() => { result.current.padTouchOff(0, 1, 'pointer-2'); result.current.padTouchOn(1, 1, 'pointer-2', 'pen'); });
+  assert.equal(audio.resumes, resumes, 'one request for the whole touch');
+  await flush(finish); await tick(1); await draw();
+  assert.equal(result.current.audioReadyCount, 1);
+  assert.equal(starts.length, 0);
+  // Prepared, but a held-back finger is still down: new touches wait for it to lift.
+  await touchDown(result, 0, 0, 4); await draw();
+  assert.equal(starts.length, 0);
+  assert.equal(result.current.state.padStates.flat().some(pad => pad.pressed), false);
+  await touchUp(result, 0, 0, 4);
+  await touchUp(result, 1, 1, 2);
+  await touchDown(result, 0, 0, 5); await draw();
+  assert.equal(starts.length, 1, 'after all fingers lifted, a new touch plays once');
+});
+
+test('mouse presses and presses on running audio play as before', async () => {
+  const { result } = await mount();
+  await touchDown(result, 0, 0, 1);
+  assert.equal(starts.length, 1, 'running audio: the touch plays');
+  await touchUp(result, 0, 0, 1);
+  suspendAudio();
+  await touchDown(result, 0, 0, 2, 'mouse');
+  assert.equal(starts.length, 2, 'a mouse press plays as before');
+  await touchUp(result, 0, 0, 2);
+  assert.equal(result.current.audioReadyCount, 0);
+  assert.equal(result.current.audioStart, null);
+});
+
+test('a held-back touch that is cancelled instead of lifted asks for nothing', async () => {
+  const { result } = await mount();
+  suspendAudio();
+  const resumes = audio.resumes;
+  await touchDown(result, 0, 0, 1);
+  await touchUp(result, 0, 0, 1, false);
+  await tick(10000);
+  assert.equal(audio.resumes, resumes);
+  assert.equal(result.current.audioStart, null);
+  assert.equal(starts.length, 0);
+  // The next touch is a first touch again.
+  await touchDown(result, 0, 0, 2);
+  assert.equal(starts.length, 0);
+  await touchUp(result, 0, 0, 2);
+  assert.equal(result.current.audioReadyCount, 1);
+});
+
+test('a refused first-touch preparation offers Try again, whose success still plays nothing', async () => {
+  const { result } = await mount();
+  suspendAudio();
+  const resume = audio.resume.bind(audio);
+  audio.resume = async () => { throw new Error('denied'); };
+  await touchDown(result, 0, 0, 1);
+  await touchUp(result, 0, 0, 1);
+  await tick(1);
+  assert.deepEqual(result.current.audioStart, { phase: 'failed', retry: false, visible: true, intent: { kind: 'touch' } });
+  // A late permission alone starts nothing, and the notice holds the pads.
+  audio.resume = resume;
+  await touchDown(result, 0, 0, 2); await touchUp(result, 0, 0, 2);
+  assert.equal(starts.length, 0);
+  await flush(() => result.current.retryAudioStart());
+  await flush(() => result.current.retryAudioStart());
+  await tick(1);
+  assert.equal(result.current.audioStart, null);
+  assert.equal(result.current.audioReadyCount, 1, 'one Try again, one preparation');
+  assert.equal(starts.length, 0);
+  await touchDown(result, 0, 0, 3);
+  assert.equal(starts.length, 1);
+});
+
+test('a play mode asked for while a first touch is prepared replaces it and starts once', async () => {
+  const { result } = await mount({ autoPlay: 'touch 1 1\nd 10000' });
+  suspendAudio();
+  let finish; audio.pendingResume = new Promise(resolve => { finish = resolve; });
+  await touchDown(result, 0, 1, 1);
+  await touchUp(result, 0, 1, 1);
+  assert.equal(result.current.audioStart?.intent.kind, 'touch');
+  await flush(() => result.current.switchPlayMode('autoPlay'));
+  assert.equal(result.current.audioStart?.intent.kind, 'mode');
+  await flush(finish); await tick(1); await tick(1);
+  assert.equal(result.current.playMode, 'autoPlay');
+  assert.equal(result.current.audioReadyCount, 0, 'the replaced preparation says nothing');
+  assert.equal(starts.length, 1, 'autoplay presses its first pad once; the touch never played');
+});
+
+test('leaving or replacing the pack drops a first touch being prepared', async () => {
+  const { result, data } = await mount();
+  suspendAudio();
+  let finish; audio.pendingResume = new Promise(resolve => { finish = resolve; });
+  await touchDown(result, 0, 0, 1);
+  await touchUp(result, 0, 0, 1);
+  await visibility(true); await visibility(false);
+  await flush(finish); await tick(10000);
+  assert.equal(result.current.audioReadyCount, 0, 'an abandoned preparation says nothing');
+  assert.equal(result.current.audioStart, null);
+  suspendAudio();
+  await touchDown(result, 0, 0, 2);
+  await flush(() => result.current.loadUniPack(data));
+  await touchUp(result, 0, 0, 2);
+  await tick(10000);
+  assert.equal(result.current.audioReadyCount, 0);
+  assert.equal(starts.length, 0);
+  await touchDown(result, 0, 0, 3);
+  assert.equal(starts.length, 1, 'the new pack, prepared by its opening, plays the first touch');
+});
+
+test('a finger going down anywhere does not ask for the audio; its lift does', async () => {
+  await mount();
+  suspendAudio();
+  const press = type => {
+    const event = new window.Event('pointerdown');
+    Object.defineProperty(event, 'pointerType', { value: type });
+    return event;
+  };
+  const resumes = audio.resumes;
+  await flush(() => { document.dispatchEvent(press('touch')); document.dispatchEvent(press('pen')); });
+  assert.equal(audio.resumes, resumes);
+  await flush(() => document.dispatchEvent(new window.Event('touchend')));
+  assert.equal(audio.resumes, resumes + 1);
+});

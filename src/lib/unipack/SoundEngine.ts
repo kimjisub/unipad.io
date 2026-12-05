@@ -29,6 +29,14 @@ interface PendingChainChange {
   timer: ReturnType<typeof setTimeout> | null;
 }
 
+/**
+ * A finger or pen going down. Android Chrome and Safari start audio only as it lifts, and the lift
+ * asks then (its touchend, or a first touch on the pads itself), so a request here only comes first.
+ */
+export function fingerGoingDown(event: Event): boolean {
+  return event.type === 'pointerdown' && 'pointerType' in event && (event as PointerEvent).pointerType !== 'mouse';
+}
+
 export class SoundEngine {
   private audioContext: AudioContext;
   private gainNode: GainNode;
@@ -53,7 +61,7 @@ export class SoundEngine {
   onInterrupted: (() => void) | null = null;
   private pendingSuspensions = 0;
   private pendingResumptions = 0;
-  private gestureResume: (() => void) | null = null;
+  private gestureResume: ((event: Event) => void) | null = null;
   /** A start the player asked for prepares the audio itself meanwhile; presses do not ask again. */
   holdGestureResume = false;
 
@@ -85,8 +93,8 @@ export class SoundEngine {
       ? this.setSuspended(true) : this.resume());
     void (ready ? this.afterParking(ready, start) : start()).catch(() => {});
     if (typeof document !== 'undefined') {
-      const resumeOnGesture = () => {
-        if (this.visibilitySuspended || this.holdGestureResume) return;
+      const resumeOnGesture = (event: Event) => {
+        if (this.visibilitySuspended || this.holdGestureResume || fingerGoingDown(event)) return;
         if (this.audioContext.state === 'running' || this.audioContext.state === 'closed') {
           this.removeGestureResume();
           return;
