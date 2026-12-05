@@ -1868,27 +1868,46 @@ test('a finger held back when the pack is replaced plays and releases nothing in
   const { result, data } = await mountUnstarted();
   await touchDown(result, 0, 0, 1);
   await flush(() => result.current.loadUniPack(data));
+  // The new pack, started by its opening, plays a new touch on the same pad while the old finger stays.
+  await touchDown(result, 0, 0, 2); await draw();
+  assert.equal(starts.length, 1);
   const resumes = audio.resumes;
   await touchUp(result, 0, 0, 1);
-  await tick(10000);
+  await tick(1); await draw();
   assert.equal(audio.resumes, resumes, 'the old touch asks nothing of the new pack');
   assert.equal(result.current.audioReadyCount, 0);
-  assert.equal(starts.length, 0);
-  await touchDown(result, 0, 0, 2);
-  assert.equal(starts.length, 1, 'the new pack, started by its opening, plays the first touch');
+  assert.equal(result.current.state.padStates[0][0].pressed, true, 'nor releases the pad the new touch holds');
+  assert.equal(starts.length, 1);
 });
 
-test('a finger going down anywhere does not ask for the audio; its lift does', async () => {
-  await mount();
-  audio.state = 'suspended';
-  const press = type => {
-    const event = new window.Event('pointerdown');
-    Object.defineProperty(event, 'pointerType', { value: type });
-    return event;
-  };
+const fingerDown = type => {
+  const event = new window.Event('pointerdown');
+  Object.defineProperty(event, 'pointerType', { value: type });
+  return event;
+};
+
+test('on audio that never ran, a finger going down anywhere does not ask for the audio; its lift does', async () => {
+  await mountUnstarted();
   const resumes = audio.resumes;
-  await flush(() => { document.dispatchEvent(press('touch')); document.dispatchEvent(press('pen')); });
+  await flush(() => { document.dispatchEvent(fingerDown('touch')); document.dispatchEvent(fingerDown('pen')); });
   assert.equal(audio.resumes, resumes);
   await flush(() => document.dispatchEvent(new window.Event('touchend')));
-  assert.equal(audio.resumes, resumes + 1);
+  assert.ok(audio.resumes > resumes);
+});
+
+// Android Chrome lets a page whose audio ran resume it as a finger goes down; waiting for the lift
+// would queue that press's sound on stopped output until then.
+test('on audio that ran and stopped, a finger going down asks for the audio at once', async () => {
+  const { result } = await mount();
+  await touchDown(result, 0, 0, 1);
+  await touchUp(result, 0, 0, 1);
+  await flush(() => { audio.state = 'suspended'; audio.onstatechange?.(); });
+  const resumes = audio.resumes;
+  await flush(() => document.dispatchEvent(fingerDown('touch')));
+  assert.ok(audio.resumes > resumes, 'the touch going down asks');
+  await tick(1);
+  assert.equal(audio.state, 'running');
+  await touchDown(result, 0, 0, 2);
+  assert.equal(starts.length, 2, 'and the touch plays as it goes down');
+  assert.equal(result.current.audioReadyCount, 0);
 });

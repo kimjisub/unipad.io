@@ -30,8 +30,9 @@ interface PendingChainChange {
 }
 
 /**
- * A finger or pen going down. Android Chrome and Safari start audio only as it lifts, and the lift
- * asks then (its touchend, or a first touch on the pads itself), so a request here only comes first.
+ * A finger or pen going down. Android Chrome and Safari start audio that never ran only as it lifts,
+ * and the lift asks then (its touchend, or a first touch on the pads itself), so a request here only
+ * comes first. Audio that ran resumes as the finger goes down, as before.
  */
 export function fingerGoingDown(event: Event): boolean {
   return event.type === 'pointerdown' && 'pointerType' in event && (event as PointerEvent).pointerType !== 'mouse';
@@ -98,7 +99,7 @@ export class SoundEngine {
     void (ready ? this.afterParking(ready, start) : start()).catch(() => {});
     if (typeof document !== 'undefined') {
       const resumeOnGesture = (event: Event) => {
-        if (this.visibilitySuspended || this.holdGestureResume || fingerGoingDown(event)) return;
+        if (this.visibilitySuspended || this.holdGestureResume || (fingerGoingDown(event) && !this.hasRun)) return;
         if (this.audioContext.state === 'running' || this.audioContext.state === 'closed') {
           this.removeGestureResume();
           return;

@@ -954,8 +954,9 @@ export function useUniPadEngine() {
     // Fingers still down stay held back until they lift, but the next new touch is judged afresh.
     touchPrimingRef.current = null;
     audioStartRequests.abandon();
+    settleTouchPriming();
     haltPlayback();
-  }, [audioStartRequests, haltPlayback]);
+  }, [audioStartRequests, haltPlayback, settleTouchPriming]);
   interruptPlaybackRef.current = interruptPlayback;
 
   /** The notice covers the pads: what the player holds and any sound still waiting on the output end now. */
@@ -1197,9 +1198,10 @@ export function useUniPadEngine() {
 
   /** Lets go of the open pack's audio, runners, controller and screen lock; the state is the caller's. */
   const releasePack = useCallback(() => {
+    // Fingers held back stay so until the pads let them go: their release is no press in the next pack.
     touchPrimingRef.current = null;
-    primingInputsRef.current.clear();
     audioStartRequests.abandon();
+    settleTouchPriming();
     pendingInterruptionClearRef.current = null;
     interruptionRevisionRef.current++;
     interruptedRef.current = false;
@@ -1228,7 +1230,7 @@ export function useUniPadEngine() {
     midiRef.current?.release();
     midiRef.current = null;
     midiListenerRef.current = null;
-  }, [audioStartRequests]);
+  }, [audioStartRequests, settleTouchPriming]);
 
   const unload = useCallback(() => {
     usageTracker.unloaded();
@@ -1989,12 +1991,13 @@ export function useUniPadEngine() {
     document.addEventListener('visibilitychange', handleVisibilityChange);
     const restoreVisibleAudio = (event: Event) => {
       settleInterruption();
-      if (fingerGoingDown(event)) return;
+      const sound = soundEngineRef.current;
+      // Audio that never ran starts only as the finger lifts; audio that ran resumes as it goes down.
+      if (fingerGoingDown(event) && !sound?.hasRun) return;
       // A start being prepared, or a first touch whose lift will, already asks for the audio; a press
       // must not add a second request.
       if (document.hidden || playerInputHeld() || audioStartRequests.active || touchPrimingRef.current
         || !interruptedRef.current) return;
-      const sound = soundEngineRef.current;
       const revision = interruptionRevisionRef.current;
       requestScreenWakeLock();
       syncMidiStateToDevice();
