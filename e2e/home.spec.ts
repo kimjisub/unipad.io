@@ -1,5 +1,6 @@
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { test, expect } from './browser';
+import { firebaseStorageProbeSource } from './firebase-storage-probe';
 import en from '../src/i18n/messages/en.json';
 import ko from '../src/i18n/messages/ko.json';
 
@@ -260,5 +261,251 @@ test.describe('without scripts', () => {
     for (const control of [c.title, c.play, c.googlePlay, c.appStore, c.guide]) await expect(control).toBeVisible();
     await expect(page.locator('#cta').getByRole('link', { name: /App Store/ })).toBeVisible();
     await expect(page.locator('#faq').getByRole('heading', { level: 2 })).toBeVisible();
+  });
+});
+
+test.describe('start button presses on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, locale: 'ko-KR' });
+
+  const EVENTS_KEY = 'e2e:home-start-events';
+  const FAILED_KEY = 'e2e:home-start-failed';
+  const storeHosts = /^https:\/\/(play\.google\.com|apps\.apple\.com)\//;
+
+  /**
+   * Keeps every home start event Firebase hands to gtag in session storage: the web button opens /play
+   * as a new document, and the record must be made before the home page goes away. Only the event name,
+   * the names of its parameters and the page that handed it over are kept: a web-button press that
+   * replaces the home page is handed over by /play, as the home page may leave before analytics starts. `failing` makes gtag throw on those events instead, after
+   * noting the event name under `reachedKey`, so a test sees the failure was really met. `heroBound` is
+   * set on the window once the first screen listens for presses.
+   */
+  async function prepare(page: Page, { failing = false } = {}) {
+    await page.addInitScript(({ key, reachedKey, failing }) => {
+      const listen = EventTarget.prototype.addEventListener;
+      EventTarget.prototype.addEventListener = function (this: EventTarget, ...args: Parameters<EventTarget['addEventListener']>) {
+        if ((this as Element).id === 'hero' && args[0] === 'click') Reflect.set(window, 'heroBound', true);
+        return listen.apply(this, args);
+      };
+      // Registered on the window, so it runs after every handler on the page.
+      addEventListener('click', event => {
+        const link = (event.target as Element).closest('a');
+        Reflect.set(window, 'lastPress', { href: link?.href, cancelled: event.defaultPrevented });
+      });
+      const layer: IArguments[] = ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ??= []);
+      const push = layer.push.bind(layer);
+      layer.push = (...entries: IArguments[]) => {
+        for (const entry of entries) {
+          const [command, name, params] = Array.from(entry);
+          if (command !== 'event' || typeof name !== 'string' || !name.startsWith('home_')) continue;
+          if (failing) {
+            sessionStorage.setItem(reachedKey, JSON.stringify([...JSON.parse(sessionStorage.getItem(reachedKey) ?? '[]'), name]));
+            throw new Error(`analytics failed: ${name}`);
+          }
+          const events = JSON.parse(sessionStorage.getItem(key) ?? '[]');
+          events.push({ name, params: Object.keys((params as object | undefined) ?? {}).sort(), page: location.pathname });
+          sessionStorage.setItem(key, JSON.stringify(events));
+        }
+        return push(...entries);
+      };
+    }, { key: EVENTS_KEY, reachedKey: FAILED_KEY, failing });
+    // The stores open in a new tab; answer them locally so nothing leaves the test.
+    await page.context().route(storeHosts, route => route.fulfill({ contentType: 'text/html', body: '<title>store</title>' }));
+  }
+
+  type Recorded = { name: string; params: string[]; page: string };
+  const recorded = (page: Page) => page.evaluate(key => JSON.parse(sessionStorage.getItem(key) ?? '[]') as Recorded[], EVENTS_KEY);
+  const recordedNames = (page: Page) => recorded(page).then(events => events.map(e => e.name));
+  /** The web-button press the home page leaves for /play; it must be gone once /play has taken it. */
+  const heldPress = (page: Page) => page.evaluate(() => sessionStorage.getItem('unipad:home-start-held-press'));
+  const storeEvents = [
+    { name: 'home_google_play_click', params: ['send_to'], page: '/' },
+    { name: 'home_app_store_click', params: ['send_to'], page: '/' },
+  ];
+  const webEvent = { name: 'home_web_click', params: ['send_to'], page: '/play' };
+
+  /**
+   * /play sends the web-button press the home page held, once its own analytics has started; wait for that,
+   * then a little longer, so a second copy would show. Analytics on /play took up to 8.3 s to start in
+   * Firefox on this Mac (15 runs, 2026-12-02) and over 5 s on the Windows runner.
+   */
+  async function webPressSentOnPlay(page: Page, expected: Recorded[]) {
+    await expect.poll(() => recorded(page), { timeout: 15_000 }).toEqual(expected);
+    expect(await heldPress(page)).toBeNull();
+    await page.waitForTimeout(500);
+    expect(await recorded(page)).toEqual(expected);
+  }
+
+  /** Waits until the first screen listens for presses and analytics has started on it. */
+  const heroListening = (page: Page) => expect.poll(() => page.evaluate(() => Reflect.get(window, 'heroBound') === true
+    && ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? []).some(entry => entry[0] === 'config'))).toBe(true);
+
+  /** The click handler is ready even when Firebase cannot finish starting. */
+  const heroBound = (page: Page) => expect.poll(() => page.evaluate(() => Reflect.get(window, 'heroBound') === true)).toBe(true);
+
+  /**
+   * Presses a store button and checks the press went through: the browser saw it uncancelled, and the store
+   * opened in a new page. Playwright's WebKit opens no page for a link to a new tab at all (tried 2026-12-02,
+   * with and without `noopener`), so there only the first part is checked.
+   */
+  async function openStore(page: Page, link: ReturnType<Page['locator']>, url: string, browserName: string) {
+    const opening = browserName === 'webkit' ? undefined : page.context().waitForEvent('page');
+    await link.click();
+    expect(await page.evaluate(() => Reflect.get(window, 'lastPress'))).toEqual({ href: url, cancelled: false });
+    if (!opening) return;
+    const opened = await opening;
+    await expect(opened).toHaveURL(url);
+    await opened.close();
+  }
+
+  test('each press of the three start buttons is recorded once, and only on the first screen', async ({ page, checkedPage, browserName }) => {
+    // Page views wait for Remote Config; start-button records must be independent of it.
+    const held: Route[] = [];
+    await page.context().route('**/firebaseremoteconfig.googleapis.com/**', route => { held.push(route); });
+    await prepare(page);
+    await page.goto('/');
+    await heroListening(page);
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    expect(await page.evaluate(() => ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? [])
+      .some(entry => entry[0] === 'event' && entry[1] === 'page_view'))).toBe(false);
+    const c = heroControls(page, locales[0]);
+
+    // The same store buttons further down the page are not the first screen's.
+    await openStore(page, page.locator('#cta').getByRole('link', { name: /Google Play/ }), GOOGLE_PLAY_URL, browserName);
+    await openStore(page, c.googlePlay, GOOGLE_PLAY_URL, browserName);
+    await openStore(page, c.appStore, APP_STORE_URL, browserName);
+    await expect.poll(() => recordedNames(page)).toEqual(['home_google_play_click', 'home_app_store_click']);
+
+    // The web button replaces the page: the home page leaves its press to /play, which sends it once.
+    await checkedPage.navigate(() => c.play.click(), { waitForDocument: true });
+    await expect(page).toHaveURL('/play');
+    // Nothing but the event's destination goes with it: no address, pack or identifier.
+    await webPressSentOnPlay(page, [...storeEvents, webEvent]);
+  });
+
+  for (const condition of ['blocked', 'failing'] as const) {
+    test(`with analytics ${condition}, the three start buttons still go to their destinations`, async ({ page, context, checkedPage, browserName }) => {
+      if (condition === 'blocked') {
+        // As a blocker does: no request reaches Firebase or Google Analytics.
+        await context.route(/^https:\/\/([a-z0-9-]+\.)*(googleapis\.com|googletagmanager\.com|google-analytics\.com)\//,
+          route => route.abort('blockedbyclient'));
+      }
+      await prepare(page, { failing: condition === 'failing' });
+      await page.goto('/');
+      // A blocked service need never queue a page view. Navigation needs only the click handler;
+      // the failing-sink case also waits for analytics so every press reaches that sink.
+      if (condition === 'blocked') await heroBound(page);
+      else await heroListening(page);
+      const c = heroControls(page, locales[0]);
+
+      await openStore(page, c.googlePlay, GOOGLE_PLAY_URL, browserName);
+      await openStore(page, c.appStore, APP_STORE_URL, browserName);
+      await checkedPage.navigate(() => c.play.click(), { waitForDocument: true });
+      await expect(page).toHaveURL('/play');
+      if (condition === 'failing') {
+        // Every press met the failing record, the web one on /play, and none was recorded.
+        await expect.poll(() => page.evaluate(key => JSON.parse(sessionStorage.getItem(key) ?? '[]'), FAILED_KEY))
+          .toEqual(['home_google_play_click', 'home_app_store_click', 'home_web_click']);
+        expect(await recorded(page)).toEqual([]);
+      }
+      // /play took the held press whether or not it could be sent.
+      await expect.poll(() => heldPress(page)).toBeNull();
+    });
+  }
+
+  test('a press is recorded at once while remote config is still loading', async ({ page, checkedPage, browserName }) => {
+    // Remote config can take up to its 10 s fetch timeout. Hold it for the whole test: the record must not
+    // wait for it, or the web button, which replaces the page, loses its press.
+    const held: Route[] = [];
+    await page.context().route('**/firebaseremoteconfig.googleapis.com/**', route => { held.push(route); });
+    await prepare(page);
+    await page.goto('/');
+    // The first screen listens and analytics has started; the page view is not awaited, as it still waits
+    // for remote config.
+    await heroListening(page);
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    expect(await page.evaluate(() => ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? [])
+      .some(entry => entry[0] === 'event' && entry[1] === 'page_view'))).toBe(false);
+    const c = heroControls(page, locales[0]);
+
+    await openStore(page, c.googlePlay, GOOGLE_PLAY_URL, browserName);
+    await openStore(page, c.appStore, APP_STORE_URL, browserName);
+    await expect.poll(() => recorded(page)).toEqual(storeEvents);
+    await checkedPage.navigate(() => c.play.click(), { waitForDocument: true });
+    await expect(page).toHaveURL('/play');
+    // /play holds remote config too, and still sends the press.
+    await webPressSentOnPlay(page, [...storeEvents, webEvent]);
+  });
+
+  test('analytics support can reopen its empty probe while another connection is still open', async ({ page }, info) => {
+    // The Windows failure had a pending probe deletion followed by an unfinished probe open.
+    // Keep a real native connection open to make that queue barrier deterministic, without fake
+    // open results, clock changes or an extended deadline. This page runs no application scripts.
+    await page.route('**/sdk-storage-probe', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Storage probe</title>' }));
+    await page.goto('/sdk-storage-probe');
+    await page.evaluate(source => {
+      const script = document.createElement('script');
+      script.textContent = `window.runFirebaseProbe = (${source});`;
+      document.head.append(script);
+      const validate = Reflect.get(window, 'runFirebaseProbe') as () => Promise<boolean>;
+      const original = IDBFactory.prototype.open;
+      let first = true;
+      let release = () => {};
+      IDBFactory.prototype.open = function (...args: Parameters<IDBFactory['open']>) {
+        const request = original.apply(this, args);
+        if (first && args[0] === 'validate-browser-context-for-indexeddb-analytics-module') {
+          first = false;
+          request.addEventListener('success', () => {
+            const database = request.result;
+            const close = database.close.bind(database);
+            database.close = () => {};
+            release = () => { database.close = close; close(); };
+          });
+        }
+        return request;
+      };
+      Reflect.set(window, 'releaseFirebaseProbe', () => { IDBFactory.prototype.open = original; release(); });
+      const state = { first: false, second: false, errors: [] as string[] };
+      Reflect.set(window, 'firebaseProbeState', state);
+      void validate().then(value => {
+        state.first = value;
+        return validate();
+      }).then(value => { state.second = value; }, error => { state.errors.push(String(error)); });
+    }, firebaseStorageProbeSource());
+    try {
+      await expect.poll(() => page.evaluate(() => Reflect.get(window, 'firebaseProbeState')))
+        .toEqual({ first: true, second: true, errors: [] });
+    } finally {
+      await info.attach('native-probe-state', { body: JSON.stringify(await page.evaluate(() => Reflect.get(window, 'firebaseProbeState'))), contentType: 'application/json' });
+      await page.evaluate(() => (Reflect.get(window, 'releaseFirebaseProbe') as () => void)());
+    }
+  });
+
+  test('a web press made while analytics is still fetching its settings is recorded on /play', async ({ page, checkedPage }) => {
+    // Firebase waits for its analytics settings before handing any event to gtag. Hold them on the home page
+    // only: a record still waiting there when the web button replaces the page would be lost with it.
+    const held: Route[] = [];
+    let holding = true;
+    await page.context().route('https://firebase.googleapis.com/**', route => {
+      if (holding) held.push(route);
+      else void route.fallback();
+    });
+    await prepare(page);
+    await page.goto('/');
+    // Analytics has not started: it passes no settings to gtag until Firebase has its own.
+    await heroBound(page);
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    expect(await page.evaluate(() => ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? [])
+      .some(entry => entry[0] === 'config'))).toBe(false);
+    const c = heroControls(page, locales[0]);
+
+    // Pressed as soon as the first screen listens, while the settings are still held.
+    await checkedPage.navigate(async () => {
+      holding = false;
+      await c.play.click();
+    }, { waitForDocument: true });
+    await expect(page).toHaveURL('/play');
+    // The home page is gone; answer nothing it asked, and leave no request hanging in the browser.
+    for (const route of held.splice(0)) await route.abort().catch(() => {});
+    await webPressSentOnPlay(page, [webEvent]);
   });
 });

@@ -143,3 +143,13 @@ test('a failed Next build clears the old source record even without clearing its
   assert.equal(result.status, 3, result.stderr);
   assert.equal(existsSync(join(cwd, '.next/build-source.json')), false);
 });
+
+test('isolated reader evidence does not invalidate the build before the full suite', t => {
+  const cwd = fixture(t);
+  writeFileSync(join(cwd, '.gitignore'), readFileSync(resolve('.gitignore'), 'utf8'));
+  recordBuild(sourceState(cwd), cwd);
+  mkdirSync(join(cwd, 'voiceover-isolated/output'), { recursive: true });
+  writeFileSync(join(cwd, 'voiceover-isolated/results.json'), '{"stats":{}}');
+  writeFileSync(join(cwd, 'voiceover-isolated/output/trace.zip'), 'trace');
+  assert.doesNotThrow(() => assertCurrentBuild(cwd));
+});

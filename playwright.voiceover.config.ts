@@ -12,7 +12,7 @@ const config = defineConfig({
   testMatch: '*.voiceover.spec.ts',
   testIgnore: [],
   timeout: 5 * 60_000,
-  // VoiceOver sometimes misses its first command after starting.
+  // Preserve a second attempt for diagnosis; the workflow summary rejects retry-only passes.
   retries: dry ? 0 : 1,
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },

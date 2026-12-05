@@ -6,6 +6,7 @@ import {
   parseUniPack,
   SoundEngine,
   AUTO_PLAY_INPUT,
+  fingerGoingDown,
   LedRunner,
   AutoPlayRunner,
   ChannelManager,
@@ -18,7 +19,7 @@ import {
   loadThemeFromZip,
   getDefaultTheme,
   releaseThemeUrls,
-  getSetting,
+  getSettings,
   setSetting,
 } from '@/lib/unipack';
 import { PlaybackTicker } from '@/lib/unipack/PlaybackTicker';
@@ -278,12 +279,21 @@ export function useUniPadEngine() {
   const keyboardBlockedRef = useRef(false);
   // The audio start notice holds the player's input too, but its own preparation must keep running.
   const [audioStart, setAudioStart] = useState<AudioStartNotice | null>(null);
+  // Counts the first-touch preparations that finished, so the page can say the next touch plays.
+  const [audioReadyCount, setAudioReadyCount] = useState(0);
   const audioStartHostRef = useRef<{
     activate: () => Promise<boolean>;
     commit: (intent: AudioStartIntent) => void;
     shown: () => void;
     halt: () => void;
+    updated: () => void;
   } | null>(null);
+  // A first touch on pads whose audio does not run yet only prepares the audio (see screenPadTouchOn).
+  // The screen pointers held back from the pads, each until it is done with them.
+  const primingInputsRef = useRef(new Set<string>());
+  // From that first touch until its preparation is over and every pointer held back is done; touches
+  // meanwhile are held back too. `requested` once its lift asked for the audio (or another start did).
+  const touchPrimingRef = useRef<{ requested: boolean } | null>(null);
   const [audioStartRequests] = useState(() => new AudioStartRequests({
     now: () => performance.now(),
     setTimer: (run, ms) => setTimeout(run, ms),
@@ -293,8 +303,8 @@ export function useUniPadEngine() {
     shown: () => audioStartHostRef.current?.shown(),
     halt: () => audioStartHostRef.current?.halt(),
     update: notice => {
-      if (soundEngineRef.current) soundEngineRef.current.holdGestureResume = notice !== null;
       setAudioStart(notice);
+      audioStartHostRef.current?.updated();
     },
   }));
   const audioStartShown = useCallback(() => audioStartRequests.blocking, [audioStartRequests]);
@@ -583,12 +593,12 @@ export function useUniPadEngine() {
   }, []);
 
   const readPlayPreferences = useCallback(() => {
-    playPreferencesReadRef.current ??= Promise.allSettled(PLAY_PREFERENCE_KEYS.map((key) => getSetting(key)))
+    playPreferencesReadRef.current ??= getSettings(PLAY_PREFERENCE_KEYS)
+      .catch(() => new Map<string, string | null>())
       .then((results) => {
         const saved = (key: PlayPreferenceKey) => {
           if (chosenPlayPreferencesRef.current.has(key)) return null;
-          const result = results[PLAY_PREFERENCE_KEYS.indexOf(key)];
-          return result.status === 'fulfilled' ? result.value : null;
+          return results.get(key) ?? null;
         };
         const volumeLevel = parseVolumeLevel(saved('volumeLevel'));
         if (volumeLevel !== null) applyVolumeLevel(volumeLevel);
@@ -665,10 +675,43 @@ export function useUniPadEngine() {
     padTouchOn(x, y, input);
   }, [usageTracker, padTouchOn, playerInputHeld]);
 
-  /** A pad pressed on screen, by touch or mouse. */
-  const screenPadTouchOn = useCallback((x: number, y: number, input: string) => {
+  /** Ends the first touch's hold once its pointers are done and its preparation is no longer waited on. */
+  const settleTouchPriming = useCallback(() => {
+    const priming = touchPrimingRef.current;
+    if (priming && primingInputsRef.current.size === 0
+      && (!priming.requested || audioStartRequests.intent?.kind !== 'touch')) {
+      touchPrimingRef.current = null;
+    }
+    // The press itself does not ask for the audio while a start or the first touch's lift will.
+    const sound = soundEngineRef.current;
+    if (sound) sound.holdGestureResume = audioStartRequests.active || touchPrimingRef.current !== null;
+  }, [audioStartRequests]);
+
+  /** A touch on pads whose audio has not run since the pack opened without a tap (its address opened
+   *  directly, a reload, a shared pack opening itself): Android Chrome cannot start it as a finger goes
+   *  down and Safari only as a short tap ends, so a first press there was late or silent. Audio that
+   *  ran and was stopped (a hidden page, lost focus) resumes without a tap and plays as before. */
+  const needsTouchPriming = useCallback(() => {
+    const sound = soundEngineRef.current;
+    return sound !== null && !document.hidden && !playerInputHeld() && !audioStartRequests.active
+      && sound.context.state !== 'running' && !sound.hasRun && (unipackRef.current?.soundCount ?? 0) > 0;
+  }, [playerInputHeld, audioStartRequests]);
+
+  /** A pad pressed on screen, by touch, pen or mouse. A touch while the audio does not run is held
+   *  back: it plays nothing and its lift prepares the audio. Fingers down meanwhile are held back with
+   *  it, and once all are lifted the next new touch plays. Mouse presses play as before. */
+  const screenPadTouchOn = useCallback((x: number, y: number, input: string, pointerType: string) => {
+    const held = primingInputsRef.current;
+    // A held-back finger sliding onto another pad stays held back.
+    if (held.has(input)) return;
+    if ((pointerType === 'touch' || pointerType === 'pen') && (touchPrimingRef.current || needsTouchPriming())) {
+      touchPrimingRef.current ??= { requested: false };
+      held.add(input);
+      settleTouchPriming();
+      return;
+    }
     userPadTouchOn(x, y, 'screen', input);
-  }, [userPadTouchOn]);
+  }, [userPadTouchOn, needsTouchPriming, settleTouchPriming]);
 
   /** Without `input`, every press of the pad is released. */
   const padTouchOff = useCallback((x: number, y: number, input?: string, eventAt = performance.now()) => {
@@ -908,9 +951,12 @@ export function useUniPadEngine() {
 
   /** A hidden page, lost focus, a dialog or the output stopping: a start still being prepared is dropped too. */
   const interruptPlayback = useCallback(() => {
+    // Fingers still down stay held back until they lift, but the next new touch is judged afresh.
+    touchPrimingRef.current = null;
     audioStartRequests.abandon();
+    settleTouchPriming();
     haltPlayback();
-  }, [audioStartRequests, haltPlayback]);
+  }, [audioStartRequests, haltPlayback, settleTouchPriming]);
   interruptPlaybackRef.current = interruptPlayback;
 
   /** The notice covers the pads: what the player holds and any sound still waiting on the output end now. */
@@ -929,6 +975,31 @@ export function useUniPadEngine() {
     if (document.hidden || keyboardBlockedRef.current || !soundEngineRef.current) return;
     audioStartRequests.request(intent);
   }, [audioStartRequests]);
+
+  /** A held-back finger never pressed, so its release is not one either (a recording keeps no lone release). */
+  const screenPadTouchOff = useCallback((x: number, y: number, input: string) => {
+    if (primingInputsRef.current.has(input)) return;
+    userPadTouchOff(x, y, input);
+  }, [userPadTouchOff]);
+
+  /** A screen pointer is done with the pads. The first held-back finger's lift asks for the audio,
+   *  synchronously inside the lift, the only moment both Android Chrome and Safari allow it. */
+  const screenPointerEnd = useCallback((input: string, lifted: boolean) => {
+    if (!primingInputsRef.current.delete(input)) return;
+    const priming = touchPrimingRef.current;
+    if (priming && lifted && !priming.requested) {
+      priming.requested = true;
+      // A start asked for meanwhile already prepares the audio; asking again would replace it.
+      if (!audioStartRequests.active) requestAudioStart({ kind: 'touch' });
+    }
+    settleTouchPriming();
+  }, [audioStartRequests, requestAudioStart, settleTouchPriming]);
+
+  /** The first touch's preparation finished: nothing starts, and the page says the next touch plays. */
+  const touchAudioReady = useCallback(() => {
+    if (!autoPlayRunnerRef.current?.active) interruptedRef.current = false;
+    setAudioReadyCount(count => count + 1);
+  }, []);
 
   const activatePlaybackAudio = useCallback(async () => {
     settleInterruption();
@@ -1104,9 +1175,11 @@ export function useUniPadEngine() {
 
   audioStartHostRef.current = {
     activate: activatePlaybackAudio,
-    commit: intent => (intent.kind === 'mode' ? startPlayMode(intent.mode) : resumePlayback()),
+    commit: intent => (intent.kind === 'mode' ? startPlayMode(intent.mode)
+      : intent.kind === 'resume' ? resumePlayback() : touchAudioReady()),
     shown: quiesceForAudioStart,
     halt: haltPlayback,
+    updated: settleTouchPriming,
   };
 
   const autoPlayPrev = useCallback(() => {
@@ -1125,7 +1198,10 @@ export function useUniPadEngine() {
 
   /** Lets go of the open pack's audio, runners, controller and screen lock; the state is the caller's. */
   const releasePack = useCallback(() => {
+    // Fingers held back stay so until the pads let them go: their release is no press in the next pack.
+    touchPrimingRef.current = null;
     audioStartRequests.abandon();
+    settleTouchPriming();
     pendingInterruptionClearRef.current = null;
     interruptionRevisionRef.current++;
     interruptedRef.current = false;
@@ -1154,7 +1230,7 @@ export function useUniPadEngine() {
     midiRef.current?.release();
     midiRef.current = null;
     midiListenerRef.current = null;
-  }, [audioStartRequests]);
+  }, [audioStartRequests, settleTouchPriming]);
 
   const unload = useCallback(() => {
     usageTracker.unloaded();
@@ -1913,11 +1989,15 @@ export function useUniPadEngine() {
       settleInterruption();
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    const restoreVisibleAudio = () => {
+    const restoreVisibleAudio = (event: Event) => {
       settleInterruption();
-      // A start being prepared already asks for the audio; a press must not add a second request.
-      if (document.hidden || playerInputHeld() || audioStartRequests.active || !interruptedRef.current) return;
       const sound = soundEngineRef.current;
+      // Audio that never ran starts only as the finger lifts; audio that ran resumes as it goes down.
+      if (fingerGoingDown(event) && !sound?.hasRun) return;
+      // A start being prepared, or a first touch whose lift will, already asks for the audio; a press
+      // must not add a second request.
+      if (document.hidden || playerInputHeld() || audioStartRequests.active || touchPrimingRef.current
+        || !interruptedRef.current) return;
       const revision = interruptionRevisionRef.current;
       requestScreenWakeLock();
       syncMidiStateToDevice();
@@ -1973,12 +2053,15 @@ export function useUniPadEngine() {
     loadUniPack,
     unload,
     padTouchOn: screenPadTouchOn,
-    padTouchOff: userPadTouchOff,
+    padTouchOff: screenPadTouchOff,
+    pointerEnd: screenPointerEnd,
     setChain: selectChain,
     playMode,
     switchPlayMode,
     autoPlayPlayPause,
     audioStart,
+    /** Grows by one each time a first touch's audio preparation finishes. */
+    audioReadyCount,
     retryAudioStart: () => audioStartRequests.retry(),
     cancelAudioStart: () => audioStartRequests.cancel(),
     autoPlayPrev,

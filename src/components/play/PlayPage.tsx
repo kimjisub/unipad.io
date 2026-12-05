@@ -1,5 +1,7 @@
 'use client';
 
+import { beginStoreDownloadReport, retryStoreDownloadReports } from '@/lib/downloadAccounting';
+
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useTranslations } from 'next-intl';
@@ -56,6 +58,7 @@ import { isLaunchpadProfile, type LaunchpadProfile } from '@/lib/unipack/MidiPro
 import type { MidiConnectResult } from '@/lib/unipack/MidiConnection';
 import { hasZipEndRecord } from '@/lib/unipack/zipPreflight';
 import { logAnalyticsEvent } from '@/lib/analytics/logAnalyticsEvent';
+import { sendHeldPress, tabStorage } from '@/lib/analytics/homeStartClicks';
 
 // A previous page can still have an IndexedDB write in flight after navigation. Keep successful
 // pack records in order across page instances as well as across opens on the same page.
@@ -95,11 +98,13 @@ export function PlayPage() {
     unload,
     padTouchOn,
     padTouchOff,
+    pointerEnd,
     setChain,
     playMode,
     switchPlayMode,
     autoPlayPlayPause,
     audioStart,
+    audioReadyCount,
     retryAudioStart,
     cancelAudioStart,
     autoPlayPrev,
@@ -140,6 +145,7 @@ export function PlayPage() {
   const [storeWarning, setStoreWarning] = useState<string | null>(null);
   const [storeItems, setStoreItems] = useState<StoreItem[]>([]);
   const [downloadingStoreCode, setDownloadingStoreCode] = useState<string | null>(null);
+  const [storeDownloadCancellable, setStoreDownloadCancellable] = useState(false);
   const [failedStoreCode, setFailedStoreCode] = useState<string | null>(null);
   const [preferredStoreCode, setPreferredStoreCode] = useState<string | null>(null);
   const [storeProgress, setStoreProgress] = useState(0);
@@ -268,6 +274,11 @@ export function PlayPage() {
       /* IndexedDB unavailable */
       return [];
     }
+  }, []);
+
+  // 첫 화면의 웹 연주 누름은 첫 화면이 사라지기 전에 보내지 못할 수 있어, 남겨 둔 것을 여기서 한 번 보낸다.
+  useEffect(() => {
+    sendHeldPress(tabStorage(window), (name) => logAnalyticsEvent(name));
   }, []);
 
   // 페이지 로드 시 목록만 불러오기 (자동 재생 하지 않음)
@@ -713,6 +724,18 @@ export function PlayPage() {
     rememberAudioStartOpener();
     autoPlayPlayPause();
   }, [rememberAudioStartOpener, autoPlayPlayPause]);
+  // A first touch on the pads asked, not a button.
+  useEffect(() => {
+    if (audioStart?.intent.kind === 'touch') audioStartOpenerRef.current = null;
+  }, [audioStart]);
+  // The first touch only prepared the audio, even when that was too quick for the notice: say so,
+  // once per preparation (not again when the language or the toast changes).
+  const audioReadyShownRef = useRef(0);
+  useEffect(() => {
+    if (audioReadyCount === audioReadyShownRef.current) return;
+    audioReadyShownRef.current = audioReadyCount;
+    if (audioReadyCount > 0) showToast(tToast('audioReady'));
+  }, [audioReadyCount, showToast, tToast]);
   /** The button that asked, or what stands in for it when it is gone or covered by the rotate hint. */
   const audioStartReturnTarget = useCallback(() => {
     const hint = rotateHintRef.current;
@@ -879,6 +902,18 @@ export function PlayPage() {
     };
   }, [storeOpen, tStore]);
 
+  useEffect(() => {
+    retryStoreDownloadReports();
+    window.addEventListener('focus', retryStoreDownloadReports);
+    window.addEventListener('online', retryStoreDownloadReports);
+    document.addEventListener('visibilitychange', retryStoreDownloadReports);
+    return () => {
+      window.removeEventListener('focus', retryStoreDownloadReports);
+      window.removeEventListener('online', retryStoreDownloadReports);
+      document.removeEventListener('visibilitychange', retryStoreDownloadReports);
+    };
+  }, []);
+
   const handleDownloadStoreItem = useCallback(async (item: StoreItem) => {
     if (downloadingStoreCode) return;
 
@@ -889,12 +924,18 @@ export function PlayPage() {
     setStoreError(null);
     const controller = new AbortController();
     storeDownloadAbortRef.current = controller;
+    setStoreDownloadCancellable(true);
 
     try {
       trackStoreEvent('store_download_start', { code: item.code });
+      const reportSaved = beginStoreDownloadReport(item.code, controller.signal);
       const zipData = await downloadStoreItem(item, (percent) => {
         setStoreProgress(percent);
       }, controller.signal);
+      controller.signal.throwIfAborted();
+      // Parsing and saving cannot be canceled. End cancellation before either starts.
+      storeDownloadAbortRef.current = null;
+      setStoreDownloadCancellable(false);
       const parsed = await runStoreDownloadStep('invalid_pack', () => readUniPackMetadata(zipData));
 
       await runStoreDownloadStep('storage', () => saveStoreUniPack(zipData, {
@@ -905,6 +946,7 @@ export function PlayPage() {
         ledCount: parsed.ledCount,
         storeCode: item.code,
       }));
+      reportSaved();
 
       await refreshLists();
       await loadStoreItems();
@@ -924,6 +966,7 @@ export function PlayPage() {
       showToast(shownMessage);
     } finally {
       storeDownloadAbortRef.current = null;
+      setStoreDownloadCancellable(false);
       setDownloadingStoreCode(null);
     }
   }, [downloadingStoreCode, loadStoreItems, refreshLists, showToast, tToast, trackStoreEvent]);
@@ -952,7 +995,9 @@ export function PlayPage() {
   );
 
   const handleCancelStoreDownload = useCallback(() => {
-    storeDownloadAbortRef.current?.abort();
+    const controller = storeDownloadAbortRef.current;
+    if (!controller) return;
+    controller.abort();
     trackStoreEvent('store_download_cancel');
   }, [trackStoreEvent]);
 
@@ -1225,7 +1270,7 @@ export function PlayPage() {
           onDownload={handleDownloadStoreItem}
           onRetryFailed={handleRetryStoreItem}
           onPlayDownloaded={handlePlayDownloadedStoreItem}
-          onCancelDownload={handleCancelStoreDownload}
+          onCancelDownload={storeDownloadCancellable ? handleCancelStoreDownload : undefined}
           onYoutube={handleStoreYoutube}
         />
 
@@ -1448,6 +1493,7 @@ export function PlayPage() {
                   inputBlocked={optionPanelOpen}
                   onPadDown={padTouchOn}
                   onPadUp={padTouchOff}
+                  onPointerEnd={pointerEnd}
                 />
               </div>
               {hiddenSideCols > 0 && (
@@ -1696,6 +1742,7 @@ export function PlayPage() {
                   inputBlocked={optionPanelOpen}
                   onPadDown={padTouchOn}
                   onPadUp={padTouchOff}
+                  onPointerEnd={pointerEnd}
                 />
               </div>
               {/* Right chain bar: chains 8-15 */}

@@ -18,7 +18,36 @@ const openModals: ModalEntry[] = [];
 // Painting order also counts closing dialogs, which have left `openModals` but still fade out.
 const paintedLayers = new Set<HTMLElement>();
 const focusable = 'button:not(:disabled), [href], [tabindex="0"]';
+// Keep the closing layer briefly for the second click of a double click, even if its exit stalls.
+const CLOSING_POINTER_GUARD_MS = 500;
+const CLOSING_VISIBILITY_POLL_MS = 100;
 const pointerEvents = ['pointerdown', 'mousedown', 'click', 'dblclick', 'auxclick', 'contextmenu'] as const;
+
+// The sequence belongs to the closed dialog even when there is no dialog left underneath.
+// Keep one guard across closures; remove it on the next first click that can reach live content.
+let releaseClickSequence: (() => void) | undefined;
+function guardClosingClickSequence() {
+  releaseClickSequence?.();
+  const clicks = ['mousedown', 'click', 'dblclick'] as const;
+  const release = () => {
+    for (const type of clicks) window.removeEventListener(type, keepClickSequence, true);
+    releaseClickSequence = undefined;
+  };
+  const keepClickSequence = (event: MouseEvent) => {
+    if (event.detail === 1 && event.target instanceof window.Node) {
+      const target = event.target;
+      const closing = Array.from(paintedLayers).some(layer => layer.getAttribute('aria-hidden') === 'true' && layer.contains(target));
+      const top = openModals.at(-1);
+      // A first click swallowed by a closing layer cannot start a new sequence underneath.
+      if (!closing && (!top || top.element.contains(target))) release();
+    }
+    if (event.detail < 2) return; // Keyboard activation (detail 0) stays available too.
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  releaseClickSequence = release;
+  for (const type of clicks) window.addEventListener(type, keepClickSequence, true);
+}
 
 interface ModalKeyboardOptions {
   dialogRef: RefObject<HTMLDivElement | null>;
@@ -44,8 +73,9 @@ interface ModalKeyboardOptions {
  *
  * Inside `AnimatePresence`, a dialog that starts to close hands focus and keys to what it covered
  * at once and leaves the accessibility tree, while its exit animation keeps it painted. Keys never
- * wait for that animation, which a busy device can hold for seconds. Until it is gone the closing
- * dialog still catches the pointer, so a click on what is still visible never lands underneath.
+ * wait for that animation, which a busy device can hold for seconds. A brief pointer guard keeps
+ * a double click from landing underneath. A transparent stalled exit releases later clicks, but a
+ * painted closing dialog must still catch them so its visible button cannot press another below it.
  */
 export function useModalKeyboard({
   dialogRef, layerRef, initialFocusRef, returnFocusRef, uncoveredFocusRef, returnFocusTarget, ignoreRepeatedActivation,
@@ -77,13 +107,23 @@ export function useModalKeyboard({
     if (document.activeElement instanceof HTMLElement && layer.contains(document.activeElement)) document.activeElement.blur();
     for (const child of contents) child.inert = true;
     layer.setAttribute('aria-hidden', 'true');
-    // Inert contents let the pointer fall through to the layer itself, which keeps it from what lies beneath.
+    // Inert contents let the pointer fall through to the layer itself during the double-click guard.
+    const originalPointerEvents = layer.style.pointerEvents;
+    const releaseWhenTransparent = () => {
+      // A painted Install button must never expose a Delete button at the same point.
+      // Opacity can reach zero while the exit lifecycle remains stalled.
+      if (window.getComputedStyle(layer).opacity === '0') layer.style.pointerEvents = 'none';
+      else pointerGuard = setTimeout(releaseWhenTransparent, CLOSING_VISIBILITY_POLL_MS);
+    };
+    let pointerGuard = setTimeout(releaseWhenTransparent, CLOSING_POINTER_GUARD_MS);
     const swallow = (event: Event) => {
       event.preventDefault();
       event.stopPropagation();
     };
     for (const type of pointerEvents) layer.addEventListener(type, swallow, true);
     return () => {
+      clearTimeout(pointerGuard);
+      layer.style.pointerEvents = originalPointerEvents;
       for (const type of pointerEvents) layer.removeEventListener(type, swallow, true);
       for (const child of contents) child.inert = false;
       layer.removeAttribute('aria-hidden');
@@ -118,7 +158,10 @@ export function useModalKeyboard({
       if (index !== -1) openModals.splice(index, 1);
       entryRef.current = null;
       const uncovered = openModals.at(-1);
-      if (wasTop && uncovered) uncovered.ignoreRepeats = true;
+      if (wasTop) {
+        if (uncovered) uncovered.ignoreRepeats = true;
+        guardClosingClickSequence();
+      }
       entry.restoreFocus = () => {
         // A dialog mounted in the same commit already owns focus.
         if (!wasTop || openModals.at(-1) !== uncovered) return;

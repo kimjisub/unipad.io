@@ -87,6 +87,32 @@ browser jobs is a required check yet. The other browser tests do not run in CI; 
 GitHub records each step's duration; each job summary records elapsed time from setup
 through verification. Required-check configuration is a separate step after these
 workflows are merged.
+For a single-case Windows reproduction, dispatch **Windows playback** with a full
+`isolated_home_sha` source commit and `isolated_case=multi-touch-edge`. It runs only
+the phone edge-contact test in Firefox five times and retains every trace and screenshot.
+Use `isolated_case=playback-preferences` on a source containing the stalled-settings
+regression to check saved volume and playback while subsequent opens are held.
+The default `home-analytics` case keeps the existing home-button reproduction.
+Both use the selected source's assertion limits, audio options and retry settings.
+
+For a single real screen-reader reproduction, dispatch **VoiceOver** with
+`isolated_source_sha` set to a full lowercase source commit SHA. This runs only
+the Chromium English audio-start state test, once, with no retries, on a hosted
+macOS 15 runner. Leave the input empty for the existing three-browser suite.
+The workflow tools come from the dispatched workflow commit; the app, test,
+locked dependencies and build come from the requested source commit in a separate
+checkout. `voiceover-state-isolated` retains both commit IDs, the selected test,
+every attempt's duration and exit code, real spoken phrases, and reports outside
+the source checkout. The build/source guard remains active. A missing speech
+record, source mismatch, extra test or retry fails the isolated job. This diagnostic
+run does not replace or clear the source commit's complete check results.
+Supported source commits are those that already contain `playwright.voiceover.config.ts`
+and the English state test; an older commit fails before the build check with
+`Unsupported source commit`. The workflow tools and the source are checked out as
+sibling folders (`tools/`, `source/`), so the source build uses only its own lockfile
+and dependencies. Each isolated dispatch runs in its own concurrency group, so a
+repeated reproduction does not cancel an earlier one or a three-browser run.
+
 Vercel builds only `main` (preview) and `prod` (production); `vercel.json` turns off
 automatic deployments for every other branch, so feature branches get no preview URL.
 
@@ -127,6 +153,26 @@ The regression holds installation requests, rejects registration and its retries
 waits for the real Performance fallback, and checks both a stationary guide and
 language switching. Existing controls still require unrelated fetch failures and
 unhandled rejections to be reported.
+
+### Firebase support-check storage
+
+`patches/@firebase__util@1.15.3.patch` keeps the SDK's empty IndexedDB support-check
+database after closing each probe connection. Analytics, Performance and Messaging
+can probe it concurrently. Deleting it between those probes can leave a pending
+deletion across document replacement, which blocks the next document's support
+check and analytics initialization. Each check still opens and closes the real
+database and preserves its errors; no support check is skipped or forced successful.
+The retained database has no object stores or records and stores no identifier.
+
+The pinned patch covers browser and Node ESM/CommonJS entry points. A native
+browser regression holds a probe connection open and requires the next check to
+complete; the original deletion queues that check indefinitely. Unit tests retain
+native denial, immediate exceptions and pending-request behavior in all four bundles.
+Remove the patch after an upstream change fixes this boundary and these checks pass:
+
+```bash
+pnpm test:e2e e2e/home.spec.ts --grep 'analytics support can reopen|start button presses on a phone'
+```
 
 ### Browser playback checks
 
@@ -513,3 +559,69 @@ Both opt-out conditions must deliver zero requests, including after full
 navigation without the marker. This checks real tag execution rather than
 counting requests blocked by Playwright routing. Vercel Analytics and Firebase
 Performance are unaffected by this Google Analytics policy.
+
+### Screen reader entry and attempt evidence
+
+The hosted Mac VoiceOver workflow confirms entry by focusing a temporary, unique
+page probe and asking VoiceOver to move its cursor to keyboard focus. Chromium
+first uses Guidepup's established native web-content navigation because DOM focus
+can leave its native reader in the toolbar. WebKit and Firefox synchronize directly
+to the probe, avoiding the generic Item Chooser search.
+
+The reader must identify the probe before notice checks start. Missed cursor moves
+are recorded and re-sent within the existing 15-second page-state confirmation
+limit after native preparation. Chromium's native navigation retains Guidepup's
+original search limits; the overall test deadline is unchanged. Entry records
+separate preparation time from total elapsed time. The probe is removed on success
+or failure. No pointer input is injected and app assertions remain outside recovery.
+Cursor movement and item/speech collection run in one disposable process group:
+the remaining confirmation budget covers the entire capture, and timeout kills
+and reaps the group, including native subprocesses, before probe cleanup. The
+already-started reader remains owned by the existing fixture.
+
+Every test attempt attaches `reader-observation` with its retry index and
+phase (`page-setup`, `reader-entry` or `app-check`); real entry also attaches the
+observed cursor items as `reader-entry`. `node scripts/voiceover-summary.mjs`
+prints each attempt and separates first-attempt passes from retry passes. The
+workflow fails on retry-only passes while retaining the original failed attempt.
+The observation is explicitly taken in `afterEach`, before fixture teardown;
+it never claims a final status, duration or error list. Those values come from
+that test/retry's final Playwright JSON result, including teardown failures.
+Test deadlines, both languages and all three browsers remain required.
+
+`pnpm test` includes mocked missed-command checks, browser-specific native entry
+requirements and a browser-free Playwright fault-injection run that requires entry
+and application/fixture-teardown failures to keep distinct records and nonzero exit codes. Stalled
+command, cursor and speech boundaries exercise the pinned capture queue with OS APIs mocked. Those
+results and `VOICEOVER_DRY=1` page checks are supplemental; real speech and cursor
+evidence comes only from the hosted Mac workflow. Do not start or configure
+VoiceOver on a shared desktop to run it.
+
+### Saved-download accounting
+
+Store downloads request a receipt alongside the direct file transfer. Only a committed
+library save queues a completion report. Issuance, reporting and list refresh do not
+own the pack's success. Replaying or importing an external file never reports a store
+save. An old cached item without a direct file URL refreshes its metadata; it never
+falls back to the request-counting legacy redirect.
+
+Production reporting requires the exact origin `https://unipad.io`, a production build
+and a non-automated browser. Other origins do not fall back to production. Browsers
+without Web Locks skip this optional report; saving and playback still work. Web Locks
+serialize queue updates across tabs without holding a lock during network requests.
+The local queue keeps at most 1,000 reports, expires at the earlier of the server's
+expiry and seven days after save, and retries on page use, focus or reconnect only.
+Each request has a five-second deadline; a receipt has a one-minute minimum interval
+and at most three attempts in a rolling 24 hours. Reports that cannot be durably queued, including their retry budget, are omitted
+when browser storage is full or denied. Pack saving and playback still work.
+
+To exercise the client without a live counter, build with
+`NEXT_PUBLIC_DOWNLOAD_ACCOUNTING_EMULATOR=http://127.0.0.1:5051/demo-unipad/us-central1/`.
+This override accepts only that demo emulator URL, and only on local HTTP pages.
+`e2e/store-download-accounting.spec.ts` normally supplies local receipt responses.
+With the companion Firebase functions and database emulators running under
+`demo-unipad` (ports 5051 and 9051), run
+`ACCOUNTING_EMULATOR_TEST=1 pnpm test:e2e e2e/store-download-accounting.spec.ts` to forward
+the same requests to the real local handlers and check their persisted counts.
+The test seeds only the demo database, records request bodies and save order, and
+requires zero calls to production accounting and legacy counting endpoints.

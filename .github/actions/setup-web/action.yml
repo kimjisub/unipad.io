@@ -1,5 +1,9 @@
 name: Set up web dependencies
 description: Installs the pinned Node.js and pnpm, restores the pnpm store and installs the locked dependencies.
+inputs:
+  directory:
+    description: Checkout folder, relative to the workspace, whose package.json and lockfile are used
+    default: '.'
 runs:
   using: composite
   steps:
@@ -13,6 +17,7 @@ runs:
     # and a failed first attempt stays visible as a warning before the same install runs once more.
     - name: Set up pnpm
       shell: bash
+      working-directory: ${{ inputs.directory }}
       run: |
         run() {
           echo "+ $*"
@@ -44,12 +49,14 @@ runs:
     - name: Locate pnpm store
       id: pnpm-store
       shell: bash
+      working-directory: ${{ inputs.directory }}
       run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.pnpm-store.outputs.path }}
-        key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+        key: pnpm-store-${{ runner.os }}-${{ hashFiles(format('{0}/pnpm-lock.yaml', inputs.directory)) }}
         restore-keys: pnpm-store-${{ runner.os }}-
     - name: Install dependencies
       shell: bash
+      working-directory: ${{ inputs.directory }}
       run: pnpm install --frozen-lockfile

@@ -45,7 +45,7 @@ stub('../../lib/unipack/index.ts', { ...real,
   },
   loadThemeFromZip: theme => step('theme', () => { if (theme instanceof Error) throw theme; return theme; }),
   releaseThemeUrls: theme => releasedThemes.push(theme),
-  getSetting: async () => null,
+  getSettings: async () => new Map(),
   setSetting: async () => {},
   SoundEngine: class {
     constructor(pack) { loadedPacks.push(pack); }

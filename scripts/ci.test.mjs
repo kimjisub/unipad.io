@@ -97,7 +97,7 @@ test('Windows runs the shared playback tests with the shared setup', async () =>
   assert.match(windows, /runs-on: windows-2025/);
   assert.ok(windows.includes(`uses: ${setupAction}`), 'Windows must use the shared setup');
   const matrices = [...windows.matchAll(/'(\[\{"project":[^']+\])'/g)].map(([, json]) => JSON.parse(json));
-  const normal = matrices.find(jobs => jobs.every(job => !job.audio));
+  const normal = matrices.find(jobs => jobs.some(job => job.project === 'chromium'));
   assert.ok(normal, 'the normal Windows matrix must exist');
   const jobs = normal.map(({ project, shard, shards }) => `${project} ${shard}/${shards}`);
   // Firefox alone needs about 11 of the 15 minutes for these tests, so it runs them in two halves.
@@ -157,7 +157,7 @@ test('WebKit and Firefox projects cover each shared playback file once', async (
 
 test('lint skips the browser failure evidence that a local browser test run leaves behind', async () => {
   const eslint = new ESLint({ cwd: fileURLToPath(root) });
-  for (const folder of ['test-results/', 'playwright-report/']) {
+  for (const folder of ['test-results/', 'playwright-report/', 'voiceover-isolated/']) {
     assert.ok(await eslint.isPathIgnored(`${folder}trace/assets/index.js`), `pnpm lint must skip ${folder}`);
   }
 });

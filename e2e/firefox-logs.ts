@@ -13,23 +13,27 @@ import { firefox, type LaunchOptions, type TestInfo } from '@playwright/test';
  *   was refused from one whose device opened but never started rendering. `sync` writes each line at
  *   once, so a failing test can read it.
  * - `stderr.log`: the browser's standard error, through `firefox-stderr.sh` (not on Windows).
+ *   Windows launches Firefox directly with the same native logging environment.
  * Set E2E_FIREFOX_LOGS=0 to launch Firefox without them.
  */
 export const firefoxLogModules = 'timestamp,sync,PageMessages:5,QuotaManager:3,IndexedDB:2,Autoplay:5,cubeb:4,MediaTrackGraph:3';
 
 export const firefoxLogsEnabled = (browserName: string) =>
-  browserName === 'firefox' && process.platform !== 'win32' && process.env.E2E_FIREFOX_LOGS !== '0';
+  browserName === 'firefox' && process.env.E2E_FIREFOX_LOGS !== '0';
 
-export function withFirefoxLogs(options: LaunchOptions, dir: string): LaunchOptions {
+export function withFirefoxLogs(options: LaunchOptions, dir: string, platform: NodeJS.Platform = process.platform): LaunchOptions {
   mkdirSync(dir, { recursive: true });
+  const wrapper = platform === 'win32' ? null : {
+    E2E_FIREFOX_EXECUTABLE: options.executablePath ?? firefox.executablePath(),
+    E2E_FIREFOX_STDERR: path.join(dir, 'stderr.log'),
+  };
   return {
     ...options,
-    executablePath: path.resolve('e2e/firefox-stderr.sh'),
+    ...(wrapper ? { executablePath: path.resolve('e2e/firefox-stderr.sh') } : {}),
     env: {
       ...process.env,
       ...options.env,
-      E2E_FIREFOX_EXECUTABLE: options.executablePath ?? firefox.executablePath(),
-      E2E_FIREFOX_STDERR: path.join(dir, 'stderr.log'),
+      ...wrapper,
       MOZ_LOG: firefoxLogModules,
       MOZ_LOG_FILE: path.join(dir, 'firefox'),
     },

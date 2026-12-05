@@ -35,14 +35,46 @@ export const couldNotOpenPort = stderr => /\blisten (EADDRINUSE|EACCES)\b/.test(
 // Enough to hold Next's start-up failure; a running server's later stderr is only passed through.
 const keptStderr = 16_384;
 
+// Next reports ready before it has loaded any page: the first request for a page loads its code and
+// renders it. On a busy Mac the first /play took 9-14 s, and the whole cost fell inside the time limit
+// of whichever browser test opened it first. The launcher requests the pages most tests open before
+// reporting ready, so a test's time limit covers its own steps. Playwright still allows the server
+// 60 s in all to report ready; the warm-up stops at its own limit and leaves the rest to the tests.
+export const warmPaths = ['/play', '/'];
+export const warmLimitMs = 20_000;
+
+/** Requests each page in turn and reports how long it took. Never throws: a failure is the tests' to report. */
+export async function warmPages(origin, paths, { limit = warmLimitMs, stderr = process.stderr, signal } = {}) {
+  if (!paths.length) return;
+  const expired = AbortSignal.timeout(limit);
+  const abort = signal ? AbortSignal.any([signal, expired]) : expired;
+  for (const path of paths) {
+    const started = performance.now();
+    const seconds = () => ((performance.now() - started) / 1000).toFixed(1);
+    try {
+      const response = await fetch(new URL(path, origin), { signal: abort });
+      // A streamed page has finished rendering only once its whole body has arrived.
+      await response.arrayBuffer();
+      stderr.write(`Browser test warm-up: ${path} answered ${response.status} in ${seconds()} s.\n`);
+    } catch (error) {
+      const reason = expired.aborted ? `was still loading when the ${limit / 1000} s warm-up limit ran out`
+        : signal?.aborted ? 'was not loaded: the server is stopping' : `failed (${error.cause?.message ?? error.message})`;
+      stderr.write(`Browser test warm-up: ${path} ${reason} after ${seconds()} s.\n`);
+      if (abort.aborted) return;
+    }
+  }
+}
+
 /**
  * Runs `command(port)` for each candidate port in turn until a server starts.
  * `exited` resolves with the exit code of the server that ran, or 1 when no port could be opened.
+ * `warm` lists the pages to request before the ready line is passed on (see `warmPaths`).
  */
-export function startServer(ports, command, { stdout = process.stdout, stderr = process.stderr } = {}) {
+export function startServer(ports, command, { stdout = process.stdout, stderr = process.stderr, warm = [], warmLimit = warmLimitMs } = {}) {
   let child;
   let stopped = false;
   let closeRelay = () => {};
+  const stopping = new AbortController();
 
   const run = async ([file, ...args]) => {
     // Use Node's localhost lookup, as Next's listen(hostname) does. If the two disagree,
@@ -57,6 +89,8 @@ export function startServer(ports, command, { stdout = process.stdout, stderr = 
     let ready;
     let closed = false;
     let relay;
+    // Ends a warm-up request when this attempt's server exits.
+    const ended = new AbortController();
     const sockets = new Set();
     let relayClosed;
     closeRelay = () => {
@@ -98,6 +132,7 @@ export function startServer(ports, command, { stdout = process.stdout, stderr = 
     const reportReady = async port => {
       try {
         await openRelay(port);
+        if (!stopped && !closed) await warmPages(`http://localhost:${port}`, warm, { limit: warmLimit, stderr, signal: AbortSignal.any([stopping.signal, ended.signal]) });
         if (!stopped && !closed) {
           stdout.write(held);
           held = '';
@@ -141,6 +176,7 @@ export function startServer(ports, command, { stdout = process.stdout, stderr = 
       // 'close' comes after the process has exited and its output is drained.
       attempt.on('close', (code, signal) => {
         closed = true;
+        ended.abort();
         resolve({ code: code ?? (signal ? 1 : 0) });
       });
     });
@@ -165,6 +201,7 @@ export function startServer(ports, command, { stdout = process.stdout, stderr = 
 
   const stop = () => {
     stopped = true;
+    stopping.abort();
     // Next waits for open connections on SIGTERM; close the relay before waiting for Next.
     closeRelay();
     child?.kill();
@@ -190,7 +227,7 @@ if (import.meta.main) {
     console.error(error.message);
     process.exit(1);
   }
-  const server = startServer(candidatePorts(flag === '--port' ? Number(value) : undefined), nextStart);
+  const server = startServer(candidatePorts(flag === '--port' ? Number(value) : undefined), nextStart, { warm: warmPaths });
   stopWhenInputEnds(server);
   server.exited.then(code => process.exit(code));
 }
