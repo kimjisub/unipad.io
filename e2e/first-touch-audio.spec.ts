@@ -2,17 +2,13 @@ import type { Page, TestInfo } from '@playwright/test';
 import { test, expect, stateTimeout } from './browser';
 import { openBasicWith } from './basic-pack';
 import { freezeClock, installAudioGate, notice } from './audio-gate';
-import { point, touch as browserTouch } from './touch';
+import { pointerTouch } from './pointer-touch';
+import { point } from './touch';
 
 // A pack opened without a tap (its address opened directly, a reload, a shared pack opening itself)
-// has audio the browser has not started, and on phones a finger going down cannot start it. Chromium's
-// autoplay switch gives that audio here and CDP sends real touches, so the browser's own rule (audio
-// starts as a finger lifts) decides. Only the Chromium project runs this file; Safari is checked on
-// the iOS simulator.
-test.use({
-  launchOptions: { ignoreDefaultArgs: ['--autoplay-policy=no-user-gesture-required'], args: ['--autoplay-policy=user-gesture-required'] },
-  hasTouch: true,
-});
+// has audio the browser has not started, and on phones a finger going down cannot start it. Headless
+// browsers start audio without a tap, so the audio gate keeps it reading as not started until the app
+// asks; the browser's own rule is checked on a real Android phone and the iOS simulator.
 
 const mode = (page: Page, name: 'Auto' | 'Guide' | 'Step') => page.getByRole('button', { name: `Play mode: ${name}`, exact: true });
 const starts = (page: Page) => page.evaluate(() => window.browserProbe.audio.starts.length);
@@ -36,26 +32,28 @@ test.describe('first touch on audio that never ran', () => {
   const readyLine = (page: Page) => page.getByRole('status').getByText(ready, { exact: true });
   const outputState = (page: Page) => page.evaluate(() => window.browserProbe.audio.outputState());
 
+  /** Opens basic.uni from the file chooser, then reloads its address: the pack opens without a tap. */
   async function openUnstarted(page: Page, gateMode: 'real' | 'hold' | 'reject') {
     await installAudioGate(page);
     await page.clock.install();
     await openBasicWith(page, {});
+    await expect(page).toHaveURL(/[?&]pack=/);
+    await page.addInitScript(() => { window.audioGate.unstarted = true; window.audioGate.mode = 'idle'; });
+    await page.reload();
+    await expect(page.locator('[data-pad="0,0"]')).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.browserProbe.audio.decoded.length)).toBe(1);
-    expect(await outputState(page), 'the browser left the audio of the opened pack stopped').toBe('suspended');
-    await page.evaluate(m => { window.audioGate.mode = m; }, gateMode);
+    expect(await outputState(page), 'the reopened pack\'s audio has not started').toBe('suspended');
+    await page.evaluate(m => { window.audioGate.mode = m; window.audioGate.calls = 0; }, gateMode);
     await freezeClock(page);
-    const cdp = await page.context().newCDPSession(page);
+    const input = await pointerTouch(page);
     const finger = async (id: number) => {
       const contact = await point(page, '0,0', id);
-      return {
-        down: () => browserTouch(cdp, 'touchStart', [contact]),
-        up: () => browserTouch(cdp, 'touchEnd', [contact]),
-      };
+      return { down: () => input('touchStart', [contact]), up: () => input('touchEnd', [contact]) };
     };
     return { finger };
   }
 
-  test('the lift of the first touch starts the audio, the line says so, and the next touch plays', async ({ page }, info) => {
+  test('the lift of the first touch asks for the audio, the line says so, and the next touch plays', async ({ page }, info) => {
     const { finger } = await openUnstarted(page, 'real');
     const before = await starts(page);
     const first = await finger(1);

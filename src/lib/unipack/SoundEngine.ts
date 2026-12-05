@@ -77,10 +77,10 @@ export class SoundEngine {
     this.setChain = setChain;
     this.onLoadProgress = onLoadProgress;
 
-    const { context, ready } = takeAudioContext();
+    const { context, ready, started } = takeAudioContext();
     this.audioContext = context;
     // A context the opening tap started has run, even while it is parked.
-    this.ran = ready !== null || context.state === 'running';
+    this.ran = started || context.state === 'running';
     this.audioContext.onstatechange = () => {
       this.noteRunning();
       if (!this.visibilitySuspended && this.pendingSuspensions === 0 && this.pendingResumptions === 0 && this.audioContext.state !== 'running' && this.audioContext.state !== 'closed') {
