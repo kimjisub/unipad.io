@@ -96,11 +96,13 @@ export function PlayPage() {
     unload,
     padTouchOn,
     padTouchOff,
+    pointerEnd,
     setChain,
     playMode,
     switchPlayMode,
     autoPlayPlayPause,
     audioStart,
+    audioReadyCount,
     retryAudioStart,
     cancelAudioStart,
     autoPlayPrev,
@@ -719,6 +721,18 @@ export function PlayPage() {
     rememberAudioStartOpener();
     autoPlayPlayPause();
   }, [rememberAudioStartOpener, autoPlayPlayPause]);
+  // A first touch on the pads asked, not a button.
+  useEffect(() => {
+    if (audioStart?.intent.kind === 'touch') audioStartOpenerRef.current = null;
+  }, [audioStart]);
+  // The first touch only prepared the audio, even when that was too quick for the notice: say so,
+  // once per preparation (not again when the language or the toast changes).
+  const audioReadyShownRef = useRef(0);
+  useEffect(() => {
+    if (audioReadyCount === audioReadyShownRef.current) return;
+    audioReadyShownRef.current = audioReadyCount;
+    if (audioReadyCount > 0) showToast(tToast('audioReady'));
+  }, [audioReadyCount, showToast, tToast]);
   /** The button that asked, or what stands in for it when it is gone or covered by the rotate hint. */
   const audioStartReturnTarget = useCallback(() => {
     const hint = rotateHintRef.current;
@@ -1454,6 +1468,7 @@ export function PlayPage() {
                   inputBlocked={optionPanelOpen}
                   onPadDown={padTouchOn}
                   onPadUp={padTouchOff}
+                  onPointerEnd={pointerEnd}
                 />
               </div>
               {hiddenSideCols > 0 && (
@@ -1702,6 +1717,7 @@ export function PlayPage() {
                   inputBlocked={optionPanelOpen}
                   onPadDown={padTouchOn}
                   onPadUp={padTouchOff}
+                  onPointerEnd={pointerEnd}
                 />
               </div>
               {/* Right chain bar: chains 8-15 */}

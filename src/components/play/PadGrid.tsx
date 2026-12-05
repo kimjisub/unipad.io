@@ -23,9 +23,13 @@ interface PadGridProps {
   /** True while a panel covers the pads: fingers already down are let go and play nothing until
    *  lifted, and new ones are ignored. */
   inputBlocked?: boolean;
-  /** `input` names the pointer, so two fingers on one pad are two presses. */
-  onPadDown: (x: number, y: number, input: string) => void;
+  /** `input` names the pointer, so two fingers on one pad are two presses; `pointerType` is the
+   *  pointer's (`touch`, `pen`, `mouse`). */
+  onPadDown: (x: number, y: number, input: string, pointerType: string) => void;
   onPadUp: (x: number, y: number, input: string) => void;
+  /** The pointer is done with the pads, after its last `onPadUp`: `lifted` when it was lifted
+   *  (inside that lift's event), otherwise cancelled or let go (hidden page, lost focus, a turned screen). */
+  onPointerEnd?: (input: string, lifted: boolean) => void;
 }
 
 interface PadCellProps {
@@ -194,6 +198,7 @@ export function PadGrid({
   inputBlocked = false,
   onPadDown,
   onPadUp,
+  onPointerEnd,
 }: PadGridProps) {
   const gridRef = useRef<HTMLDivElement>(null);
   // pointer id -> pad currently held ("x,y"), or null while the finger is down but over a gap
@@ -222,13 +227,15 @@ export function PadGrid({
 
     const pointers = pointerPadMap.current;
     const input = (pointerId: number) => `pointer-${pointerId}`;
-    const releasePointer = (pointerId: number) => {
+    const releasePointer = (pointerId: number, lifted = false) => {
+      if (!pointers.has(pointerId)) return;
       const prevKey = pointers.get(pointerId);
       if (prevKey) {
         const [px, py] = prevKey.split(',').map(Number);
         onPadUp(px, py, input(pointerId));
       }
       pointers.delete(pointerId);
+      onPointerEnd?.(input(pointerId), lifted);
     };
 
     const handlePointerDown = (e: PointerEvent) => {
@@ -237,7 +244,7 @@ export function PadGrid({
       try { grid.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
       const pad = getPadFromPoint(e.clientX, e.clientY);
       pointers.set(e.pointerId, pad ? `${pad[0]},${pad[1]}` : null);
-      if (pad) onPadDown(pad[0], pad[1], input(e.pointerId));
+      if (pad) onPadDown(pad[0], pad[1], input(e.pointerId), e.pointerType);
     };
 
     const handlePointerMove = (e: PointerEvent) => {
@@ -251,11 +258,11 @@ export function PadGrid({
         onPadUp(px, py, input(e.pointerId));
       }
       pointers.set(e.pointerId, newKey);
-      if (pad) onPadDown(pad[0], pad[1], input(e.pointerId));
+      if (pad) onPadDown(pad[0], pad[1], input(e.pointerId), e.pointerType);
     };
 
     const handlePointerUp = (e: PointerEvent) => {
-      releasePointer(e.pointerId);
+      releasePointer(e.pointerId, true);
       try { grid.releasePointerCapture(e.pointerId); } catch { /* */ }
     };
 
@@ -302,7 +309,7 @@ export function PadGrid({
       orientation?.removeEventListener('change', releaseAllPointers);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [onPadDown, onPadUp, getPadFromPoint, slideMode, inputBlocked]);
+  }, [onPadDown, onPadUp, onPointerEnd, getPadFromPoint, slideMode, inputBlocked]);
 
   useEffect(() => {
     if (!hasActiveGuideAnimation) return;
