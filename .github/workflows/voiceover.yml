@@ -10,19 +10,30 @@ on:
       - 'src/i18n/messages/**'
       - 'e2e/audio-gate.ts'
       - 'e2e/*.voiceover.spec.ts'
+      - 'scripts/voiceover-isolation*'
+      - 'scripts/build-source.mjs'
+      - '.github/actions/setup-web/**'
       - 'playwright.voiceover.config.ts'
       - '.github/workflows/voiceover.yml'
   workflow_dispatch:
+    inputs:
+      isolated_source_sha:
+        description: Full source commit for only the Chromium English state test, without retries
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
+# A new push cancels the older suite run of the same pull request or branch. Each isolated run has
+# its own group, so repeated reproductions never cancel each other or a suite run.
 concurrency:
-  group: voiceover-${{ github.event.pull_request.number || github.ref }}
+  group: voiceover-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}-${{ inputs.isolated_source_sha && format('isolated-{0}', github.run_id) || 'suite' }}
   cancel-in-progress: true
 
 jobs:
   voiceover:
+    if: inputs.isolated_source_sha == ''
     name: VoiceOver (${{ matrix.browser }})
     runs-on: macos-15
     timeout-minutes: 30
@@ -45,6 +56,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-web
+      - name: Test isolated workflow control paths
+        if: matrix.browser == 'chromium'
+        run: node --test scripts/voiceover-isolation.test.mjs
       # Allows VoiceOver to be controlled by AppleScript and turns off its first-run prompts.
       - name: Prepare VoiceOver for automation
         run: npx -y @guidepup/setup@0.29.3 setup --ci
@@ -65,5 +79,79 @@ jobs:
           path: |
             playwright-report/
             test-results/
+          retention-days: 30
+          if-no-files-found: error
+
+  isolated-state:
+    name: Isolated VoiceOver (Chromium English state)
+    if: inputs.isolated_source_sha != ''
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_FIREBASE_API_KEY: 'FAKE_CI_KEY_DO_NOT_USE'
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: 'unipad-ci.invalid'
+      NEXT_PUBLIC_FIREBASE_DATABASE_URL: 'https://unipad-browser-test.firebaseio.com'
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'unipad-ci-placeholder'
+      NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: 'unipad-ci.invalid'
+      NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: '000000000000'
+      NEXT_PUBLIC_FIREBASE_APP_ID: '1:000000000000:web:fake-ci-placeholder'
+      NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: 'G-FAKE-CI'
+      DEBUG: 'guidepup:*'
+      SOURCE_SHA: ${{ inputs.isolated_source_sha }}
+      WORKFLOW_SHA: ${{ github.workflow_sha }}
+      WORKFLOW_REF: ${{ github.workflow_ref }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Validate isolated source selection
+        shell: bash
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && ${#SOURCE_SHA} -eq 40 ]] || { echo 'Expected a full lowercase commit SHA'; exit 1; }
+      # Tools and source are sibling checkouts: neither folder contains the other, so the source
+      # build sees no outer lockfile and resolves modules only from its own dependencies.
+      - name: Check out the workflow tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: tools
+          persist-credentials: false
+      - uses: ./tools/.github/actions/setup-web
+        with:
+          directory: tools
+      - name: Test isolated workflow control paths
+        working-directory: tools
+        run: node --test scripts/voiceover-isolation.test.mjs
+      - name: Check out the exact test source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.isolated_source_sha }}
+          path: source
+          persist-credentials: false
+      - name: Install source dependencies
+        working-directory: source
+        run: pnpm install --frozen-lockfile
+      - name: Prepare VoiceOver for automation
+        working-directory: source
+        run: npx -y @guidepup/setup@0.29.3 setup --ci
+      - name: Install VoiceOver assets for the locked Guidepup version
+        working-directory: source
+        run: npx -y @guidepup/setup@0.29.3 install voiceover
+      - name: Install Chromium
+        working-directory: source
+        run: pnpm exec playwright install chromium
+      - name: Build the exact test source
+        working-directory: source
+        run: pnpm build
+      - name: Read only the English state test with real VoiceOver
+        working-directory: source
+        env:
+          ISOLATION_EVIDENCE_DIR: ${{ runner.temp }}/voiceover-state-isolated
+        run: node ../tools/scripts/voiceover-isolation.mjs
+      - name: Save isolated source, selection, speech, attempts and exit evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: voiceover-state-isolated
+          path: ${{ runner.temp }}/voiceover-state-isolated/
           retention-days: 30
           if-no-files-found: error
