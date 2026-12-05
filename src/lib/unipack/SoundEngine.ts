@@ -64,6 +64,7 @@ export class SoundEngine {
   private gestureResume: ((event: Event) => void) | null = null;
   /** A start the player asked for prepares the audio itself meanwhile; presses do not ask again. */
   holdGestureResume = false;
+  private ran = false;
 
   constructor(
     unipack: UniPackData,
@@ -78,7 +79,10 @@ export class SoundEngine {
 
     const { context, ready } = takeAudioContext();
     this.audioContext = context;
+    // A context the opening tap started has run, even while it is parked.
+    this.ran = ready !== null || context.state === 'running';
     this.audioContext.onstatechange = () => {
+      this.noteRunning();
       if (!this.visibilitySuspended && this.pendingSuspensions === 0 && this.pendingResumptions === 0 && this.audioContext.state !== 'running' && this.audioContext.state !== 'closed') {
         this.onInterrupted?.();
       }
@@ -278,7 +282,21 @@ export class SoundEngine {
   async resume(): Promise<void> {
     if (!this.visibilitySuspended && this.audioContext.state === 'suspended') {
       await this.audioContext.resume();
+      this.noteRunning();
     }
+  }
+
+  /**
+   * The output has run since this pack opened. Browsers resume such a context later without a new
+   * gesture (after a hidden page or lost focus); one that never ran waits for the player's tap.
+   */
+  get hasRun(): boolean {
+    this.noteRunning();
+    return this.ran;
+  }
+
+  private noteRunning(): void {
+    if (this.audioContext.state === 'running') this.ran = true;
   }
 
   /** Freeze existing sources and scheduled sample ends on the audio device's own clock. */
@@ -286,6 +304,7 @@ export class SoundEngine {
     // A ready connection needs no native permission round trip. Keep pending or muted transitions
     // on the acknowledged path below, including a resume requested before suspension completes.
     if (!suspended && !this.visibilitySuspended && !this.outputMuted && this.audioContext.state === 'running') return;
+    this.noteRunning();
     this.visibilitySuspended = suspended;
     const revision = ++this.suspensionRevision;
     if (this.audioContext.state === 'closed') return;
@@ -310,6 +329,7 @@ export class SoundEngine {
       this.pendingResumptions++;
       try { await this.audioContext.resume(); }
       finally { this.pendingResumptions--; }
+      this.noteRunning();
       if (revision !== this.suspensionRevision || this.audioContext.state !== 'running') return;
       this.outputMuted = false;
       this.applyOutputVolume();

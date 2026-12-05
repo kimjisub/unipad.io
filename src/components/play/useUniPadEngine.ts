@@ -687,12 +687,14 @@ export function useUniPadEngine() {
     if (sound) sound.holdGestureResume = audioStartRequests.active || touchPrimingRef.current !== null;
   }, [audioStartRequests]);
 
-  /** A touch on pads whose audio does not run yet: Android Chrome cannot start it as a finger goes down
-   *  and Safari only as a short tap ends, so a first press there was late or silent. */
+  /** A touch on pads whose audio has not run since the pack opened without a tap (its address opened
+   *  directly, a reload, a shared pack opening itself): Android Chrome cannot start it as a finger goes
+   *  down and Safari only as a short tap ends, so a first press there was late or silent. Audio that
+   *  ran and was stopped (a hidden page, lost focus) resumes without a tap and plays as before. */
   const needsTouchPriming = useCallback(() => {
     const sound = soundEngineRef.current;
     return sound !== null && !document.hidden && !playerInputHeld() && !audioStartRequests.active
-      && sound.context.state !== 'running' && (unipackRef.current?.soundCount ?? 0) > 0;
+      && sound.context.state !== 'running' && !sound.hasRun && (unipackRef.current?.soundCount ?? 0) > 0;
   }, [playerInputHeld, audioStartRequests]);
 
   /** A pad pressed on screen, by touch, pen or mouse. A touch while the audio does not run is held

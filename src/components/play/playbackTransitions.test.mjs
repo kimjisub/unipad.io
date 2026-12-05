@@ -30,7 +30,7 @@ stub('../../lib/unipack/index.ts', { ...real,
 stub('../../lib/analytics/logAnalyticsEvent.ts', { logAnalyticsEvent() {} });
 const { useUniPadEngine } = require('./useUniPadEngine.ts');
 let midiLog, wakeRequests;
-let now, nextId, timers, starts, hidden, midiListener, audio, audioContexts, sources, midiConnections, nextMidiConnected, midiConnectGate;
+let now, nextId, timers, starts, hidden, midiListener, audio, audioContexts, sources, midiConnections, nextMidiConnected, midiConnectGate, audioStartsIdle;
 const flush = async action => act(async () => { await action?.(); });
 const tick = async ms => flush(() => {
   now += ms;
@@ -45,7 +45,7 @@ const visibility = async value => flush(() => {
 beforeEach(() => {
   midiLog = []; wakeRequests = 0;
   delete navigator.wakeLock;
-  now = 1000; nextId = 0; timers = new Map(); starts = []; hidden = false; audioContexts = []; audio = null; sources = []; midiConnections = []; nextMidiConnected = false; midiConnectGate = null;
+  now = 1000; nextId = 0; timers = new Map(); starts = []; hidden = false; audioContexts = []; audio = null; sources = []; midiConnections = []; nextMidiConnected = false; midiConnectGate = null; audioStartsIdle = false;
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
   mock.method(performance, 'now', () => now);
   const later = (run, ms = 0) => { const id = ++nextId; timers.set(id, { at: now + ms, run }); return id; };
@@ -63,10 +63,16 @@ beforeEach(() => {
   globalThis.AudioContext = class {
     state = 'running'; destination = {}; currentTime = 0;
     suspends = 0; resumes = 0; pendingResume = null;
-    constructor() { audioContexts.push(this); }
+    // A context created outside a tap: the browser leaves it suspended and resume() does not start it.
+    idle = false;
+    constructor() {
+      audioContexts.push(this);
+      if (audioStartsIdle) { this.state = 'suspended'; this.idle = true; }
+    }
     async suspend() { this.suspends++; this.state = 'suspended'; }
     async resume() {
       this.resumes++;
+      if (this.idle) return;
       if (this.pendingResume) await this.pendingResume;
       if (this.state !== 'closed') this.state = 'running';
     }
@@ -1701,18 +1707,28 @@ test('a mode switch refused by the audio output keeps one Play resuming the paus
 });
 
 // A pack opened without a tap (its address opened directly, a reload, a shared pack opening itself)
-// has audio that does not run yet. A first touch on its pads only prepares the audio, on its lift.
-const suspendAudio = () => { audio.state = 'suspended'; };
+// has audio that has never run. A first touch on its pads only prepares the audio, on its lift.
+/** Opens the pack with audio the browser did not start; from then on the player's lift may start it. */
+async function mountUnstarted(options) {
+  audioStartsIdle = true;
+  try {
+    const view = await mount(options);
+    assert.equal(audio.state, 'suspended');
+    audio.idle = false;
+    return view;
+  } finally {
+    audioStartsIdle = false;
+  }
+}
 const touchDown = (result, x, y, pointer, type = 'touch') => flush(() => result.current.padTouchOn(x, y, `pointer-${pointer}`, type));
 const touchUp = (result, x, y, pointer, lifted = true) => flush(() => {
   result.current.padTouchOff(x, y, `pointer-${pointer}`);
   result.current.pointerEnd(`pointer-${pointer}`, lifted);
 });
 
-test('a first touch on audio that does not run only prepares it, and the next new touch plays once', async () => {
-  const { result } = await mount();
+test('a first touch on audio that never ran only prepares it, and the next new touch plays once', async () => {
+  const { result } = await mountUnstarted();
   await flush(() => result.current.toggleTraceLog());
-  suspendAudio();
   const resumes = audio.resumes;
   await touchDown(result, 0, 0, 1); await draw();
   assert.equal(starts.length, 0, 'the first touch plays nothing');
@@ -1736,8 +1752,7 @@ test('a first touch on audio that does not run only prepares it, and the next ne
 });
 
 test('fingers down with the first touch stay held back, even sliding, until every one is lifted', async () => {
-  const { result } = await mount();
-  suspendAudio();
+  const { result } = await mountUnstarted();
   let finish; audio.pendingResume = new Promise(resolve => { finish = resolve; });
   await touchDown(result, 0, 0, 1);
   await touchDown(result, 0, 1, 2, 'pen');
@@ -1761,22 +1776,32 @@ test('fingers down with the first touch stay held back, even sliding, until ever
   assert.equal(starts.length, 1, 'after all fingers lifted, a new touch plays once');
 });
 
-test('mouse presses and presses on running audio play as before', async () => {
+test('a mouse press on audio that never ran plays as before', async () => {
+  const { result } = await mountUnstarted();
+  await touchDown(result, 0, 0, 1, 'mouse');
+  assert.equal(starts.length, 1);
+  await touchUp(result, 0, 0, 1);
+  assert.equal(result.current.audioReadyCount, 0);
+  assert.equal(result.current.audioStart, null);
+});
+
+for (const stop of ['lost focus', 'hidden page']) test(`a touch after ${stop} stopped audio that ran plays as before`, async () => {
   const { result } = await mount();
   await touchDown(result, 0, 0, 1);
   assert.equal(starts.length, 1, 'running audio: the touch plays');
   await touchUp(result, 0, 0, 1);
-  suspendAudio();
-  await touchDown(result, 0, 0, 2, 'mouse');
-  assert.equal(starts.length, 2, 'a mouse press plays as before');
-  await touchUp(result, 0, 0, 2);
+  if (stop === 'lost focus') await flush(() => window.dispatchEvent(new window.Event('blur')));
+  else { await visibility(true); await tick(1); audio.resume = async () => {}; await visibility(false); }
+  await tick(1);
+  assert.equal(audio.state, 'suspended');
+  await touchDown(result, 0, 0, 2);
+  assert.equal(starts.length, 2, 'the touch is not held back');
   assert.equal(result.current.audioReadyCount, 0);
   assert.equal(result.current.audioStart, null);
 });
 
 test('a held-back touch that is cancelled instead of lifted asks for nothing', async () => {
-  const { result } = await mount();
-  suspendAudio();
+  const { result } = await mountUnstarted();
   const resumes = audio.resumes;
   await touchDown(result, 0, 0, 1);
   await touchUp(result, 0, 0, 1, false);
@@ -1792,8 +1817,7 @@ test('a held-back touch that is cancelled instead of lifted asks for nothing', a
 });
 
 test('a refused first-touch preparation offers Try again, whose success still plays nothing', async () => {
-  const { result } = await mount();
-  suspendAudio();
+  const { result } = await mountUnstarted();
   const resume = audio.resume.bind(audio);
   audio.resume = async () => { throw new Error('denied'); };
   await touchDown(result, 0, 0, 1);
@@ -1815,8 +1839,7 @@ test('a refused first-touch preparation offers Try again, whose success still pl
 });
 
 test('a play mode asked for while a first touch is prepared replaces it and starts once', async () => {
-  const { result } = await mount({ autoPlay: 'touch 1 1\nd 10000' });
-  suspendAudio();
+  const { result } = await mountUnstarted({ autoPlay: 'touch 1 1\nd 10000' });
   let finish; audio.pendingResume = new Promise(resolve => { finish = resolve; });
   await touchDown(result, 0, 1, 1);
   await touchUp(result, 0, 1, 1);
@@ -1829,9 +1852,8 @@ test('a play mode asked for while a first touch is prepared replaces it and star
   assert.equal(starts.length, 1, 'autoplay presses its first pad once; the touch never played');
 });
 
-test('leaving or replacing the pack drops a first touch being prepared', async () => {
-  const { result, data } = await mount();
-  suspendAudio();
+test('a hidden page drops a first touch being prepared, and its late success starts nothing', async () => {
+  const { result } = await mountUnstarted();
   let finish; audio.pendingResume = new Promise(resolve => { finish = resolve; });
   await touchDown(result, 0, 0, 1);
   await touchUp(result, 0, 0, 1);
@@ -1839,20 +1861,26 @@ test('leaving or replacing the pack drops a first touch being prepared', async (
   await flush(finish); await tick(10000);
   assert.equal(result.current.audioReadyCount, 0, 'an abandoned preparation says nothing');
   assert.equal(result.current.audioStart, null);
-  suspendAudio();
-  await touchDown(result, 0, 0, 2);
+  assert.equal(starts.length, 0);
+});
+
+test('a finger held back when the pack is replaced plays and releases nothing in the new pack', async () => {
+  const { result, data } = await mountUnstarted();
+  await touchDown(result, 0, 0, 1);
   await flush(() => result.current.loadUniPack(data));
-  await touchUp(result, 0, 0, 2);
+  const resumes = audio.resumes;
+  await touchUp(result, 0, 0, 1);
   await tick(10000);
+  assert.equal(audio.resumes, resumes, 'the old touch asks nothing of the new pack');
   assert.equal(result.current.audioReadyCount, 0);
   assert.equal(starts.length, 0);
-  await touchDown(result, 0, 0, 3);
-  assert.equal(starts.length, 1, 'the new pack, prepared by its opening, plays the first touch');
+  await touchDown(result, 0, 0, 2);
+  assert.equal(starts.length, 1, 'the new pack, started by its opening, plays the first touch');
 });
 
 test('a finger going down anywhere does not ask for the audio; its lift does', async () => {
   await mount();
-  suspendAudio();
+  audio.state = 'suspended';
   const press = type => {
     const event = new window.Event('pointerdown');
     Object.defineProperty(event, 'pointerType', { value: type });
