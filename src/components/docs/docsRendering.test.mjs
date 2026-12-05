@@ -42,3 +42,26 @@ for (const file of mdxFiles(CONTENT_DIR)) {
     assert.deepEqual(leftovers, []);
   });
 }
+
+for (const locale of ['ko', 'en']) {
+  test(`${locale} usage notice gives pack creators one matching email link`, async () => {
+    const source = readFileSync(join(CONTENT_DIR, locale, 'terms/usage.mdx'), 'utf8');
+    const { content } = await compileMDX({ source, components: mdxComponents });
+    const html = renderToStaticMarkup(content);
+    const { JSDOM } = await import('jsdom');
+    const document = new JSDOM(html).window.document;
+    const contact = document.querySelector('section[aria-labelledby="creator-contact-heading"]');
+    assert.ok(contact, 'the usage examples are followed by creator contact information');
+    assert.equal(contact.previousElementSibling.tagName, 'UL');
+    const links = [...contact.querySelectorAll('a')];
+    assert.equal(links.length, 1);
+    assert.equal(links[0].textContent, 'support@unipad.io');
+    assert.equal(links[0].getAttribute('href'), 'mailto:support@unipad.io');
+    assert.equal(contact.querySelector('h2').textContent, locale === 'ko'
+      ? '스토어에 실린 팩의 제작자이신가요?'
+      : 'Is your pack listed in the UniPad Store?');
+    assert.equal(contact.querySelector('p').textContent, locale === 'ko'
+      ? '제작자 표기 수정이나 팩 내리기는 support@unipad.io로 요청해 주세요. 팩 이름과 요청 내용을 적어 주세요.'
+      : 'To request a creator credit correction or pack removal, email support@unipad.io. Include the pack name and details of your request.');
+  });
+}

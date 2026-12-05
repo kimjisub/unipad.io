@@ -18,7 +18,7 @@ import {
   loadThemeFromZip,
   getDefaultTheme,
   releaseThemeUrls,
-  getSetting,
+  getSettings,
   setSetting,
 } from '@/lib/unipack';
 import { PlaybackTicker } from '@/lib/unipack/PlaybackTicker';
@@ -583,12 +583,12 @@ export function useUniPadEngine() {
   }, []);
 
   const readPlayPreferences = useCallback(() => {
-    playPreferencesReadRef.current ??= Promise.allSettled(PLAY_PREFERENCE_KEYS.map((key) => getSetting(key)))
+    playPreferencesReadRef.current ??= getSettings(PLAY_PREFERENCE_KEYS)
+      .catch(() => new Map<string, string | null>())
       .then((results) => {
         const saved = (key: PlayPreferenceKey) => {
           if (chosenPlayPreferencesRef.current.has(key)) return null;
-          const result = results[PLAY_PREFERENCE_KEYS.indexOf(key)];
-          return result.status === 'fulfilled' ? result.value : null;
+          return results.get(key) ?? null;
         };
         const volumeLevel = parseVolumeLevel(saved('volumeLevel'));
         if (volumeLevel !== null) applyVolumeLevel(volumeLevel);

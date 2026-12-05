@@ -2,6 +2,7 @@ import { test as base, expect, type Frame, type Page, type Request } from '@play
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { attachLogsSince, firefoxLogsEnabled, logOffsets, withFirefoxLogs } from './firefox-logs';
+import { prepareStartupCache, withStartupCache } from './firefox-startup-cache';
 
 export interface BrowserProbe {
   audio: { decoded: number[]; starts: { id: number; duration: number; loop: boolean }[]; stops: number[]; outputRms: () => number | null; outputState: () => string | null };
@@ -120,8 +121,14 @@ export const test = base.extend<{ checkedPage: PageErrors; firefoxLogsOnFailure:
     mkdirSync(dir, { recursive: true });
     await use(dir);
   }, { scope: 'worker' }],
-  launchOptions: [async ({ launchOptions, firefoxLogDir }, use) => {
-    await use(firefoxLogDir ? withFirefoxLogs(launchOptions, firefoxLogDir) : launchOptions);
+  launchOptions: [async ({ launchOptions, firefoxLogDir, browserName }, use) => {
+    const logged = firefoxLogDir ? withFirefoxLogs(launchOptions, firefoxLogDir) : launchOptions;
+    if (browserName !== 'firefox') return await use(logged);
+    // A new browser must not stop for its first cache write during a test (firefox-startup-cache.ts).
+    const cache = await prepareStartupCache(launchOptions);
+    if (cache.error) console.warn(`Firefox startup cache warm-up failed; the test browser starts without it: ${cache.error}`);
+    await use(cache.file ? withStartupCache(logged, cache.file) : logged);
+    cache.dispose();
   }, { scope: 'worker' }],
   firefoxLogsOnFailure: [async ({ firefoxLogDir }, use, info) => {
     const since = firefoxLogDir ? logOffsets(firefoxLogDir) : undefined;
