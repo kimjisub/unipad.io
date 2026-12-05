@@ -126,6 +126,7 @@ export const test = base.extend<{ checkedPage: PageErrors; firefoxLogsOnFailure:
     if (browserName !== 'firefox') return await use(logged);
     // A new browser must not stop for its first cache write during a test (firefox-startup-cache.ts).
     const cache = await prepareStartupCache(launchOptions);
+    if (cache.error) console.warn(`Firefox startup cache warm-up failed; the test browser starts without it: ${cache.error}`);
     await use(cache.file ? withStartupCache(logged, cache.file) : logged);
     cache.dispose();
   }, { scope: 'worker' }],

@@ -5,11 +5,14 @@ import test from 'node:test';
 import { prepareStartupCache, startupCacheName, withStartupCache } from '../e2e/firefox-startup-cache.ts';
 
 /** Stands in for Firefox: records its launch and, like Firefox on close, writes the cache file it was given. */
-function fakeFirefox({ writes = true, failOnPage = false } = {}) {
+function fakeFirefox({ writes = true, failOnLaunch = false, failOnPage = false, failOnClose = false } = {}) {
   const calls = { launches: [], pagesClosed: 0, browsersClosed: 0 };
   const launch = async options => {
     calls.launches.push(options);
     const file = options.env.MOZ_STARTUP_CACHE;
+    // Like Firefox, the launch creates the profile's cache folder before it can fail.
+    mkdirSync(path.dirname(file), { recursive: true });
+    if (failOnLaunch) throw new Error('launch failed');
     return {
       newPage: async () => {
         if (failOnPage) throw new Error('page failed');
@@ -17,10 +20,8 @@ function fakeFirefox({ writes = true, failOnPage = false } = {}) {
       },
       close: async () => {
         calls.browsersClosed++;
-        if (writes) {
-          mkdirSync(path.dirname(file), { recursive: true });
-          writeFileSync(file, 'cache');
-        }
+        if (failOnClose) throw new Error(`close failed ${calls.browsersClosed}`);
+        if (writes) writeFileSync(file, 'cache');
       },
     };
   };
@@ -62,9 +63,25 @@ test('without a written cache the test browser starts as before', async () => {
   assert.equal(cache.file, undefined);
 });
 
-test('a failed warm-up closes its browser and removes its folder', async () => {
-  const firefox = fakeFirefox({ failOnPage: true });
-  await assert.rejects(prepareStartupCache({}, firefox.launch), /page failed/);
-  assert.equal(firefox.calls.browsersClosed, 1);
-  assert.equal(existsSync(path.dirname(firefox.calls.launches[0].env.MOZ_STARTUP_CACHE)), false);
+for (const [failure, message, browsersClosed] of [
+  ['failOnLaunch', /launch failed/, 0],
+  ['failOnPage', /page failed/, 1],
+  ['failOnClose', /close failed 1/, 2],
+]) {
+  test(`a warm-up that fails (${failure}) leaves the test browser to start as before`, async () => {
+    const firefox = fakeFirefox({ [failure]: true });
+    const cache = await prepareStartupCache({}, firefox.launch);
+    assert.equal(cache.file, undefined);
+    // The first failure is the one reported, not the close attempted after it.
+    assert.match(String(cache.error), message);
+    assert.equal(firefox.calls.browsersClosed, browsersClosed);
+    assert.equal(existsSync(path.dirname(firefox.calls.launches[0].env.MOZ_STARTUP_CACHE)), false);
+    assert.doesNotThrow(cache.dispose);
+  });
+}
+
+test('a successful warm-up reports no failure', async () => {
+  const cache = await prepareStartupCache({}, fakeFirefox().launch);
+  cache.dispose();
+  assert.equal(cache.error, undefined);
 });
