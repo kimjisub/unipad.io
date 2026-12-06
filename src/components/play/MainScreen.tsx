@@ -642,11 +642,11 @@ function PackDetailPanel({
           style={{ background: 'radial-gradient(circle, var(--accent), transparent)' }}
         />
 
-        {/* Play button. Its label stays on one line: with large text on a narrow screen the
-            icon-only delete button beside it gives up width instead of the word breaking. */}
-        <div className="mb-3 w-full flex gap-2">
+        {/* Play button. Its label stays on one line. The icon-only delete button keeps a fixed
+            width beside it; where large text leaves no room for both, it moves below, at the end. */}
+        <div className="mb-3 w-full flex flex-wrap gap-2">
         <button
-          className="relative flex-1 px-3 py-3 rounded-xl text-white font-bold text-sm whitespace-nowrap transition-all flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-[0.98] group"
+          className="relative flex-1 px-1.5 py-3 rounded-xl text-white font-bold text-sm whitespace-nowrap transition-all flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-[0.98] group"
           style={{ background: 'var(--accent)' }}
           onClick={onPlay}
         >
@@ -657,7 +657,7 @@ function PackDetailPanel({
           {tCommon('play')}
         </button>
         <button
-          className="w-14 py-3 rounded-xl bg-white/[0.04] border border-white/[0.06] hover:bg-red-500/10 hover:border-red-500/20 text-white/25 hover:text-red-400 transition-all flex items-center justify-center"
+          className="ml-auto w-[56px] shrink-0 py-3 rounded-xl bg-white/[0.04] border border-white/[0.06] hover:bg-red-500/10 hover:border-red-500/20 text-white/25 hover:text-red-400 transition-all flex items-center justify-center"
           onClick={onDelete}
           aria-label={t('deleteUniPack')}
         >
