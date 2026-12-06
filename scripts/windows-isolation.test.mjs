@@ -176,7 +176,7 @@ test('PowerShell preparation failure stops before test invocation', windowsOnly,
   assert.equal(existsSync(join(cwd, 'invoked.json')), false);
 });
 
-for (const [source, selectedCase, status] of [[sha, 'multi-touch-edge', 0], [sha, 'playback-preferences', 0], ['', 'multi-touch-edge', 1], ['', 'playback-preferences', 1], [sha, 'unknown', 1]]) {
+for (const [source, selectedCase, status] of [[sha, 'multi-touch-edge', 0], [sha, 'multi-touch-together', 0], [sha, 'playback-preferences', 0], ['', 'multi-touch-edge', 1], ['', 'playback-preferences', 1], [sha, 'unknown', 1]]) {
   test(`isolated case validation: ${selectedCase}, source=${source}`, () => {
     const bash = process.platform === 'win32' ? join(process.env.ProgramFiles, 'Git/bin/bash.exe') : 'bash';
     const result = spawnSync(bash, ['-c', script('Validate isolated source selection')], {
@@ -210,14 +210,15 @@ test('PowerShell rejects an unknown isolated case before test invocation', windo
   assert.equal(existsSync(join(cwd, 'invoked.json')), false);
 });
 
-for (const selectedCase of ['multi-touch-edge', 'playback-preferences']) test(`the workflow ${selectedCase} selector matches exactly one real Firefox test`, () => {
+for (const selectedCase of ['multi-touch-edge', 'multi-touch-together', 'playback-preferences']) test(`the workflow ${selectedCase} selector matches exactly one real Firefox test`, () => {
   const selection = script('Check playback, multi-touch and layout').match(new RegExp(`'${selectedCase}' \\{([\\s\\S]*?)\\n  \\}`))[1];
   const file = selection.match(/\$testFile = '([^']+)'/)[1];
   const title = selection.match(/\$testTitle = '([^']+)'/)[1];
   const result = spawnSync(process.execPath, ['node_modules/@playwright/test/cli.js', 'test', file,
     '--project=firefox', '--grep', title, '--list'], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  if (selectedCase === 'multi-touch-edge') assert.match(result.stdout, /phone: multi-touch \(DOM pointer supplement\)/);
+  if (selectedCase === 'multi-touch-edge') assert.match(result.stdout, /phone: multi-touch \(DOM pointer supplement\) › I a finger held on the edge/);
+  else if (selectedCase === 'multi-touch-together') assert.match(result.stdout, /phone: multi-touch \(DOM pointer supplement\) › A two pads pressed together/);
   else assert.match(result.stdout, /pack opening reads all playback preferences/);
   assert.match(result.stdout, /Total: 1 test in 1 file/);
 });
