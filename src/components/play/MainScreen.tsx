@@ -262,8 +262,10 @@ export function MainScreen({
 
   return (
     <div className="h-screen supports-[height:100dvh]:h-dvh flex flex-col md:flex-row bg-[var(--background)] text-white overflow-hidden relative">
-      {/* Ambient radial glows (brand style) */}
-      <div className="absolute inset-0 pointer-events-none" aria-hidden>
+      {/* Ambient radial glows (brand style). Clipped here, not only by the screen below: glows past
+          the screen's bottom give it scroll room, and Firefox then shifts the whole screen up when
+          it brings a selected row into view, leaving the top cut off with no way to scroll back. */}
+      <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden>
         <div
           className="absolute top-1/3 left-1/4 w-[500px] h-[500px] rounded-full opacity-[0.07] blur-[100px]"
           style={{ background: 'radial-gradient(circle, var(--accent) 0%, transparent 70%)' }}
@@ -640,10 +642,11 @@ function PackDetailPanel({
           style={{ background: 'radial-gradient(circle, var(--accent), transparent)' }}
         />
 
-        {/* Play button */}
-        <div className="mb-3 w-full flex gap-2">
+        {/* Play button. Its label stays on one line. The icon-only delete button keeps a fixed
+            width beside it; where large text leaves no room for both, it moves below, at the end. */}
+        <div className="mb-3 w-full flex flex-wrap gap-2">
         <button
-          className="relative flex-1 py-3 rounded-xl text-white font-bold text-sm transition-all flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-[0.98] group"
+          className="relative flex-1 px-1.5 py-3 rounded-xl text-white font-bold text-sm whitespace-nowrap transition-all flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-[0.98] group"
           style={{ background: 'var(--accent)' }}
           onClick={onPlay}
         >
@@ -654,7 +657,7 @@ function PackDetailPanel({
           {tCommon('play')}
         </button>
         <button
-          className="w-14 py-3 rounded-xl bg-white/[0.04] border border-white/[0.06] hover:bg-red-500/10 hover:border-red-500/20 text-white/25 hover:text-red-400 transition-all flex items-center justify-center"
+          className="ml-auto w-[56px] shrink-0 py-3 rounded-xl bg-white/[0.04] border border-white/[0.06] hover:bg-red-500/10 hover:border-red-500/20 text-white/25 hover:text-red-400 transition-all flex items-center justify-center"
           onClick={onDelete}
           aria-label={t('deleteUniPack')}
         >
