@@ -262,8 +262,10 @@ export function MainScreen({
 
   return (
     <div className="h-screen supports-[height:100dvh]:h-dvh flex flex-col md:flex-row bg-[var(--background)] text-white overflow-hidden relative">
-      {/* Ambient radial glows (brand style) */}
-      <div className="absolute inset-0 pointer-events-none" aria-hidden>
+      {/* Ambient radial glows (brand style). Clipped here, not only by the screen below: glows past
+          the screen's bottom give it scroll room, and Firefox then shifts the whole screen up when
+          it brings a selected row into view, leaving the top cut off with no way to scroll back. */}
+      <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden>
         <div
           className="absolute top-1/3 left-1/4 w-[500px] h-[500px] rounded-full opacity-[0.07] blur-[100px]"
           style={{ background: 'radial-gradient(circle, var(--accent) 0%, transparent 70%)' }}
@@ -640,10 +642,11 @@ function PackDetailPanel({
           style={{ background: 'radial-gradient(circle, var(--accent), transparent)' }}
         />
 
-        {/* Play button */}
+        {/* Play button. Its label stays on one line: with large text on a narrow screen the
+            icon-only delete button beside it gives up width instead of the word breaking. */}
         <div className="mb-3 w-full flex gap-2">
         <button
-          className="relative flex-1 py-3 rounded-xl text-white font-bold text-sm transition-all flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-[0.98] group"
+          className="relative flex-1 px-3 py-3 rounded-xl text-white font-bold text-sm whitespace-nowrap transition-all flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-[0.98] group"
           style={{ background: 'var(--accent)' }}
           onClick={onPlay}
         >
