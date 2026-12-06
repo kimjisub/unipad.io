@@ -9324,3 +9324,4 @@ snapshots:
   zod@4.6.7: {}
 
   zwitch@2.0.4: {}
+# Test only: a lockfile-only change runs the audit in Web checks. Reverted before merge.
