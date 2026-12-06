@@ -161,3 +161,34 @@ test('lint skips the browser failure evidence that a local browser test run leav
     assert.ok(await eslint.isPathIgnored(`${folder}trace/assets/index.js`), `pnpm lint must skip ${folder}`);
   }
 });
+
+test('Web checks audits only changed dependencies, and Dependency advisories audits main daily', () => {
+  const workflow = read('.github/workflows/ci.yml');
+  const checks = job(workflow, 'checks');
+  const triggers = workflow.slice(0, workflow.indexOf('\npermissions:'));
+  assert.doesNotMatch(triggers, /paths(-ignore)?:/, 'Web checks is required, so its triggers must not filter by path');
+  assert.match(checks, /uses: actions\/checkout@\S+ # v[\d.]+\n {8}with:\n {10}fetch-depth: 2\n/, 'the audit compares HEAD with its parent');
+  const audit = checks.slice(checks.indexOf('- name: Audit production dependencies'), checks.indexOf('- name: Type check'));
+  assert.ok(checks.indexOf(`uses: ${setupAction}`) < checks.indexOf('- name: Audit production dependencies'));
+  assert.match(audit, /if node scripts\/dependency-audit-skip\.mjs; then\n\s+exit 0\n\s+fi\n\s+pnpm audit --prod\n/);
+  assert.match(checks, /Dependency advisories/);
+
+  const advisories = read('.github/workflows/dependency-advisories.yml');
+  assert.match(advisories, /^name: Dependency advisories\n/);
+  assert.match(advisories, /\n {2}schedule:\n {4}- cron: '\d+ \d+ \* \* \*'\n/, 'runs once a day');
+  assert.match(advisories, /\n {2}workflow_dispatch:\n/);
+  for (const event of ['pull_request', 'push']) {
+    const start = advisories.indexOf(`\n  ${event}:\n`);
+    assert.ok(start >= 0, `${event} must trigger it`);
+    const block = advisories.slice(start + 1, start + 1 + advisories.slice(start + 1).search(/\n {2}\w|\n\n/));
+    for (const file of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) {
+      assert.ok(block.includes(`      - ${file}\n`), `${event} must run on ${file}`);
+    }
+  }
+  assert.match(advisories, /\n {6}- uses: \.\/\.github\/actions\/setup-web\n {6}- name: Audit production dependencies\n {8}run: pnpm audit --prod\n/);
+  assert.doesNotMatch(advisories, /secrets\.|continue-on-error|pull_request_target|run: .*--json/);
+  const { pnpm } = JSON.parse(read('package.json'));
+  for (const cve of pnpm.auditConfig.ignoreCves) {
+    assert.ok(advisories.includes(cve), `${cve} must keep its reason beside the daily audit`);
+  }
+});
