@@ -45,9 +45,9 @@ for (const [locale, copy] of Object.entries(COPY)) {
           await page.addStyleTag({ content: `html { font-size: ${textPercent}% !important; }` });
           await resize(page, screen);
           await expect(store.getByRole('heading', { level: 3 })).toHaveText('Plain Pack');
-          await info.attach(`store-${locale}-${screen.width}x${screen.height}-${textPercent}`, {
-            body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',
-          });
+          const name = `store-${locale}-${screen.width}x${screen.height}-${textPercent}`;
+          const shot = await page.screenshot({ path: info.outputPath(`${name}.png`), animations: 'disabled' });
+          await info.attach(name, { body: shot, contentType: 'image/png' });
 
           const note = store.getByText(copy.noFeatures, { exact: true });
           await expect(note).toBeVisible();
@@ -55,6 +55,8 @@ for (const [locale, copy] of Object.entries(COPY)) {
             .map(name => store.getByRole('button', { name, exact: true }));
           for (const chip of chips) await expect(chip).toBeVisible();
 
+          // Larger text may move the sort pair onto a second line, but no chip may break its label,
+          // leave the row or the screen, or cover another chip.
           const row = await chips[0].evaluate(element => {
             const { left, right } = element.parentElement!.getBoundingClientRect();
             return { left, right };
@@ -62,11 +64,16 @@ for (const [locale, copy] of Object.entries(COPY)) {
           const measured = await boxes(chips);
           for (const [i, box] of measured.entries()) {
             expect(box.clipped, `${box.text} is cut off`).toBe(false);
+            expect(box.bottom - box.top, `${box.text} keeps its label on one line`).toBe(measured[0].bottom - measured[0].top);
             expect(box.left, `${box.text} starts inside the chip row`).toBeGreaterThanOrEqual(row.left);
             expect(box.right, `${box.text} ends inside the chip row`).toBeLessThanOrEqual(row.right);
-            expect(box.top, `${box.text} stays on the chip line`).toBe(measured[0].top);
-            if (i) expect(box.left, `${box.text} does not overlap ${measured[i - 1].text}`).toBeGreaterThanOrEqual(measured[i - 1].right);
+            expect(box.right, `${box.text} ends on the screen`).toBeLessThanOrEqual(screen.width);
+            for (const other of measured.slice(0, i)) {
+              const apart = box.left >= other.right || box.right <= other.left || box.top >= other.bottom || box.bottom <= other.top;
+              expect(apart, `${box.text} does not cover ${other.text}`).toBe(true);
+            }
           }
+          expect(measured[4].top, 'the sort chips stay together').toBe(measured[3].top);
           const noteBox = await note.evaluate(element => {
             const { left, right } = element.getBoundingClientRect();
             const parent = element.parentElement!.getBoundingClientRect();
@@ -74,6 +81,7 @@ for (const [locale, copy] of Object.entries(COPY)) {
           });
           expect(noteBox.left).toBeGreaterThanOrEqual(noteBox.parentLeft);
           expect(noteBox.right).toBeLessThanOrEqual(noteBox.parentRight);
+          expect(noteBox.right, 'the note ends on the screen').toBeLessThanOrEqual(screen.width);
 
           await chips[2].click();
           await expect(chips[2]).toHaveClass(/text-\[var\(--secondary\)\]/);

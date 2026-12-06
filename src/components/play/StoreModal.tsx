@@ -316,13 +316,15 @@ export function StoreModal({
                 placeholder={t('searchPlaceholder')}
                 className="w-full px-3 py-1.5 rounded-lg bg-white/[0.04] text-xs text-white placeholder:text-white/25 outline-none border border-transparent focus:border-accent/30 focus:bg-white/[0.07] transition-colors"
               />
-              <div className="flex gap-1">
+              {/* Larger text wraps the sort pair, kept together at the right, onto its own line. */}
+              <div className="flex flex-wrap gap-1">
                 <FilterChip active={filter === 'all'} onClick={() => setFilter('all')}>{t('filterAll')}</FilterChip>
                 <FilterChip active={filter === 'led'} onClick={() => setFilter('led')} color="green">{tBadge('led')}</FilterChip>
-                <FilterChip active={filter === 'autoplay'} onClick={() => setFilter('autoplay')} color="secondary">AP</FilterChip>
-                <div className="flex-1" />
-                <FilterChip active={sort === 'downloads'} onClick={() => setSort('downloads')}>DL</FilterChip>
-                <FilterChip active={sort === 'title'} onClick={() => setSort('title')}>{t('sortAZ')}</FilterChip>
+                <FilterChip active={filter === 'autoplay'} onClick={() => setFilter('autoplay')} color="secondary">{tBadge('autoPlay')}</FilterChip>
+                <div className="ml-auto flex gap-1">
+                  <FilterChip active={sort === 'downloads'} onClick={() => setSort('downloads')}>DL</FilterChip>
+                  <FilterChip active={sort === 'title'} onClick={() => setSort('title')}>{t('sortAZ')}</FilterChip>
+                </div>
               </div>
                   </div>
 
@@ -541,7 +543,7 @@ function FilterChip({
 
   return (
     <button
-      className={`px-2.5 py-1 rounded-lg text-[10px] font-medium transition-all border ${
+      className={`px-2.5 py-1 rounded-lg text-[10px] font-medium whitespace-nowrap transition-all border ${
         active ? activeClass : 'bg-white/[0.04] text-white/45 border-transparent hover:bg-white/[0.08]'
       }`}
       onClick={onClick}
