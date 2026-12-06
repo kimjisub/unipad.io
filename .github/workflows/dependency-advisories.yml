@@ -1,0 +1,55 @@
+name: Dependency advisories
+
+# Fails on any known vulnerability in the production dependencies. It runs daily on main, by
+# hand, and on pull requests and pushes to main that change the dependency files, so a newly
+# published advisory fails this one workflow instead of every unrelated pull request. Web checks
+# runs the same audit itself only when a change touches these files (scripts/dependency-audit-skip.mjs).
+#
+# The CVEs ignored in package.json (pnpm.auditConfig.ignoreCves) apply to both audits and have
+# no fix reachable today:
+# - CVE-2026-101915, CVE-2026-101916 (@grpc/grpc-js): firebase, up to 13.0.0, pins
+#   ~1.9.0 through @firebase/firestore, and the site never imports Firestore.
+# - CVE-2026-112366 (picomatch <= 4.0.7, no patched release yet): reached only through
+#   next-intl -> @parcel/watcher, which next-intl loads for its experimental message
+#   extraction (off here) and feeds fixed ignore globs, never visitor input.
+# Drop an entry once its upgrade path exists. The verdict is the exit code of `pnpm audit`:
+# its summary line and --json output also count the ignored advisories.
+on:
+  schedule:
+    - cron: '17 21 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/dependency-advisories.yml
+  push:
+    branches: [main]
+    paths:
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/dependency-advisories.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-advisories-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Audit production dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Name the initial branch for checkout
+        run: git config --global init.defaultBranch main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-web
+      - name: Audit production dependencies
+        run: pnpm audit --prod
