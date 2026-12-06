@@ -22,6 +22,7 @@ on:
         options:
           - home-analytics
           - multi-touch-edge
+          - multi-touch-together
           - playback-preferences
 
 permissions:
@@ -66,7 +67,7 @@ jobs:
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Expected a full lowercase commit SHA'; exit 1; }
           [[ "$COMPARISON" != true ]] || { echo 'Choose isolation or audio comparison, not both'; exit 1; }
           case "$ISOLATED_CASE" in
-            ''|home-analytics|multi-touch-edge|playback-preferences) ;;
+            ''|home-analytics|multi-touch-edge|multi-touch-together|playback-preferences) ;;
             *) echo 'Unknown isolated case'; exit 1 ;;
           esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -144,6 +145,10 @@ jobs:
               'multi-touch-edge' {
                 $testFile = 'e2e/multi-touch.spec.ts'
                 $testTitle = 'phone: multi-touch \(DOM pointer supplement\).*I a finger held on the edge beside the pads makes no sound and leaves other fingers playing'
+              }
+              'multi-touch-together' {
+                $testFile = 'e2e/multi-touch.spec.ts'
+                $testTitle = 'phone: multi-touch \(DOM pointer supplement\).*A two pads pressed together both sound and light'
               }
               'playback-preferences' {
                 $testFile = 'e2e/playback-settings.spec.ts'

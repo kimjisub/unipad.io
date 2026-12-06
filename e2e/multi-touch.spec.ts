@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import type { Page, TestInfo } from '@playwright/test';
-import { test, expect, expectPads } from './browser';
+import { test, expect, expectAudioOutputRunning, expectPads } from './browser';
 import { lit, pad, point, slideAcrossPads, touch as browserTouch, touchScreens, type Contact } from './touch';
 import { pointerTouch, type TouchInput } from './pointer-touch';
 
@@ -20,6 +20,18 @@ async function load(page: Page) {
   await expectPads(page);
   await expect.poll(() => page.evaluate(() => window.browserProbe.audio.decoded.length)).toBe(1);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  // A touch on pads whose audio output has not run yet only prepares it: it lights and sounds
+  // nothing until lifted (first-touch-audio.spec.ts). Every check here starts with fingers that
+  // sound, so wait until the output runs. On a busy machine Firefox has started it after the pads.
+  await expectAudioOutputRunning(page);
+}
+
+/** What the page played when a check fails: whether the output ran, and every sound started and stopped. */
+async function audioRecord(page: Page) {
+  return page.evaluate(() => {
+    const { outputState, outputSamplesSinceStart, decoded, starts, stops } = window.browserProbe.audio;
+    return { outputState: outputState(), outputSamplesSinceStart: outputSamplesSinceStart(), decoded, starts, stops };
+  });
 }
 
 async function contacts(page: Page, positions: string[]) {
@@ -52,6 +64,11 @@ for (const screen of touchScreens) for (const mode of ['browser touch', 'DOM poi
       info.annotations.push({ type: 'input-evidence', description: mode === 'browser touch'
         ? 'Browser touch-to-pointer dispatch; not physical fingers. Visibility and blur steps are synthetic.'
         : 'Untrusted DOM PointerEvents; capture is modeled. No browser gesture, touch conversion, user activation or native capture coverage.' });
+    });
+    test.afterEach(async ({ page }, info) => {
+      if (info.status === info.expectedStatus || page.isClosed()) return;
+      const record = await audioRecord(page).catch((error: unknown) => ({ unreadable: String(error) }));
+      await info.attach('audio-at-failure', { body: JSON.stringify(record, null, 2), contentType: 'application/json' });
     });
     async function session(page: Page): Promise<TouchInput> {
       if (mode === 'DOM pointer supplement') return pointerTouch(page);
