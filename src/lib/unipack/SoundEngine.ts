@@ -17,6 +17,12 @@ import { soundByNum } from './soundQueue';
 /** Web-only decode scheduling; admission and its shared limits stay unchanged. */
 const DECODE_BATCH_SIZE = 10;
 const DECODE_BATCH_COST = PACK_AUDIO_LIMIT / BigInt(4);
+/**
+ * How long a press may play while the start a Firefox tap asked for is still pending. Firefox
+ * honours that start at once (the tap activated the page); one still pending this long is not
+ * coming, and the first touch prepares the output instead.
+ */
+export const TAP_START_LIMIT_MS = 3000;
 
 /** The input name auto play holds pads with, apart from the player's pointers, keys and launchpad. */
 export const AUTO_PLAY_INPUT = 'autoplay';
@@ -66,6 +72,8 @@ export class SoundEngine {
   /** A start the player asked for prepares the audio itself meanwhile; presses do not ask again. */
   holdGestureResume = false;
   private ran = false;
+  /** Until when a press may play while the start a Firefox tap asked for is pending (`Date.now()`). */
+  private tapStartUntil = 0;
 
   constructor(
     unipack: UniPackData,
@@ -78,7 +86,7 @@ export class SoundEngine {
     this.setChain = setChain;
     this.onLoadProgress = onLoadProgress;
 
-    const { context, ready, started } = takeAudioContext();
+    const { context, ready, started, tapStarts } = takeAudioContext();
     this.audioContext = context;
     // A context the opening tap started has run, even while it is parked.
     this.ran = started || context.state === 'running';
@@ -96,7 +104,11 @@ export class SoundEngine {
     // it suspended. Resume on the next gesture until it is running.
     const start = () => (typeof document !== 'undefined' && document.hidden
       ? this.setSuspended(true) : this.resume());
-    void (ready ? this.afterParking(ready, start) : start()).catch(() => {});
+    const starting = (ready ? this.afterParking(ready, start) : start()).catch(() => {});
+    if (tapStarts) {
+      this.tapStartUntil = Date.now() + TAP_START_LIMIT_MS;
+      void starting.then(() => { this.tapStartUntil = 0; });
+    }
     if (typeof document !== 'undefined') {
       const resumeOnGesture = (event: Event) => {
         if (this.visibilitySuspended || this.holdGestureResume || (fingerGoingDown(event) && !this.hasRun)) return;
@@ -294,6 +306,17 @@ export class SoundEngine {
   get hasRun(): boolean {
     this.noteRunning();
     return this.ran;
+  }
+
+  /**
+   * A tap opened this pack and the first resume it asked for has not settled yet (Firefox, whose
+   * opening tap lets the pack start its own context): the output is about to run without another
+   * tap, so a press meanwhile plays as the output starts rather than being held to prepare it. A
+   * start that settles without running, or is still pending after `TAP_START_LIMIT_MS`, leaves the
+   * output to the player's next tap.
+   */
+  get startingFromTap(): boolean {
+    return this.tapStartUntil !== 0 && Date.now() < this.tapStartUntil;
   }
 
   private noteRunning(): void {

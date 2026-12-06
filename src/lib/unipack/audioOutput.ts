@@ -31,6 +31,8 @@ interface PreparedContext {
 }
 
 let prepared: PreparedContext | null = null;
+/** Firefox: a tap opened the next pack, and its context starts without another one. */
+let tappedWithoutContext = false;
 
 /**
  * Safari on iPhone and iPad starts an AudioContext only inside a tap or a click: not when a touch
@@ -39,13 +41,23 @@ let prepared: PreparedContext | null = null;
  * tap. Call this synchronously from the tap that opens a pack (before any await): it starts the
  * context the next pack takes and parks it suspended until then. A context started once in a tap
  * resumes later without one.
+ *
+ * `fromTap` is false for a pack that opens without one (its address restored after a reload, a
+ * shared code opening a pack already saved, a dropped file): nothing then tells the next pack that
+ * Firefox will start its audio, and a call without a tap leaves an earlier tap's mark in place.
  */
-export function prepareAudioContext(): void {
+export function prepareAudioContext(fromTap: boolean): void {
   if (typeof AudioContext === 'undefined') return;
   // Firefox retains the opening click's activation across file reads. Let the pack start its
   // context once: warming and parking it here adds an unnecessary native stop/restart.
   // Firefox on iOS identifies as FxiOS and uses WebKit, so it still needs the tap preparation.
-  if (typeof navigator !== 'undefined' && /\bFirefox\//.test(navigator.userAgent)) return;
+  if (typeof navigator !== 'undefined' && /\bFirefox\//.test(navigator.userAgent)) {
+    // A tap that opens no pack (the file chooser cancelled, a file refused) leaves its mark for the
+    // next pack opened in this page. Firefox lets a page start audio once a tap has activated it, so
+    // that pack starts its output by itself anyway; the time limit in `SoundEngine` covers the rest.
+    if (fromTap) tappedWithoutContext = true;
+    return;
+  }
   const entry = prepared ??= { context: createAudioContext(), parking: null, started: false };
   const { context } = entry;
   if (context.state === 'running') return;
@@ -58,11 +70,15 @@ export function prepareAudioContext(): void {
 /**
  * The context a pack's sounds play through: the one a tap prepared, or a new one. `ready` settles
  * once a parking suspension still in flight has finished, so a resume requested after it sticks.
- * `started` once the tap that prepared it started it.
+ * `started` once the tap that prepared it started it. `tapStarts` when a tap opened the pack in
+ * Firefox, which prepares nothing: the pack's own first resume starts the new context without
+ * another tap.
  */
-export function takeAudioContext(): { context: AudioContext; ready: Promise<void> | null; started: boolean } {
+export function takeAudioContext(): { context: AudioContext; ready: Promise<void> | null; started: boolean; tapStarts: boolean } {
   const entry = prepared;
+  const tapStarts = tappedWithoutContext;
   prepared = null;
-  if (!entry) return { context: createAudioContext(), ready: null, started: false };
-  return { context: entry.context, ready: entry.parking, started: entry.started };
+  tappedWithoutContext = false;
+  if (!entry) return { context: createAudioContext(), ready: null, started: false, tapStarts };
+  return { context: entry.context, ready: entry.parking, started: entry.started, tapStarts: false };
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { prepareAudioContext, takeAudioContext } from './audioOutput';
-import { SoundEngine } from './SoundEngine';
+import { SoundEngine, TAP_START_LIMIT_MS } from './SoundEngine';
 import { installAudioContext, parseWithLeds } from './testUtils';
 
 /** Fails a wait that never ends instead of hanging the run; it is not a timing condition. */
@@ -101,7 +101,7 @@ function installWebKitContext(t: TestContext, options: { holdParking?: boolean; 
 for (const userAgent of ['Safari/605.1.15', 'FxiOS/145.0 Mobile/15E148 Safari/605.1.15']) test(`a pack opened by a tap plays from its first press after file reads (${userAgent})`, async t => {
   const { made, tap, nextChange } = installWebKitContext(t, { userAgent });
   const pack = await parseWithLeds({});
-  tap(prepareAudioContext);
+  tap(() => prepareAudioContext(true));
   assert.equal(made.length, 1, 'the opening tap starts a context');
   assert.equal(made[0].state, 'running', 'started inside the tap');
   await nextChange(made[0], 'suspended');
@@ -119,7 +119,7 @@ test('a pack taking the context while it is being parked does not report an inte
   const { made, tap, nextChange, parkingStarted, releaseParking } =
     installWebKitContext(t, { holdParking: true, lateStateChange: true });
   const pack = await parseWithLeds({});
-  tap(prepareAudioContext);
+  tap(() => prepareAudioContext(true));
   await parkingStarted();
   assert.equal(made[0].state, 'running', 'parking has started but not finished');
 
@@ -139,10 +139,10 @@ test('a context a tap started for a file that did not open is the one the next p
   const { made, tap, nextChange } = installWebKitContext(t);
   const pack = await parseWithLeds({});
   // The import button's tap; the chosen file is then rejected, so no pack takes the context.
-  tap(prepareAudioContext);
+  tap(() => prepareAudioContext(true));
   await nextChange(made[0], 'suspended');
 
-  tap(prepareAudioContext);
+  tap(() => prepareAudioContext(true));
   assert.equal(made.length, 1, 'the next opening tap reuses the context left by the rejected file');
   await nextChange(made[0], 'suspended');
 
@@ -162,11 +162,123 @@ test('Firefox opens a pack without depending on a parked output restarting', asy
     stickyActivation: true, stalledRestart: true,
   });
   const pack = await parseWithLeds({});
-  tap(prepareAudioContext);
+  tap(() => prepareAudioContext(true));
   // The file is read after the click, so preparation and any parking have settled first.
   await new Promise<void>(done => setImmediate(done));
   const engine = new SoundEngine(pack, () => 0, () => {});
   t.after(() => engine.destroy());
   await new Promise<void>(done => setImmediate(done));
   assert.equal(engine.context.state, 'running', 'ready for the first pad without another click');
+});
+
+/**
+ * Firefox, where the opening tap prepares nothing and the pack's own first resume starts its
+ * context: each resume waits until the test answers it.
+ */
+function installFirefoxContext(t: TestContext) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Mozilla/5.0 (Android 14; Mobile; rv:145.0) Gecko/145.0 Firefox/145.0' } });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'navigator', original);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  });
+  const replies: { settle: (outcome: 'run' | 'refuse') => void }[] = [];
+  class FirefoxContext {
+    state: AudioContextState = 'suspended';
+    destination = {};
+    onstatechange: (() => void) | null = null;
+    createGain() { return { gain: { value: 1 }, connect() {} }; }
+    resume() {
+      return new Promise<void>((resolve, reject) => {
+        replies.push({ settle: outcome => {
+          if (outcome === 'refuse') { reject(new Error('NotAllowedError')); return; }
+          this.state = 'running';
+          this.onstatechange?.();
+          resolve();
+        } });
+      });
+    }
+    async suspend() { this.state = 'suspended'; }
+    close() { this.state = 'closed'; }
+  }
+  installAudioContext(t, FirefoxContext);
+  /** Answers the resumes asked so far and waits for their reactions. */
+  const answer = async (outcome: 'run' | 'refuse') => {
+    for (const reply of replies.splice(0)) reply.settle(outcome);
+    await new Promise<void>(done => setImmediate(done));
+  };
+  return { replies, answer };
+}
+
+test('Firefox: a pack a tap opened is starting from that tap until its first resume settles', async t => {
+  const { replies, answer } = installFirefoxContext(t);
+  const pack = await parseWithLeds({});
+  prepareAudioContext(true);
+  const engine = new SoundEngine(pack, () => 0, () => {});
+  t.after(() => engine.destroy());
+  assert.equal(replies.length, 1, 'the pack asks once to start its output');
+  assert.equal(engine.context.state, 'suspended');
+  assert.equal(engine.startingFromTap, true, 'a press while the output starts is not held to prepare it');
+  await answer('run');
+  assert.equal(engine.startingFromTap, false);
+  assert.equal(engine.hasRun, true);
+});
+
+test('Firefox: a start a tap asked for that is refused leaves the output to the next tap', async t => {
+  const { answer } = installFirefoxContext(t);
+  const pack = await parseWithLeds({});
+  prepareAudioContext(true);
+  const engine = new SoundEngine(pack, () => 0, () => {});
+  t.after(() => engine.destroy());
+  assert.equal(engine.startingFromTap, true);
+  await answer('refuse');
+  assert.equal(engine.startingFromTap, false, 'the first touch prepares the output again');
+  assert.equal(engine.hasRun, false);
+});
+
+test('Firefox: a pack opened without a tap, or after the tap was taken, is not starting from a tap', async t => {
+  const { answer } = installFirefoxContext(t);
+  const pack = await parseWithLeds({});
+  // The app prepares the audio on these paths too, saying no tap opened the pack.
+  prepareAudioContext(false);
+  const direct = new SoundEngine(pack, () => 0, () => {});
+  t.after(() => direct.destroy());
+  assert.equal(direct.startingFromTap, false, 'an address opened directly or a reload');
+
+  prepareAudioContext(true);
+  const tapped = new SoundEngine(pack, () => 0, () => {});
+  t.after(() => tapped.destroy());
+  const next = new SoundEngine(pack, () => 0, () => {});
+  t.after(() => next.destroy());
+  assert.equal(tapped.startingFromTap, true);
+  assert.equal(next.startingFromTap, false, 'one tap counts for the one pack it opened');
+  await answer('run');
+});
+
+test('Firefox: the file read after the import tap keeps that tap for its pack', async t => {
+  const { answer } = installFirefoxContext(t);
+  const pack = await parseWithLeds({});
+  prepareAudioContext(true);
+  // The chosen file is read later, outside the tap, and prepares the audio once more.
+  prepareAudioContext(false);
+  const engine = new SoundEngine(pack, () => 0, () => {});
+  t.after(() => engine.destroy());
+  assert.equal(engine.startingFromTap, true);
+  await answer('run');
+});
+
+test('Firefox: a start a tap asked for that is still pending after the limit leaves the output to the next tap', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const { replies, answer } = installFirefoxContext(t);
+  const pack = await parseWithLeds({});
+  prepareAudioContext(true);
+  const engine = new SoundEngine(pack, () => 0, () => {});
+  t.after(() => engine.destroy());
+  t.mock.timers.tick(TAP_START_LIMIT_MS - 1);
+  assert.equal(engine.startingFromTap, true, 'still within the limit');
+  t.mock.timers.tick(1);
+  assert.equal(engine.startingFromTap, false, 'the first touch prepares the output again');
+  assert.equal(replies.length, 1, 'the start is still pending');
+  await answer('run');
+  assert.equal(engine.startingFromTap, false);
 });
