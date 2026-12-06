@@ -19,8 +19,8 @@ const screens = [{ width: 320, height: 640 }, { width: 360, height: 600 }];
 /** The chip's own text box: the label must not spill out of it or past its neighbours. */
 async function boxes(chips: Locator[]) {
   return Promise.all(chips.map(chip => chip.evaluate(element => {
-    const { left, right, top, bottom } = element.getBoundingClientRect();
-    return { left, right, top, bottom, clipped: element.scrollWidth > element.clientWidth, text: element.textContent };
+    const { left, right, top, bottom, height } = element.getBoundingClientRect();
+    return { left, right, top, bottom, height, clipped: element.scrollWidth > element.clientWidth, text: element.textContent };
   })));
 }
 
@@ -64,7 +64,8 @@ for (const [locale, copy] of Object.entries(COPY)) {
           const measured = await boxes(chips);
           for (const [i, box] of measured.entries()) {
             expect(box.clipped, `${box.text} is cut off`).toBe(false);
-            expect(box.bottom - box.top, `${box.text} keeps its label on one line`).toBe(measured[0].bottom - measured[0].top);
+            // A label broken onto two lines doubles the chip's height; allow only sub-pixel rounding.
+            expect(box.height, `${box.text} keeps its label on one line`).toBeCloseTo(measured[0].height, 1);
             expect(box.left, `${box.text} starts inside the chip row`).toBeGreaterThanOrEqual(row.left);
             expect(box.right, `${box.text} ends inside the chip row`).toBeLessThanOrEqual(row.right);
             expect(box.right, `${box.text} ends on the screen`).toBeLessThanOrEqual(screen.width);
@@ -73,7 +74,7 @@ for (const [locale, copy] of Object.entries(COPY)) {
               expect(apart, `${box.text} does not cover ${other.text}`).toBe(true);
             }
           }
-          expect(measured[4].top, 'the sort chips stay together').toBe(measured[3].top);
+          expect(measured[4].top, 'the sort chips stay together').toBeCloseTo(measured[3].top, 1);
           const noteBox = await note.evaluate(element => {
             const { left, right } = element.getBoundingClientRect();
             const parent = element.parentElement!.getBoundingClientRect();
