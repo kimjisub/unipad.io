@@ -35,7 +35,7 @@ function mount(values = {}, failed = false, overrides = {}) {
   return { view, release };
 }
 function choose(view, method) {
-  fireEvent.click(view.getByRole('button', { name: /^(Title|Producer|Date)$/ }));
+  fireEvent.click(view.getByRole('button', { name: /^(sortTitle|sortProducer|sortDateAdded)$/ }));
   fireEvent.click(view.getAllByRole('button', { name: method, exact: true }).at(-1));
 }
 afterEach(() => {
@@ -59,7 +59,7 @@ for (const [method, asc, expected] of cases) {
     assert.deepEqual(writes, [], 'mount must not overwrite saved sorting while reads are pending');
     await flush(release);
     assert.deepEqual(rows(view), expected);
-    assert.ok(view.getByRole('button', { name: method[0].toUpperCase() + method.slice(1), exact: true }));
+    assert.ok(view.getByRole('button', { name: { title: 'sortTitle', producer: 'sortProducer', date: 'sortDateAdded' }[method], exact: true }));
     assert.ok(view.getByRole('button', { name: asc ? 'sortAscending' : 'sortDescending' }));
     assert.deepEqual(Object.fromEntries(storage), values);
     assert.deepEqual(writes, [], 'restoration itself must not save');
@@ -69,7 +69,7 @@ for (const [method, asc, expected] of cases) {
 for (const action of ['method', 'direction']) {
   test(`a ${action} change during restoration wins over the late saved value`, async () => {
     const { view, release } = mount({ sortMethod: 'producer', sortOrder: 'false' });
-    if (action === 'method') choose(view, 'Title');
+    if (action === 'method') choose(view, 'sortTitle');
     else fireEvent.click(view.getByRole('button', { name: 'sortDescending' }));
     assert.deepEqual(rows(view), action === 'method' ? ['favorite', 'a', 'b', 'c'] : ['favorite', 'c', 'a', 'b']);
     await flush(release);
@@ -129,7 +129,7 @@ test('list shortcuts work from the moment restored rows appear', async () => {
 test('changes after restoration are saved and survive a remount', async () => {
   const { view, release } = mount({ sortMethod: 'producer', sortOrder: 'false' });
   await flush(release);
-  choose(view, 'Title');
+  choose(view, 'sortTitle');
   fireEvent.click(view.getByRole('button', { name: 'sortAscending' }));
   await flush();
   assert.deepEqual(Object.fromEntries(storage), { sortMethod: 'title', sortOrder: 'false' });
@@ -151,7 +151,7 @@ for (const [name, values, failed] of [
     assert.deepEqual(Object.fromEntries(storage), values);
     assert.deepEqual(writes, []);
     // A read failure does not disable later user changes.
-    choose(view, 'Title');
+    choose(view, 'sortTitle');
     await flush();
     assert.deepEqual(Object.fromEntries(storage), { sortMethod: 'title', sortOrder: 'true' });
   });

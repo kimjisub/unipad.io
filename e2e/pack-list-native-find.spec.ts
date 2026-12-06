@@ -35,6 +35,7 @@ for (const [locale, word] of [['en-US', 'Play'], ['ko-KR', '재생']]) {
             const row = element?.closest('[data-pack-id]');
             found.push({
               text: selection.toString(), row: row?.getAttribute('data-pack-id') ?? null,
+              flag: Boolean(element?.closest('[data-pack-id] > [aria-hidden]')),
               selected: row?.getAttribute('aria-selected') ?? null,
               opacity: element ? getComputedStyle(element).opacity : null,
               visibility: element ? getComputedStyle(element).visibility : null,
@@ -48,7 +49,10 @@ for (const [locale, word] of [['en-US', 'Play'], ['ko-KR', '재생']]) {
         await info.attach(`native-find-${selectedId}-screen`, {
           body: await page.screenshot(), contentType: 'image/png',
         });
-        expect(matches.filter(match => match.row)).toEqual([
+        // The visible Autoplay badge in each row also contains the word; only hidden text must never match.
+        const rowMatches = matches.filter(match => match.row);
+        expect(rowMatches.every(match => match.opacity === '1' && match.visibility === 'visible'), JSON.stringify(rowMatches)).toBe(true);
+        expect(rowMatches.filter(match => match.flag)).toEqual([
           expect.objectContaining({ text: word, row: selectedId, selected: 'true', opacity: '1', visibility: 'visible' }),
         ]);
       }
