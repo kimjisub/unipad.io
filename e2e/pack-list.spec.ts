@@ -35,8 +35,8 @@ const sortCases = [
   ['Title', false, ['Favorite', 'Charlie', 'Bravo', 'Alpha']],
   ['Producer', true, ['Favorite', 'Bravo', 'Charlie', 'Alpha']],
   ['Producer', false, ['Favorite', 'Alpha', 'Charlie', 'Bravo']],
-  ['Date', true, ['Favorite', 'Charlie', 'Alpha', 'Bravo']],
-  ['Date', false, ['Favorite', 'Bravo', 'Alpha', 'Charlie']],
+  ['Date added', true, ['Favorite', 'Charlie', 'Alpha', 'Bravo']],
+  ['Date added', false, ['Favorite', 'Bravo', 'Alpha', 'Charlie']],
 ] as const;
 
 /**
@@ -112,14 +112,14 @@ for (const [method, ascending, titles] of sortCases) {
     });
     await page.reload();
     await expectSavedPackListCount(page, list(page).getByRole('option'), 4);
-    await page.getByRole('button', { name: /^(Title|Producer|Date)$/ }).click();
+    await page.getByRole('button', { name: /^(Title|Producer|Date added)$/ }).click();
     await page.getByRole('button', { name: method, exact: true }).last().click();
-    if (ascending === (method === 'Date')) {
+    if (ascending === (method === 'Date added')) {
       await page.getByRole('button', { name: /^Sort (ascending|descending)$/ }).click();
     }
     const expectedRows = titles.map(title => `${title} by ${{ Favorite: 'Zulu', Alpha: 'Charlie', Bravo: 'Alpha', Charlie: 'Bravo' }[title]}`);
     const readSettings = () => readSortSettings(page);
-    const expectedSettings = { sortMethod: method.toLowerCase(), sortOrder: String(ascending) };
+    const expectedSettings = { sortMethod: method === 'Date added' ? 'date' : method.toLowerCase(), sortOrder: String(ascending) };
     const rowLabels = () => list(page).getByRole('option').evaluateAll(rows => rows.map(row => row.getAttribute('aria-label')));
     await expect.poll(readSettings).toEqual(expectedSettings);
     for (const step of ['reload', 'reentry']) {
@@ -147,7 +147,7 @@ test('list reentry first shows saved sorting when sort reads arrive after packs'
   ]);
   await page.reload();
   await expect(list(page).getByRole('option')).toHaveCount(4);
-  await page.getByRole('button', { name: /^(Title|Producer|Date)$/ }).click();
+  await page.getByRole('button', { name: /^(Title|Producer|Date added)$/ }).click();
   await page.getByRole('button', { name: 'Title', exact: true }).last().click();
   await expect.poll(() => readSortSettings(page)).toEqual({ sortMethod: 'title', sortOrder: 'true' });
   await page.addInitScript(() => {
@@ -186,7 +186,7 @@ test('list reentry first shows saved sorting when sort reads arrive after packs'
     await expect(page.locator('html')).toHaveAttribute('data-held-sort-reads', '2');
     // The toolbar needs the saved packs: its presence proves pack loading finished while
     // only the two native sort responses are held. No clock or timeout is changed.
-    await expect(page.getByRole('button', { name: 'Date', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Date added', exact: true })).toBeVisible();
     await info.attach('pending-sort-reads', { body: await page.screenshot(), contentType: 'image/png' });
     await page.evaluate(() => window.dispatchEvent(new Event('release-sort-reads')));
     await expect(page.getByRole('button', { name: 'Title', exact: true })).toBeVisible();

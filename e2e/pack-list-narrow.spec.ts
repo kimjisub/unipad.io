@@ -3,7 +3,7 @@ import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { test, expect, expectPads } from './browser';
 import { connectStore, startEachPageOnSocket } from './database';
 import { measureElements, measureReachability, reachable, resize } from './layout';
-import { expectSavedPackCount, importSavedPack, savedRecords } from './saved-packs';
+import { expectSavedPackCount, importSavedPack, savedRecords, seedSavedPacks } from './saved-packs';
 
 const viewports = [{ width: 320, height: 568 }, { width: 375, height: 667 }, { width: 430, height: 932 }];
 // Phone widths, then the wider ones where the store number and the language decide when the buttons wrap.
@@ -13,8 +13,8 @@ const widths = [
 ];
 
 const locales = [
-  { locale: 'en-US', search: 'Search unipacks', ascending: 'Sort ascending', descending: 'Sort descending', theme: 'Theme', store: 'Store', play: 'Play' },
-  { locale: 'ko-KR', search: '유니팩 검색', ascending: '오름차순 정렬', descending: '내림차순 정렬', theme: '테마', store: '스토어', play: '재생' },
+  { locale: 'en-US', sort: ['Title', 'Producer', 'Date added'], import: '+ Import', search: 'Search unipacks', ascending: 'Sort ascending', descending: 'Sort descending', theme: 'Theme', store: 'Store', play: 'Play' },
+  { locale: 'ko-KR', sort: ['제목', '제작자', '추가한 날짜'], import: '+ 가져오기', search: '유니팩 검색', ascending: '오름차순 정렬', descending: '내림차순 정렬', theme: '테마', store: '스토어', play: '재생' },
 ] as const;
 
 const packTitle = 'Browser Test Pack';
@@ -24,13 +24,13 @@ const storeCount = 128;
 /** Every control in the bar, in reading order. */
 function bar(page: Page, text: (typeof locales)[number]) {
   return {
-    sort: page.getByRole('button', { name: /^(Title|Producer|Date)$/ }),
+    sort: page.getByRole('button', { name: new RegExp(`^(${text.sort.join('|')})$`) }),
     direction: page.getByRole('button', { name: new RegExp(`^(${text.ascending}|${text.descending})$`) }),
     search: page.getByRole('textbox', { name: text.search, exact: true }),
     theme: page.getByRole('button', { name: text.theme, exact: true }),
     // The empty list shows its own store button further down the page.
     store: page.getByRole('button', { name: new RegExp(`^${text.store}`) }).first(),
-    import: page.getByRole('button', { name: '+ Import', exact: true }),
+    import: page.getByRole('button', { name: text.import, exact: true }),
   };
 }
 
@@ -273,6 +273,147 @@ for (const text of locales) {
   test.describe(text.locale, () => {
     test.use({ locale: text.locale });
 
+    for (const viewport of [{ width: 844, height: 390 }, { width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+      test(`localized pack labels fit ${viewport.width}x${viewport.height}`, async ({ page }, testInfo) => {
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await resize(page, viewport);
+        await page.goto('/play');
+        const korean = text.locale === 'ko-KR';
+        const hint = page.getByText(korean
+          ? '런치패드가 없어도 키보드나 화면의 패드를 눌러 연주할 수 있어요.'
+          : 'No Launchpad? Play with your keyboard or click the pads.', { exact: true });
+        await expect(hint).toBeVisible();
+        await testInfo.attach('empty-screen', { body: await page.screenshot(), contentType: 'image/png' });
+        const wordBreak = await hint.evaluate(el => getComputedStyle(el).wordBreak);
+        await seedSavedPacks(page, [{ id: 'labels', title: 'A long pack title for the list', producerName: 'UniPad', addedAt: 1 }]);
+        await page.reload();
+        const row = page.getByRole('option');
+        await expect(row).toHaveCount(1);
+        await row.click();
+        await expect(row).toHaveAttribute('aria-selected', 'true');
+        await testInfo.attach('selected-screen', { body: await page.screenshot(), contentType: 'image/png' });
+        expect(wordBreak).toBe(korean ? 'keep-all' : 'normal');
+        const autoplay = korean ? '자동재생' : 'Autoplay';
+        const badge = row.getByText(autoplay, { exact: true });
+        await expect(badge).toBeVisible();
+        await expect(badge).toHaveCSS('font-size', '11px');
+        await expect(row.getByText('LED', { exact: true })).toHaveCSS('font-size', '11px');
+        const bounds = await row.evaluate((el, label) => {
+          const rowBox = el.getBoundingClientRect();
+          // A wrapper range also counts its dot and nested span as separate rectangles.
+          const badge = [...el.querySelectorAll('span')].find(span => span.childElementCount === 0 && span.textContent === label)!;
+          const box = badge.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(badge);
+          return { height: rowBox.height, inside: box.left >= rowBox.left && box.right <= rowBox.right
+            && box.top >= rowBox.top && box.bottom <= rowBox.bottom, lines: range.getClientRects().length,
+          color: getComputedStyle(badge).color };
+        }, autoplay);
+        expect(bounds.height).toBe(72);
+        expect(bounds.inside).toBe(true);
+        expect(bounds.lines).toBe(1);
+        expect(bounds.color).not.toMatch(/^rgba/);
+        await expect(page.getByText(autoplay, { exact: true })).toHaveCount(2);
+        const labels = korean ? ['제목', '제작자', '추가한 날짜'] : ['Title', 'Producer', 'Date added'];
+        await page.getByRole('button', { name: labels[2], exact: true }).click();
+        for (const label of labels) {
+          await expect(page.getByRole('button', { name: label, exact: true }).last()).toBeInViewport();
+        }
+        await page.keyboard.press('Escape');
+        await expectFileChooser(page, page.getByRole('button', { name: korean ? '+ 가져오기' : '+ Import', exact: true }));
+      });
+    }
+
+    for (const textScale of [100, 125, 140, 150, 200]) {
+      test(`bookmarked pack feature labels fit at 320px with ${textScale}% text`, async ({ page }, testInfo) => {
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await resize(page, { width: 320, height: 640 });
+        await page.goto('/play');
+        await seedSavedPacks(page, [{ id: 'labels', title: 'Selected pack', producerName: 'UniPad', addedAt: 1, bookmark: true }]);
+        await page.reload();
+        await page.addStyleTag({ content: `html { font-size: ${textScale}% !important; }` });
+        const row = page.getByRole('option');
+        await row.click();
+        await expect(row).toHaveAttribute('aria-selected', 'true');
+        await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+        const measurements = await row.evaluate(el => {
+          const row = el.getBoundingClientRect();
+          // Creator names may intentionally use ellipsis; feature labels must remain whole.
+          const labels = [...el.querySelectorAll('span')].filter(span => span.childElementCount === 0 && !span.classList.contains('truncate'));
+          return labels.map(label => {
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            return { text: label.textContent, inside: [...range.getClientRects()].every(rect =>
+              rect.left >= row.left && rect.right <= row.right && rect.top >= row.top && rect.bottom <= row.bottom) };
+          });
+        });
+        for (const label of [row.locator('svg').last(), row.getByText('LED', { exact: true }), row.getByText(text.locale === 'ko-KR' ? '자동재생' : 'Autoplay', { exact: true })]) {
+          await label.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+          await expect(label).toBeInViewport({ ratio: 1 });
+        }
+        await testInfo.attach('bookmarked-pack', { body: await page.screenshot(), contentType: 'image/png' });
+        await testInfo.attach('feature-label-bounds', { body: JSON.stringify(measurements), contentType: 'application/json' });
+        expect(measurements.length).toBeGreaterThanOrEqual(3);
+        expect(measurements.every(label => label.inside), JSON.stringify(measurements)).toBe(true);
+        const bookmark = await row.locator('svg').last().boundingBox();
+        expect(bookmark!.width, 'bookmark retains its icon width').toBeGreaterThanOrEqual(12);
+        if (textScale === 100) expect((await row.boundingBox())!.height, 'default row height').toBe(72);
+      });
+    }
+
+    test('selected row play label fits the short list with 200% text', async ({ page, context }, testInfo) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await showStoreCount(page, context, text, () => importSavedPack(page, '/play'));
+      await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+      const row = page.getByRole('option');
+      if (await row.getAttribute('aria-selected') !== 'true') await row.click();
+      await resize(page, { width: 360, height: 600 });
+      await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+      // Measure before scrolling: the taller feature row must not move Play below the list.
+      const bounds = await row.getByText(text.play, { exact: true }).evaluate(el => {
+        const label = el.getBoundingClientRect();
+        const clips = [];
+        for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+          if (/auto|scroll|hidden|clip/.test(getComputedStyle(parent).overflowY)) {
+            const rect = parent.getBoundingClientRect();
+            clips.push({ top: rect.top, bottom: rect.bottom });
+          }
+        }
+        return { top: label.top, bottom: label.bottom, clips };
+      });
+      await testInfo.attach('selected-row-play', { body: await page.screenshot(), contentType: 'image/png' });
+      await testInfo.attach('play-label-bounds', { body: JSON.stringify(bounds), contentType: 'application/json' });
+      expect(bounds.clips.every(clip => bounds.top >= clip.top && bounds.bottom <= clip.bottom), JSON.stringify(bounds)).toBe(true);
+    });
+
+    test('empty actions stay within the list at 320px with 200% text', async ({ page }, testInfo) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await resize(page, { width: 320, height: 800 });
+      await page.goto('/play');
+      const korean = text.locale === 'ko-KR';
+      const importButton = page.getByRole('button', { name: korean ? '유니팩 가져오기' : 'Import UniPack', exact: true });
+      const browseButton = page.getByRole('button', { name: korean ? '스토어 열기' : 'Browse Store', exact: true });
+      await expect(importButton).toBeVisible();
+      await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+      const measurements = await importButton.evaluate(el => {
+        const list = el.closest('[role="listbox"]') ?? el.parentElement!.parentElement!.parentElement!;
+        const bounds = list.getBoundingClientRect();
+        return [...el.parentElement!.querySelectorAll('button')].map(button => {
+          const rect = button.getBoundingClientRect();
+          return { text: button.textContent, left: rect.left, right: rect.right,
+            inside: rect.left >= bounds.left && rect.right <= bounds.right };
+        });
+      });
+      // The empty screen is taller than this viewport at 200%; scroll before capturing.
+      await importButton.scrollIntoViewIfNeeded();
+      await testInfo.attach('empty-actions', { body: await page.screenshot(), contentType: 'image/png' });
+      await testInfo.attach('empty-action-bounds', { body: JSON.stringify(measurements), contentType: 'application/json' });
+      expect(measurements).toHaveLength(2);
+      expect(measurements.every(button => button.inside), JSON.stringify(measurements)).toBe(true);
+      await expectFileChooser(page, importButton);
+      await expectStoreOpens(page, browseButton);
+    });
+
     // One test per screen size, with the same checks. All three sizes in one test made about 25 browser
     // calls, and on a busy machine each took 0.3-4 s, which did not fit one test's time limit.
     for (const viewport of viewports) {
@@ -329,12 +470,12 @@ for (const text of locales) {
         await expect(row).toBeVisible();
 
         await controls.sort.click();
-        await page.getByRole('button', { name: 'Title', exact: true }).last().click();
+        await page.getByRole('button', { name: text.sort[0], exact: true }).last().click();
         const direction = await controls.direction.getAttribute('aria-label');
         await controls.direction.click();
         await expect(controls.direction).not.toHaveAttribute('aria-label', direction!);
         await controls.sort.click();
-        await page.getByRole('button', { name: 'Date', exact: true }).last().click();
+        await page.getByRole('button', { name: text.sort[2], exact: true }).last().click();
 
         await expectFileChooser(page, controls.theme);
         await expectStoreOpens(page, controls.store);
@@ -354,7 +495,12 @@ for (const text of locales) {
       await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
       await expectAllReachable(controls);
       expect((await controls.search.boundingBox())!.width, 'search box width').toBeGreaterThanOrEqual(224);
-      await expect(row).toBeInViewport({ ratio: 0.99 });
+      // A larger row scrolls within the list; its features must remain completely readable.
+      await expect(row).toBeInViewport();
+      for (const label of [row.getByText('LED', { exact: true }), row.getByText(text.locale === 'ko-KR' ? '자동재생' : 'Autoplay', { exact: true })]) {
+        await label.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+        await expect(label).toBeInViewport({ ratio: 1 });
+      }
     });
   });
 }
@@ -394,8 +540,10 @@ for (const text of locales) {
           await expect(play).toBeInViewport({ ratio: 1 });
           expect(state, `play at ${viewport.width}x${viewport.height}`).toEqual({ inside: true, pressable: true });
           expect(search!.width, 'search box width').toBeGreaterThanOrEqual(180);
-          expect(pack!.height, 'first pack height').toBe(72);
-          await expect(row).toBeInViewport({ ratio: 0.99 });
+          if (textScale === 100) expect(pack!.height, 'default first pack height').toBe(72);
+          else expect(pack!.height, 'enlarged row grows with its content').toBeGreaterThanOrEqual(72);
+          // Enlarged rows can scroll inside the list; their complete feature labels are checked above.
+          await expect(row).toBeInViewport({ ratio: textScale === 100 ? 0.99 : 0.1 });
         }
         // A visible button must actually open the pack and start sound from a pad.
         const decoded = await page.evaluate(() => window.browserProbe.audio.decoded.length);

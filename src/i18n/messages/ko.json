@@ -240,7 +240,7 @@
     },
     "badge": {
       "led": "LED",
-      "autoPlay": "오토플레이",
+      "autoPlay": "자동재생",
       "autoPlayShort": "AP"
     },
     "main": {
@@ -249,6 +249,10 @@
       "searchAriaLabel": "유니팩 검색",
       "sortAscending": "오름차순 정렬",
       "sortDescending": "내림차순 정렬",
+      "sortTitle": "제목",
+      "sortProducer": "제작자",
+      "sortDateAdded": "추가한 날짜",
+      "import": "가져오기",
       "packListAriaLabel": "유니팩 목록",
       "theme": "테마",
       "store": "스토어",
