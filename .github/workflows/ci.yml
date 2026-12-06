@@ -47,20 +47,26 @@ jobs:
     steps:
       - name: Name the initial branch for checkout
         run: git config --global init.defaultBranch main
+      # Two commits deep, so the audit step below can compare this commit with its parent.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
       - name: Record start time
         run: echo "CI_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup-web
-      # Fails on any known vulnerability in the production dependencies. The CVEs ignored in
-      # package.json (pnpm.auditConfig.ignoreCves) have no fix reachable today:
-      # - CVE-2026-101915, CVE-2026-101916 (@grpc/grpc-js): firebase, up to 13.0.0, pins
-      #   ~1.9.0 through @firebase/firestore, and the site never imports Firestore.
-      # - CVE-2026-112366 (picomatch <= 4.0.7, no patched release yet): reached only through
-      #   next-intl -> @parcel/watcher, which next-intl loads for its experimental message
-      #   extraction (off here) and feeds fixed ignore globs, never visitor input.
-      # Drop an entry once its upgrade path exists.
+      # Audits the production dependencies only when this change touches package.json,
+      # pnpm-lock.yaml or pnpm-workspace.yaml (a pull request against its base, a push to main
+      # against the previous commit), or when the changed files cannot be read. The daily
+      # Dependency advisories workflow runs the same audit on main, so a newly published
+      # advisory fails that workflow instead of every unrelated pull request. Both run
+      # `pnpm audit --prod` with the same ignores (package.json, pnpm.auditConfig.ignoreCves);
+      # why each one is ignored is written in .github/workflows/dependency-advisories.yml.
       - name: Audit production dependencies
-        run: pnpm audit --prod
+        run: |
+          if node scripts/dependency-audit-skip.mjs; then
+            exit 0
+          fi
+          pnpm audit --prod
       - name: Type check
         run: pnpm exec tsc --noEmit
       - name: Lint
