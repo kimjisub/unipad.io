@@ -70,7 +70,12 @@ in worker threads; `tsx` loads TypeScript imports in the existing `.mjs` tests.
 `pnpm test:unipack` remains available for a focused parser/player check.
 
 Every pull request (including drafts) runs the fixed **Web checks** job in
-**Web CI**: install, type check, lint, unit tests and build. A separate
+**Web CI**: install, type check, lint, unit tests and build. It runs the production
+dependency audit (`pnpm audit --prod`) only when the change touches `package.json`,
+`pnpm-lock.yaml` or `pnpm-workspace.yaml`, or when the changed files cannot be read; the
+step log says why it was skipped. The **Dependency advisories** workflow runs the same
+audit on `main` daily, by hand, and on changes to those files, so a newly published
+advisory fails that one workflow instead of every unrelated pull request. A separate
 **Browser playback tests** job builds with the browser-test configuration below and
 runs `e2e/play.spec.ts`, `e2e/offline-play.spec.ts`, `e2e/sound-formats.spec.ts`,
 `e2e/socket-failure-record.spec.ts`, `e2e/multi-touch.spec.ts`, `e2e/pad-layout.spec.ts`,
