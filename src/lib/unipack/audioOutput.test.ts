@@ -170,3 +170,85 @@ test('Firefox opens a pack without depending on a parked output restarting', asy
   await new Promise<void>(done => setImmediate(done));
   assert.equal(engine.context.state, 'running', 'ready for the first pad without another click');
 });
+
+/**
+ * Firefox, where the opening tap prepares nothing and the pack's own first resume starts its
+ * context: each resume waits until the test answers it.
+ */
+function installFirefoxContext(t: TestContext) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Mozilla/5.0 (Android 14; Mobile; rv:145.0) Gecko/145.0 Firefox/145.0' } });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'navigator', original);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  });
+  const replies: { run: boolean; settle: (outcome: 'run' | 'refuse') => void }[] = [];
+  class FirefoxContext {
+    state: AudioContextState = 'suspended';
+    destination = {};
+    onstatechange: (() => void) | null = null;
+    createGain() { return { gain: { value: 1 }, connect() {} }; }
+    resume() {
+      return new Promise<void>((resolve, reject) => {
+        replies.push({ run: false, settle: outcome => {
+          if (outcome === 'refuse') { reject(new Error('NotAllowedError')); return; }
+          this.state = 'running';
+          this.onstatechange?.();
+          resolve();
+        } });
+      });
+    }
+    async suspend() { this.state = 'suspended'; }
+    close() { this.state = 'closed'; }
+  }
+  installAudioContext(t, FirefoxContext);
+  /** Answers the resumes asked so far and waits for their reactions. */
+  const answer = async (outcome: 'run' | 'refuse') => {
+    for (const reply of replies.splice(0)) reply.settle(outcome);
+    await new Promise<void>(done => setImmediate(done));
+  };
+  return { replies, answer };
+}
+
+test('Firefox: a pack a tap opened is starting from that tap until its first resume settles', async t => {
+  const { replies, answer } = installFirefoxContext(t);
+  const pack = await parseWithLeds({});
+  prepareAudioContext();
+  const engine = new SoundEngine(pack, () => 0, () => {});
+  t.after(() => engine.destroy());
+  assert.equal(replies.length, 1, 'the pack asks once to start its output');
+  assert.equal(engine.context.state, 'suspended');
+  assert.equal(engine.startingFromTap, true, 'a press while the output starts is not held to prepare it');
+  await answer('run');
+  assert.equal(engine.startingFromTap, false);
+  assert.equal(engine.hasRun, true);
+});
+
+test('Firefox: a start a tap asked for that is refused leaves the output to the next tap', async t => {
+  const { answer } = installFirefoxContext(t);
+  const pack = await parseWithLeds({});
+  prepareAudioContext();
+  const engine = new SoundEngine(pack, () => 0, () => {});
+  t.after(() => engine.destroy());
+  assert.equal(engine.startingFromTap, true);
+  await answer('refuse');
+  assert.equal(engine.startingFromTap, false, 'the first touch prepares the output again');
+  assert.equal(engine.hasRun, false);
+});
+
+test('Firefox: a pack opened without a tap, or after the tap was taken, is not starting from a tap', async t => {
+  const { answer } = installFirefoxContext(t);
+  const pack = await parseWithLeds({});
+  const direct = new SoundEngine(pack, () => 0, () => {});
+  t.after(() => direct.destroy());
+  assert.equal(direct.startingFromTap, false, 'an address opened directly or a reload');
+
+  prepareAudioContext();
+  const tapped = new SoundEngine(pack, () => 0, () => {});
+  t.after(() => tapped.destroy());
+  const next = new SoundEngine(pack, () => 0, () => {});
+  t.after(() => next.destroy());
+  assert.equal(tapped.startingFromTap, true);
+  assert.equal(next.startingFromTap, false, 'one tap counts for the one pack it opened');
+  await answer('run');
+});

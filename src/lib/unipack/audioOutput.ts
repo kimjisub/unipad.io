@@ -31,6 +31,8 @@ interface PreparedContext {
 }
 
 let prepared: PreparedContext | null = null;
+/** Firefox: a tap opened the next pack, and its context starts without another one. */
+let tappedWithoutContext = false;
 
 /**
  * Safari on iPhone and iPad starts an AudioContext only inside a tap or a click: not when a touch
@@ -45,7 +47,10 @@ export function prepareAudioContext(): void {
   // Firefox retains the opening click's activation across file reads. Let the pack start its
   // context once: warming and parking it here adds an unnecessary native stop/restart.
   // Firefox on iOS identifies as FxiOS and uses WebKit, so it still needs the tap preparation.
-  if (typeof navigator !== 'undefined' && /\bFirefox\//.test(navigator.userAgent)) return;
+  if (typeof navigator !== 'undefined' && /\bFirefox\//.test(navigator.userAgent)) {
+    tappedWithoutContext = true;
+    return;
+  }
   const entry = prepared ??= { context: createAudioContext(), parking: null, started: false };
   const { context } = entry;
   if (context.state === 'running') return;
@@ -58,11 +63,15 @@ export function prepareAudioContext(): void {
 /**
  * The context a pack's sounds play through: the one a tap prepared, or a new one. `ready` settles
  * once a parking suspension still in flight has finished, so a resume requested after it sticks.
- * `started` once the tap that prepared it started it.
+ * `started` once the tap that prepared it started it. `tapStarts` when a tap opened the pack in
+ * Firefox, which prepares nothing: the pack's own first resume starts the new context without
+ * another tap.
  */
-export function takeAudioContext(): { context: AudioContext; ready: Promise<void> | null; started: boolean } {
+export function takeAudioContext(): { context: AudioContext; ready: Promise<void> | null; started: boolean; tapStarts: boolean } {
   const entry = prepared;
+  const tapStarts = tappedWithoutContext;
   prepared = null;
-  if (!entry) return { context: createAudioContext(), ready: null, started: false };
-  return { context: entry.context, ready: entry.parking, started: entry.started };
+  tappedWithoutContext = false;
+  if (!entry) return { context: createAudioContext(), ready: null, started: false, tapStarts };
+  return { context: entry.context, ready: entry.parking, started: entry.started, tapStarts: false };
 }

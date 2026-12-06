@@ -1,9 +1,10 @@
+import { resolve } from 'node:path';
 import type { Page, TestInfo } from '@playwright/test';
-import { test, expect, stateTimeout } from './browser';
+import { test, expect, expectPads, stateTimeout } from './browser';
 import { openBasicWith } from './basic-pack';
 import { freezeClock, installAudioGate, notice } from './audio-gate';
 import { pointerTouch } from './pointer-touch';
-import { point } from './touch';
+import { lit, point } from './touch';
 
 // A pack opened without a tap (its address opened directly, a reload, a shared pack opening itself)
 // has audio the browser has not started, and on phones a finger going down cannot start it. Headless
@@ -131,5 +132,42 @@ test.describe('first touch on audio that never ran', () => {
     await expect(readyLine(page)).toBeVisible();
     expect(await starts(page)).toBe(before);
     expect(await gateCalls(page)).toBe(2);
+  });
+});
+
+// Firefox lets a pack opened from the import button start its audio without another tap (the opening
+// tap prepares nothing there), and the pack asks for it once its pads are drawn. On a slow phone a
+// finger can land before that start has finished; the touch is not one to hold back, so it plays.
+test.describe('Firefox: a touch while a pack the import button opened starts its audio', () => {
+  test.skip(({ browserName }) => browserName !== 'firefox', 'other browsers start the audio inside the opening tap');
+  test.use({ hasTouch: true, viewport: { width: 844, height: 390 } });
+
+  test('two fingers down before the audio runs light their pads and sound once it runs', async ({ page }, info) => {
+    await installAudioGate(page);
+    await page.addInitScript(() => { window.audioGate.unstarted = true; window.audioGate.mode = 'hold'; });
+    await page.goto('/play');
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: '+ Import', exact: true }).click();
+    await (await chooser).setFiles(resolve('e2e/fixtures/multi-touch.uni'));
+    await expectPads(page);
+    await expect.poll(() => page.evaluate(() => window.browserProbe.audio.decoded.length)).toBe(1);
+    await expect.poll(() => page.evaluate(() => window.audioGate.held), { message: 'the pack asks for its audio' }).toBe(1);
+    const outputState = () => page.evaluate(() => window.browserProbe.audio.outputState());
+    expect(await outputState(), 'the audio is still starting').toBe('suspended');
+
+    const input = await pointerTouch(page);
+    const fingers = [await point(page, '2,2', 1), await point(page, '5,5', 2)];
+    await input('touchStart', fingers);
+    await expect.poll(() => lit(page), { message: 'both pads light at once' }).toEqual(['2,2', '5,5']);
+    await expect(page.getByRole('status').getByText('Audio is ready. Lift all fingers, then tap again to play.', { exact: true })).toHaveCount(0);
+    expect(await gateCalls(page), 'the touch asks for nothing more').toBe(1);
+    await attachState(page, info, 'touch-while-starting');
+
+    expect(await settle(page, 'resolve')).toBe(1);
+    await expect.poll(outputState, { timeout: stateTimeout }).toBe('running');
+    await expect.poll(() => starts(page), { timeout: stateTimeout, message: 'both pads sound' }).toBe(2);
+    await expect(notice(page)).toHaveCount(0);
+    await input('touchEnd', fingers);
+    await expect.poll(() => lit(page)).toEqual([]);
   });
 });

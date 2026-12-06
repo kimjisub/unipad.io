@@ -66,6 +66,7 @@ export class SoundEngine {
   /** A start the player asked for prepares the audio itself meanwhile; presses do not ask again. */
   holdGestureResume = false;
   private ran = false;
+  private tapStartPending = false;
 
   constructor(
     unipack: UniPackData,
@@ -78,7 +79,7 @@ export class SoundEngine {
     this.setChain = setChain;
     this.onLoadProgress = onLoadProgress;
 
-    const { context, ready, started } = takeAudioContext();
+    const { context, ready, started, tapStarts } = takeAudioContext();
     this.audioContext = context;
     // A context the opening tap started has run, even while it is parked.
     this.ran = started || context.state === 'running';
@@ -96,7 +97,11 @@ export class SoundEngine {
     // it suspended. Resume on the next gesture until it is running.
     const start = () => (typeof document !== 'undefined' && document.hidden
       ? this.setSuspended(true) : this.resume());
-    void (ready ? this.afterParking(ready, start) : start()).catch(() => {});
+    const starting = (ready ? this.afterParking(ready, start) : start()).catch(() => {});
+    if (tapStarts) {
+      this.tapStartPending = true;
+      void starting.then(() => { this.tapStartPending = false; });
+    }
     if (typeof document !== 'undefined') {
       const resumeOnGesture = (event: Event) => {
         if (this.visibilitySuspended || this.holdGestureResume || (fingerGoingDown(event) && !this.hasRun)) return;
@@ -294,6 +299,16 @@ export class SoundEngine {
   get hasRun(): boolean {
     this.noteRunning();
     return this.ran;
+  }
+
+  /**
+   * A tap opened this pack and the first resume it asked for has not settled yet (Firefox, whose
+   * opening tap lets the pack start its own context): the output is about to run without another
+   * tap, so a press meanwhile plays as the output starts rather than being held to prepare it. A
+   * start that settles without running leaves the output to the player's next tap.
+   */
+  get startingFromTap(): boolean {
+    return this.tapStartPending;
   }
 
   private noteRunning(): void {
