@@ -52,6 +52,9 @@ export function prepareAudioContext(fromTap: boolean): void {
   // context once: warming and parking it here adds an unnecessary native stop/restart.
   // Firefox on iOS identifies as FxiOS and uses WebKit, so it still needs the tap preparation.
   if (typeof navigator !== 'undefined' && /\bFirefox\//.test(navigator.userAgent)) {
+    // A tap that opens no pack (the file chooser cancelled, a file refused) leaves its mark for the
+    // next pack opened in this page. Firefox lets a page start audio once a tap has activated it, so
+    // that pack starts its output by itself anyway; the time limit in `SoundEngine` covers the rest.
     if (fromTap) tappedWithoutContext = true;
     return;
   }

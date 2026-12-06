@@ -182,7 +182,7 @@ function installFirefoxContext(t: TestContext) {
     if (original) Object.defineProperty(globalThis, 'navigator', original);
     else Reflect.deleteProperty(globalThis, 'navigator');
   });
-  const replies: { run: boolean; settle: (outcome: 'run' | 'refuse') => void }[] = [];
+  const replies: { settle: (outcome: 'run' | 'refuse') => void }[] = [];
   class FirefoxContext {
     state: AudioContextState = 'suspended';
     destination = {};
@@ -190,7 +190,7 @@ function installFirefoxContext(t: TestContext) {
     createGain() { return { gain: { value: 1 }, connect() {} }; }
     resume() {
       return new Promise<void>((resolve, reject) => {
-        replies.push({ run: false, settle: outcome => {
+        replies.push({ settle: outcome => {
           if (outcome === 'refuse') { reject(new Error('NotAllowedError')); return; }
           this.state = 'running';
           this.onstatechange?.();

@@ -147,6 +147,9 @@ test.describe('Firefox: a first touch while a pack starts its audio', () => {
     await page.clock.install();
     await page.addInitScript(() => { window.audioGate.unstarted = true; window.audioGate.mode = 'hold'; });
     await page.goto('/play');
+    // The page's date stands still from before the tap, so the time a tap's start may take never runs
+    // out however slow the steps below; timers keep running.
+    await page.clock.setFixedTime(await page.evaluate(() => Date.now()));
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('button', { name: '+ Import', exact: true }).click();
     await (await chooser).setFiles(resolve('e2e/fixtures/multi-touch.uni'));
@@ -155,8 +158,6 @@ test.describe('Firefox: a first touch while a pack starts its audio', () => {
     await expect.poll(() => page.evaluate(() => window.audioGate.held), { message: 'the pack asks for its audio' }).toBe(1);
     const outputState = () => page.evaluate(() => window.browserProbe.audio.outputState());
     expect(await outputState(), 'the audio is still starting').toBe('suspended');
-    // However slow the steps below, the press stays inside the time a tap's start may take.
-    await freezeClock(page);
 
     const input = await pointerTouch(page);
     const fingers = [await point(page, '2,2', 1), await point(page, '5,5', 2)];
