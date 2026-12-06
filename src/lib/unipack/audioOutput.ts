@@ -41,14 +41,18 @@ let tappedWithoutContext = false;
  * tap. Call this synchronously from the tap that opens a pack (before any await): it starts the
  * context the next pack takes and parks it suspended until then. A context started once in a tap
  * resumes later without one.
+ *
+ * `fromTap` is false for a pack that opens without one (its address restored after a reload, a
+ * shared code opening a pack already saved, a dropped file): nothing then tells the next pack that
+ * Firefox will start its audio, and a call without a tap leaves an earlier tap's mark in place.
  */
-export function prepareAudioContext(): void {
+export function prepareAudioContext(fromTap: boolean): void {
   if (typeof AudioContext === 'undefined') return;
   // Firefox retains the opening click's activation across file reads. Let the pack start its
   // context once: warming and parking it here adds an unnecessary native stop/restart.
   // Firefox on iOS identifies as FxiOS and uses WebKit, so it still needs the tap preparation.
   if (typeof navigator !== 'undefined' && /\bFirefox\//.test(navigator.userAgent)) {
-    tappedWithoutContext = true;
+    if (fromTap) tappedWithoutContext = true;
     return;
   }
   const entry = prepared ??= { context: createAudioContext(), parking: null, started: false };

@@ -17,6 +17,12 @@ import { soundByNum } from './soundQueue';
 /** Web-only decode scheduling; admission and its shared limits stay unchanged. */
 const DECODE_BATCH_SIZE = 10;
 const DECODE_BATCH_COST = PACK_AUDIO_LIMIT / BigInt(4);
+/**
+ * How long a press may play while the start a Firefox tap asked for is still pending. Firefox
+ * honours that start at once (the tap activated the page); one still pending this long is not
+ * coming, and the first touch prepares the output instead.
+ */
+export const TAP_START_LIMIT_MS = 3000;
 
 /** The input name auto play holds pads with, apart from the player's pointers, keys and launchpad. */
 export const AUTO_PLAY_INPUT = 'autoplay';
@@ -66,7 +72,8 @@ export class SoundEngine {
   /** A start the player asked for prepares the audio itself meanwhile; presses do not ask again. */
   holdGestureResume = false;
   private ran = false;
-  private tapStartPending = false;
+  /** Until when a press may play while the start a Firefox tap asked for is pending (`Date.now()`). */
+  private tapStartUntil = 0;
 
   constructor(
     unipack: UniPackData,
@@ -99,8 +106,8 @@ export class SoundEngine {
       ? this.setSuspended(true) : this.resume());
     const starting = (ready ? this.afterParking(ready, start) : start()).catch(() => {});
     if (tapStarts) {
-      this.tapStartPending = true;
-      void starting.then(() => { this.tapStartPending = false; });
+      this.tapStartUntil = Date.now() + TAP_START_LIMIT_MS;
+      void starting.then(() => { this.tapStartUntil = 0; });
     }
     if (typeof document !== 'undefined') {
       const resumeOnGesture = (event: Event) => {
@@ -305,10 +312,11 @@ export class SoundEngine {
    * A tap opened this pack and the first resume it asked for has not settled yet (Firefox, whose
    * opening tap lets the pack start its own context): the output is about to run without another
    * tap, so a press meanwhile plays as the output starts rather than being held to prepare it. A
-   * start that settles without running leaves the output to the player's next tap.
+   * start that settles without running, or is still pending after `TAP_START_LIMIT_MS`, leaves the
+   * output to the player's next tap.
    */
   get startingFromTap(): boolean {
-    return this.tapStartPending;
+    return this.tapStartUntil !== 0 && Date.now() < this.tapStartUntil;
   }
 
   private noteRunning(): void {

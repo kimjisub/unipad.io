@@ -2087,9 +2087,10 @@ export function useUniPadEngine() {
     setMidiUiContext,
     setKeyboardBlocked,
     setVolumeLevel,
-    /** Call synchronously from the tap that opens a pack, so that pack plays from its first press. */
-    prepareAudio: () => {
-      prepareAudioContext();
+    /** Call synchronously from the tap that opens a pack, so that pack plays from its first press;
+     *  `fromTap` false where a pack opens without one (see `prepareAudioContext`). */
+    prepareAudio: (fromTap: boolean) => {
+      prepareAudioContext(fromTap);
       return soundEngineRef.current?.resume();
     },
     startAutoMapping,

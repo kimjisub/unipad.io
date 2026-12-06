@@ -138,12 +138,13 @@ test.describe('first touch on audio that never ran', () => {
 // Firefox lets a pack opened from the import button start its audio without another tap (the opening
 // tap prepares nothing there), and the pack asks for it once its pads are drawn. On a slow phone a
 // finger can land before that start has finished; the touch is not one to hold back, so it plays.
-test.describe('Firefox: a touch while a pack the import button opened starts its audio', () => {
+test.describe('Firefox: a first touch while a pack starts its audio', () => {
   test.skip(({ browserName }) => browserName !== 'firefox', 'other browsers start the audio inside the opening tap');
   test.use({ hasTouch: true, viewport: { width: 844, height: 390 } });
 
   test('two fingers down before the audio runs light their pads and sound once it runs', async ({ page }, info) => {
     await installAudioGate(page);
+    await page.clock.install();
     await page.addInitScript(() => { window.audioGate.unstarted = true; window.audioGate.mode = 'hold'; });
     await page.goto('/play');
     const chooser = page.waitForEvent('filechooser');
@@ -154,6 +155,8 @@ test.describe('Firefox: a touch while a pack the import button opened starts its
     await expect.poll(() => page.evaluate(() => window.audioGate.held), { message: 'the pack asks for its audio' }).toBe(1);
     const outputState = () => page.evaluate(() => window.browserProbe.audio.outputState());
     expect(await outputState(), 'the audio is still starting').toBe('suspended');
+    // However slow the steps below, the press stays inside the time a tap's start may take.
+    await freezeClock(page);
 
     const input = await pointerTouch(page);
     const fingers = [await point(page, '2,2', 1), await point(page, '5,5', 2)];
@@ -169,5 +172,29 @@ test.describe('Firefox: a touch while a pack the import button opened starts its
     await expect(notice(page)).toHaveCount(0);
     await input('touchEnd', fingers);
     await expect.poll(() => lit(page)).toEqual([]);
+  });
+
+  // Only a tap marks a pack as starting from it: the address of a reloaded page reopens its pack with
+  // no tap, and Firefox holds that pack's start until one, so a first touch there still prepares it.
+  test('a pack its address reopens holds a first touch while its start waits for a tap', async ({ page }) => {
+    await installAudioGate(page);
+    await page.clock.install();
+    await openBasicWith(page, {});
+    await expect(page).toHaveURL(/[?&]pack=/);
+    await page.addInitScript(() => { window.audioGate.unstarted = true; window.audioGate.mode = 'hold'; });
+    await page.reload();
+    await expect(page.locator('[data-pad="0,0"]')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.browserProbe.audio.decoded.length)).toBe(1);
+    await expect.poll(() => page.evaluate(() => window.audioGate.held), { message: 'the pack asks for its audio, which waits' }).toBe(1);
+    await freezeClock(page);
+    const before = await starts(page);
+
+    const input = await pointerTouch(page);
+    const finger = await point(page, '0,0', 1);
+    await input('touchStart', [finger]);
+    await page.clock.runFor(100);
+    expect(await starts(page), 'the first touch plays nothing').toBe(before);
+    expect(await lit(page), 'nor lights its pad').toEqual([]);
+    await input('touchEnd', [finger]);
   });
 });

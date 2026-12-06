@@ -409,7 +409,8 @@ export function PlayPage() {
       const isCurrent = fileImportRequestRef.current === request && revision === packOpenRevisionRef.current
         ? beginPackOpen() : () => false;
       if (isCurrent()) retryPackIdRef.current = null;
-      await prepareAudio();
+      // Not a tap here: the import button's own tap already prepared the audio, and a dropped file has none.
+      await prepareAudio(false);
       let buffer: ArrayBuffer;
       try {
         buffer = await file.arrayBuffer();
@@ -496,12 +497,13 @@ export function PlayPage() {
     [loadTheme, refreshLists, state.loaded, showToast, tToast, checkImportArchive],
   );
 
+  /** Opens a saved pack; `fromTap` when the player's tap or key opened it, not an address or a link. */
   const handlePlay = useCallback(
-    async (id: string): Promise<boolean | null> => {
+    async (id: string, fromTap: boolean): Promise<boolean | null> => {
       const isCurrent = beginPackOpen();
       retryPackIdRef.current = id;
       try {
-        await prepareAudio();
+        await prepareAudio(fromTap);
         if (!isCurrent()) return null;
         const pack = await getUniPack(id);
         if (!isCurrent()) return null;
@@ -545,7 +547,7 @@ export function PlayPage() {
     if (!packId) return;
 
     triedUrlPackRestoreRef.current = true;
-    handlePlay(packId).then((ok) => {
+    handlePlay(packId, false).then((ok) => {
       if (ok === false) syncPackUrl(null);
     }).catch(() => {
       syncPackUrl(null);
@@ -985,7 +987,7 @@ export function PlayPage() {
         const updatedPacks = await listUniPacks();
         const newPack = updatedPacks.find((pk) => pk.storeCode === item.code);
         if (newPack) {
-          await handlePlay(newPack.id);
+          await handlePlay(newPack.id, true);
         }
       } catch {
         showToast(tToast('installFailed'));
@@ -1018,7 +1020,7 @@ export function PlayPage() {
     }
     trackStoreEvent('store_play_downloaded', { code: item.code });
     setStoreOpen(false);
-    handlePlay(pack.id);
+    handlePlay(pack.id, true);
   }, [savedPacks, showToast, tToast, trackStoreEvent, handlePlay]);
 
   const downloadedStoreCodes = useMemo(
@@ -1050,7 +1052,7 @@ export function PlayPage() {
     // If already downloaded, just play it
     const existingId = downloadedPackIdByCode.get(shareCode);
     if (existingId) {
-      handlePlay(existingId);
+      handlePlay(existingId, false);
       return;
     }
 
@@ -1163,7 +1165,7 @@ export function PlayPage() {
       onConfirm={() => {
         const item = pendingShareItem;
         setPendingShareItem(null);
-        void prepareAudio();
+        void prepareAudio(true);
         void installSharedPack(item);
       }}
       onCancel={() => {
@@ -1190,7 +1192,7 @@ export function PlayPage() {
       onRetry={() => {
         dismissSoundNotice();
         const id = retryPackIdRef.current;
-        if (id) void handlePlay(id);
+        if (id) void handlePlay(id, true);
         else handleQuit();
       }}
     />
@@ -1232,12 +1234,12 @@ export function PlayPage() {
           activeThemeId={activeThemeId}
           lastPlayedPackId={lastPlayedPackId}
           keyboardDisabled={storeOpen || dialogOpen}
-          onPlay={handlePlay}
+          onPlay={(id) => handlePlay(id, true)}
           onOpenStore={handleOpenStore}
           storeCount={storeCount}
           hasStoreUpdate={hasStoreUpdate}
           onImport={() => {
-            void prepareAudio();
+            void prepareAudio(true);
             fileInputRef.current?.click();
           }}
           onImportTheme={() => themeInputRef.current?.click()}
