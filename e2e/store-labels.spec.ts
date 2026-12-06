@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { test, expect, stateTimeout } from './browser';
 import { connectStore } from './database';
-import { resize } from './layout';
+import { reachable, resize } from './layout';
 
 // The store sorts by download count, most first, and selects the first pack.
 const PACKS = [
@@ -82,6 +82,11 @@ for (const [locale, copy] of Object.entries(COPY)) {
           expect(noteBox.left).toBeGreaterThanOrEqual(noteBox.parentLeft);
           expect(noteBox.right).toBeLessThanOrEqual(noteBox.parentRight);
           expect(noteBox.right, 'the note ends on the screen').toBeLessThanOrEqual(screen.width);
+          // With larger text the note sits below the first view; scrolled to, nothing covers it.
+          await note.scrollIntoViewIfNeeded();
+          expect(await reachable(note), 'the whole note is on screen and uncovered').toEqual({ inside: true, pressable: true });
+          const noteShot = await page.screenshot({ path: info.outputPath(`${name}-note.png`), animations: 'disabled' });
+          await info.attach(`${name}-note`, { body: noteShot, contentType: 'image/png' });
 
           await chips[2].click();
           await expect(chips[2]).toHaveClass(/text-\[var\(--secondary\)\]/);
