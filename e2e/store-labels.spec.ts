@@ -1,0 +1,86 @@
+import type { Locator, Page } from '@playwright/test';
+import { test, expect, stateTimeout } from './browser';
+import { connectStore } from './database';
+import { resize } from './layout';
+
+// The store sorts by download count, most first, and selects the first pack.
+const PACKS = [
+  { code: 'labels-plain', title: 'Plain Pack', isLED: false, isAutoPlay: false, downloadCount: 30 },
+  { code: 'labels-autoplay', title: 'Autoplay Pack', isLED: true, isAutoPlay: true, downloadCount: 20 },
+].map(pack => ({ ...pack, producerName: 'Browser Test', url: `https://unipad-browser-test.invalid/${pack.code}.zip` }));
+
+const COPY = {
+  'ko-KR': { store: /^스토어/, all: '전체', led: 'LED', autoplay: '자동재생', downloads: 'DL', az: '가나다', noFeatures: 'LED / 자동재생 없음' },
+  'en-US': { store: /^Store/, all: 'All', led: 'LED', autoplay: 'Autoplay', downloads: 'DL', az: 'A-Z', noFeatures: 'No LED / Autoplay' },
+};
+
+const screens = [{ width: 320, height: 640 }, { width: 360, height: 600 }];
+
+/** The chip's own text box: the label must not spill out of it or past its neighbours. */
+async function boxes(chips: Locator[]) {
+  return Promise.all(chips.map(chip => chip.evaluate(element => {
+    const { left, right, top, bottom } = element.getBoundingClientRect();
+    return { left, right, top, bottom, clipped: element.scrollWidth > element.clientWidth, text: element.textContent };
+  })));
+}
+
+async function openStore(page: Page, copy: (typeof COPY)[keyof typeof COPY]) {
+  const store = page.getByRole('dialog');
+  await page.getByRole('button', { name: copy.store }).first().click();
+  await expect(store.getByRole('option')).toHaveCount(PACKS.length, { timeout: stateTimeout });
+  return store;
+}
+
+for (const [locale, copy] of Object.entries(COPY)) {
+  test.describe(locale, () => {
+    test.use({ locale });
+
+    for (const textPercent of [100, 200]) {
+      for (const screen of screens) {
+        test(`the autoplay filter and the no-feature note use the autoplay name and fit (${screen.width}x${screen.height}, ${textPercent}% text)`, async ({ page, context }, info) => {
+          const database = await connectStore(context, PACKS.length, Object.fromEntries(PACKS.map(pack => [pack.code, pack])));
+          await page.goto('/play');
+          await database.publish(PACKS.length);
+          const store = await openStore(page, copy);
+          await page.addStyleTag({ content: `html { font-size: ${textPercent}% !important; }` });
+          await resize(page, screen);
+          await expect(store.getByRole('heading', { level: 3 })).toHaveText('Plain Pack');
+          await info.attach(`store-${locale}-${screen.width}x${screen.height}-${textPercent}`, {
+            body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',
+          });
+
+          const note = store.getByText(copy.noFeatures, { exact: true });
+          await expect(note).toBeVisible();
+          const chips = [copy.all, copy.led, copy.autoplay, copy.downloads, copy.az]
+            .map(name => store.getByRole('button', { name, exact: true }));
+          for (const chip of chips) await expect(chip).toBeVisible();
+
+          const row = await chips[0].evaluate(element => {
+            const { left, right } = element.parentElement!.getBoundingClientRect();
+            return { left, right };
+          });
+          const measured = await boxes(chips);
+          for (const [i, box] of measured.entries()) {
+            expect(box.clipped, `${box.text} is cut off`).toBe(false);
+            expect(box.left, `${box.text} starts inside the chip row`).toBeGreaterThanOrEqual(row.left);
+            expect(box.right, `${box.text} ends inside the chip row`).toBeLessThanOrEqual(row.right);
+            expect(box.top, `${box.text} stays on the chip line`).toBe(measured[0].top);
+            if (i) expect(box.left, `${box.text} does not overlap ${measured[i - 1].text}`).toBeGreaterThanOrEqual(measured[i - 1].right);
+          }
+          const noteBox = await note.evaluate(element => {
+            const { left, right } = element.getBoundingClientRect();
+            const parent = element.parentElement!.getBoundingClientRect();
+            return { left, right, parentLeft: parent.left, parentRight: parent.right };
+          });
+          expect(noteBox.left).toBeGreaterThanOrEqual(noteBox.parentLeft);
+          expect(noteBox.right).toBeLessThanOrEqual(noteBox.parentRight);
+
+          await chips[2].click();
+          await expect(chips[2]).toHaveClass(/text-\[var\(--secondary\)\]/);
+          await expect(store.getByRole('option')).toHaveCount(1);
+          await expect(store.getByRole('option')).toHaveAccessibleName('Autoplay Pack by Browser Test');
+        });
+      }
+    }
+  });
+}
