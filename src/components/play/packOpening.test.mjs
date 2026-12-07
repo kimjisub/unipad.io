@@ -106,7 +106,7 @@ function useTestEngine() {
   }, []);
   const prepareAudio = React.useCallback(() => { audioPreparations++; return step('resume', noop); }, []);
   engine = { state, unload, onQuit: engine?.onQuit };
-  return { state, loadUniPack, unload, loadTheme, prepareAudio, setMidiProfile: noop, setKeyboardBlocked: noop,
+  return { state, loadUniPack, unload, loadTheme, prepareAudio, setMidiProfile: noop, setKeyboardBlocked: noop, setPlayerPadListener: noop,
     setMidiUiContext: context => { engine.onQuit = context.onQuit; } };
 }
 stub('./useUniPadEngine.ts', { useUniPadEngine: useTestEngine });

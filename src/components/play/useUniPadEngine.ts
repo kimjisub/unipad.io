@@ -665,6 +665,12 @@ export function useUniPadEngine() {
     scheduleFlush();
   }, [refreshPad, scheduleFlush]);
 
+  /** Told of every pad the player presses, by screen, keyboard or Launchpad; never of autoplay. */
+  const playerPadListenerRef = useRef<((x: number, y: number, source: PadInputSource) => void) | null>(null);
+  const setPlayerPadListener = useCallback((listener: ((x: number, y: number, source: PadInputSource) => void) | null) => {
+    playerPadListenerRef.current = listener;
+  }, []);
+
   /** A pad pressed by the player; autoplay presses pads through `padTouchOn` directly. */
   const userPadTouchOn = useCallback((x: number, y: number, source: PadInputSource, input: string) => {
     if (document.hidden || playerInputHeld()) return;
@@ -673,6 +679,8 @@ export function useUniPadEngine() {
     usageTracker.padPressed(source);
     playerHoldsRef.current.press(x, y);
     padTouchOn(x, y, input);
+    // After the sound has started, so a listener never delays it.
+    playerPadListenerRef.current?.(x, y, source);
   }, [usageTracker, padTouchOn, playerInputHeld]);
 
   /** Ends the first touch's hold once its pointers are done and its preparation is no longer waited on. */
@@ -2095,5 +2103,6 @@ export function useUniPadEngine() {
     },
     startAutoMapping,
     restoreAutoPlay,
+    setPlayerPadListener,
   };
 }

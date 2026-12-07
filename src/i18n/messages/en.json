@@ -321,6 +321,7 @@
       "keyHintClose": "close"
     },
     "menu": {
+      "firstPlayGuide": "First-play guide",
       "title": "Menu",
       "ariaLabel": "Menu",
       "close": "Close menu",
@@ -425,6 +426,10 @@
       }
     },
     "player": {
+      "firstPadHint": "Press the highlighted pad.",
+      "firstPadHintSilentPad": "That pad has no sound. Press the highlighted pad.",
+      "firstPadHintSilentChain": "No pad in this chain makes a sound. Switch with a round chain button.",
+      "closeGuide": "Close guide",
       "menu": "Menu",
       "launchpadSettings": "Launchpad Settings",
       "dropUniPack": "Drop UniPack here",

@@ -321,6 +321,7 @@
       "keyHintClose": "닫기"
     },
     "menu": {
+      "firstPlayGuide": "첫 연주 안내",
       "title": "메뉴",
       "ariaLabel": "메뉴",
       "close": "메뉴 닫기",
@@ -425,6 +426,10 @@
       }
     },
     "player": {
+      "firstPadHint": "표시된 패드를 눌러 보세요.",
+      "firstPadHintSilentPad": "그 패드는 소리가 없어요. 표시된 패드를 눌러 보세요.",
+      "firstPadHintSilentChain": "이 체인에는 소리 나는 패드가 없어요. 동그란 체인 버튼으로 바꿔 보세요.",
+      "closeGuide": "안내 닫기",
       "menu": "메뉴",
       "launchpadSettings": "런치패드 설정",
       "dropUniPack": "여기에 유니팩을 놓으세요",
