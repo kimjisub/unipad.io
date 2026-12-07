@@ -260,6 +260,12 @@ export function MainScreen({
     date: t('sortDateAdded'),
   };
 
+  // No saved pack: one sentence and one action, nothing counting zero. The store opens from
+  // "Get a pack"; importing a file and the getting started guide stay as quieter choices.
+  if (savedPacks.length === 0) {
+    return <FirstPackScreen onGetPack={onOpenStore} onImport={onImport} onImportTheme={onImportTheme} />;
+  }
+
   return (
     <div className="h-screen supports-[height:100dvh]:h-dvh flex flex-col md:flex-row bg-[var(--background)] text-white overflow-hidden relative">
       {/* Ambient radial glows (brand style). Clipped here, not only by the screen below: glows past
@@ -417,11 +423,7 @@ export function MainScreen({
             button row takes its height from the details and not from the first pack. */}
         <div className="grow basis-0 overflow-y-auto overflow-x-hidden min-h-[72px] md:min-h-0 rounded-xl">
           {!sortReady ? null : filteredAndSortedPacks.length === 0 ? (
-            searchQuery.trim() ? (
-              <NoResults query={searchQuery.trim()} onClear={() => setSearchQuery('')} />
-            ) : (
-              <EmptyState onImport={onImport} onOpenStore={onOpenStore} />
-            )
+            <NoResults query={searchQuery.trim()} onClear={() => setSearchQuery('')} />
           ) : (
             <div
               ref={packListRef}
@@ -905,60 +907,62 @@ function NoResults({ query, onClear }: { query: string; onClear: () => void }) {
   );
 }
 
-function EmptyState({ onImport, onOpenStore }: { onImport: () => void; onOpenStore?: () => void }) {
+function FirstPackScreen({ onGetPack, onImport, onImportTheme }: { onGetPack: () => void; onImport: () => void; onImportTheme: () => void }) {
   const t = useTranslations('play.main');
-
   return (
-    <div className="flex-1 flex flex-col items-center justify-center gap-5 py-16">
-      {/* Pad grid icon */}
-      <div className="w-16 h-16 rounded-2xl bg-white/[0.03] backdrop-blur-md border border-white/[0.08] flex items-center justify-center relative">
-        <div className="grid grid-cols-3 gap-1">
-          {Array.from({ length: 9 }).map((_, i) => (
-            <div
-              key={i}
-              className="w-3 h-3 rounded-sm"
-              style={{
-                backgroundColor: i % 3 === 1 ? 'rgba(255,143,0,0.2)' : 'rgba(0,184,212,0.1)',
-                animation: `pad-pulse ${2 + i * 0.3}s ease-in-out ${i * 0.2}s infinite`,
-                ['--pad-glow' as string]: i % 3 === 1 ? 'rgba(255,143,0,0.3)' : 'rgba(0,184,212,0.15)',
-              }}
-            />
-          ))}
-        </div>
-      </div>
-      <div className="text-center space-y-1">
-        <p className="text-white/40 text-sm font-medium [&:lang(ko)]:break-keep">{t('emptyTitle')}</p>
-        <p className="text-white/25 text-xs [&:lang(ko)]:break-keep">{t('emptyHint')}</p>
-      </div>
-      <div className="flex flex-wrap justify-center gap-2 w-full">
+    <div className="h-screen supports-[height:100dvh]:h-dvh flex flex-col bg-[var(--background)] text-white overflow-y-auto">
+      <div className="shrink-0 flex justify-end px-4 pt-3 sm:px-6">
         <button
-          className="relative px-5 py-2.5 rounded-xl text-xs font-semibold text-white transition-all hover:scale-[1.02] active:scale-[0.97] group"
-          style={{ background: 'var(--accent)' }}
-          onClick={onImport}
+          className="min-h-11 px-3 rounded-lg text-sm text-[#A6B4C9] hover:text-white hover:bg-white/[0.06] transition-colors"
+          onClick={onImportTheme}
         >
-          <span className="absolute -inset-[1px] rounded-xl bg-gradient-to-r from-accent via-secondary to-accent opacity-40 blur-sm -z-10 group-hover:opacity-60 transition-opacity" />
-          {t('importUniPack')}
+          {t('theme')}
         </button>
-        {onOpenStore && (
-          <button
-            className="px-5 py-2.5 rounded-xl text-xs font-medium bg-white/[0.03] text-white/50 hover:bg-white/[0.06] border border-white/[0.06] hover:border-secondary/20 backdrop-blur-md transition-all"
-            onClick={onOpenStore}
-          >
-            {t('browseStore')}
-          </button>
-        )}
       </div>
-      <div className="text-center space-y-1.5 max-w-xs px-4">
-        <p className="text-white/30 text-xs [&:lang(ko)]:break-keep">{t('emptyNoLaunchpad')}</p>
-        <a
-          href={GET_STARTED_PATH}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-block text-xs text-accent/70 hover:text-accent underline underline-offset-4 transition-colors"
+      <main className="flex-1 flex flex-col items-center justify-center px-4 pb-4 sm:px-6 text-center">
+        <Image
+          src="/logo-text.svg"
+          alt={t('logoAlt')}
+          width={160}
+          height={40}
+          unoptimized
+          className="h-[28px] w-auto mb-4"
+          draggable={false}
+        />
+        <h1 className="text-xl font-bold leading-snug text-white [&:lang(ko)]:break-keep">{t('firstPackTitle')}</h1>
+        <p className="mt-2 max-w-[26rem] text-sm leading-normal text-[#A6B4C9] [&:lang(ko)]:break-keep">{t('firstPackBody')}</p>
+        <button
+          className="mt-5 min-h-12 px-7 rounded-lg inline-flex items-center gap-2 text-base font-bold text-[#1B1103] bg-[#FF8F00] hover:brightness-110 active:brightness-95 transition-[filter]"
+          onClick={onGetPack}
         >
-          {t('gettingStartedGuide')}
-        </a>
-      </div>
+          <svg aria-hidden className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14" />
+          </svg>
+          {t('getPack')}
+        </button>
+        <div className="mt-3 flex flex-wrap justify-center gap-2">
+          <button
+            className="min-h-11 px-4 rounded-lg inline-flex items-center gap-2 text-sm text-white bg-[#283446] hover:bg-[#414F66] transition-colors"
+            onClick={onImport}
+          >
+            <svg aria-hidden className="w-4 h-4 shrink-0 text-[#A6B4C9]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+            </svg>
+            {t('importFile')}
+          </button>
+          <a
+            href={GET_STARTED_PATH}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-11 px-4 rounded-lg inline-flex items-center gap-2 text-sm text-white bg-[#283446] hover:bg-[#414F66] transition-colors"
+          >
+            <svg aria-hidden className="w-4 h-4 shrink-0 text-[#A6B4C9]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.5C10.5 5.5 8.5 5 6 5H4v13h2c2.5 0 4.5.5 6 1.5m0-13c1.5-1 3.5-1.5 6-1.5h2v13h-2c-2.5 0-4.5.5-6 1.5m0-13v13" />
+            </svg>
+            {t('gettingStartedGuide')}
+          </a>
+        </div>
+      </main>
     </div>
   );
 }
