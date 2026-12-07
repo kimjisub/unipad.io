@@ -1133,6 +1133,13 @@ export function PlayPage() {
     return id ? saveUniPackAutoPlay(id, autoPlay) : Promise.reject(new Error('The pack is not saved in this browser.'));
   }, []);
 
+  // Undo is raised from the menu, and pads take no presses while the menu is open. Closing the
+  // menu takes the button away with it, so it never sits over a pad that plays; the menu's
+  // restore row still swaps back.
+  useEffect(() => {
+    if (!optionPanelOpen) setToast((current) => (current?.action ? null : current));
+  }, [optionPanelOpen]);
+
   /**
    * Runs a confirmed auto mapping or restore and reports it in one line. A finished one offers
    * Undo, which swaps the autoPlay with its backup again right away: it takes back what was just

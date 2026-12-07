@@ -88,6 +88,20 @@ for (const locale of ['en', 'ko']) for (const viewport of [{ width: 820, height:
   });
 }
 
+// The pads show the traces are gone; clearing them raises no notice.
+test('clearing all traces raises no notice', async ({ page }) => {
+  await page.goto('/play');
+  await page.locator(packInput).setInputFiles(fixture);
+  await expectSavedPlaybackPack(page);
+  await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+  const menu = page.getByRole('dialog', { name: 'Menu', exact: true });
+  await menu.getByRole('button', { name: 'Clear all traces', exact: true }).click();
+  // A notice appears within one frame of the press; give it several before checking none did.
+  await page.waitForTimeout(500);
+  await expect(page.getByRole('status').filter({ hasText: /\S/ })).toHaveCount(0);
+  await expect(menu).toBeVisible();
+});
+
 // The notice has nothing to press: while it is shown, the pads under it still play.
 const everyPadSounds = Array.from({ length: 64 }, (_, i) => `1 ${Math.floor(i / 8) + 1} ${(i % 8) + 1} tone.wav 0`).join('\n');
 for (const viewport of [{ width: 1280, height: 800 }, { width: 844, height: 390 }]) {

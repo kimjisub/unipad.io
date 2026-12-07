@@ -191,6 +191,23 @@ test('Undo on the finished notice swaps the autoPlay back at once, and Undo agai
   await expect(restore(page)).toBeEnabled();
 });
 
+test('closing the menu takes the Undo notice with it, and the menu row still restores', async ({ page }) => {
+  const imported = await importBasicPack(page);
+  await openMenu(page);
+  await mapAndSave(page, imported);
+  await expect(undo(page)).toBeVisible();
+  // Pads play again once the menu closes, so the button must not stay over them.
+  await menu(page).getByRole('button', { name: 'Close menu', exact: true }).click();
+  await expect(menu(page)).toHaveCount(0);
+  await expect(undo(page)).toHaveCount(0);
+  await expect(page.getByText('Autoplay fitted', { exact: true })).toHaveCount(0);
+  await openMenu(page);
+  await expect(undo(page)).toHaveCount(0);
+  await restore(page).click();
+  await confirm(page, 'Confirm restoring the AutoPlay', 'Restore', 'Previous autoplay restored');
+  expect(await storedPack(page)).toEqual([{ zipSha256: imported.zipSha256, autoPlay: { current: ORIGINAL, backup: MAPPED, timingVersion: 1 } }]);
+});
+
 test('an Undo that cannot be saved reports it in one line and keeps both autoPlays', async ({ page }, testInfo) => {
   const imported = await importBasicPack(page);
   await openMenu(page);
