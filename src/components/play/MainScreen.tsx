@@ -1017,8 +1017,11 @@ export function ConfirmDialog({
   label,
   confirmText,
   tone = 'danger',
+  detail,
 }: {
   message: string;
+  /** A short line in small type under `message`, such as who made the thing it names. */
+  detail?: string;
   onConfirm: () => void;
   onCancel: () => void;
   /** Accessible name. Defaults to the translated deletion wording this started as. */
@@ -1065,7 +1068,8 @@ export function ConfirmDialog({
         exit={{ scale: 0.95, y: 8 }}
         transition={{ type: 'spring', stiffness: 350, damping: 30 }}
       >
-        <p className="text-sm text-white/90 mb-5 leading-relaxed">{message}</p>
+        <p className={`text-sm text-white/90 leading-relaxed ${detail ? 'mb-1' : 'mb-5'}`}>{message}</p>
+        {detail && <p className="text-xs text-white/50 mb-5 break-words">{detail}</p>}
         <div className="flex justify-end gap-2">
           <button
             ref={cancelRef}
