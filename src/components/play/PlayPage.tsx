@@ -22,7 +22,7 @@ import { playMenuTitle } from './packTitle';
 import { PlayToast } from './PlayToast';
 import { toastDurationMs } from './toastDuration';
 import { allSoundsFailed, type SoundLoadReport } from '@/lib/unipack/soundLoading';
-import { fitPadUnit, padGroupOffsetX } from './padGroupOffset';
+import { besidePadsWidth, fitPadUnit, padGroupOffsetX } from './padGroupOffset';
 import { describeStoreError } from './storeError';
 import {
   readUniPackMetadata,
@@ -104,7 +104,6 @@ export function PlayPage() {
     switchPlayMode,
     autoPlayPlayPause,
     audioStart,
-    audioReadyCount,
     retryAudioStart,
     cancelAudioStart,
     autoPlayPrev,
@@ -190,6 +189,14 @@ export function PlayPage() {
     });
     observer.observe(node);
     return () => observer.disconnect();
+  }, []);
+  // The browser's text size: the audio start indicator is sized in rem and needs room to match.
+  const [rootFontSize, setRootFontSize] = useState(16);
+  useLayoutEffect(() => {
+    const read = () => setRootFontSize(parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+    read();
+    window.addEventListener('resize', read);
+    return () => window.removeEventListener('resize', read);
   }, []);
   const prevLoadedRef = useRef(false);
   const prevRecordingRef = useRef(false);
@@ -703,8 +710,8 @@ export function PlayPage() {
     || pendingAutoPlayEdit !== null || (soundNoticeShown && (soundLoadFailed || soundDetailsOpen));
   useEffect(() => setKeyboardBlocked(dialogOpen), [dialogOpen, setKeyboardBlocked]);
 
-  // The audio start notice holds input without the interruption other dialogs cause, which would
-  // cancel its own preparation; see useUniPadEngine's requestAudioStart.
+  // The audio start indicator holds the player's shortcuts without the interruption dialogs cause,
+  // which would cancel its own preparation; see useUniPadEngine's requestAudioStart.
   const audioStartShown = audioStart?.visible ?? false;
   // The start or Play button that asked for the audio, for focus to return to.
   const audioStartOpenerRef = useRef<HTMLElement | null>(null);
@@ -730,14 +737,6 @@ export function PlayPage() {
   useEffect(() => {
     if (audioStart?.intent.kind === 'touch') audioStartOpenerRef.current = null;
   }, [audioStart]);
-  // The first touch only prepared the audio, even when that was too quick for the notice: say so,
-  // once per preparation (not again when the language or the toast changes).
-  const audioReadyShownRef = useRef(0);
-  useEffect(() => {
-    if (audioReadyCount === audioReadyShownRef.current) return;
-    audioReadyShownRef.current = audioReadyCount;
-    if (audioReadyCount > 0) showToast(tToast('audioReady'));
-  }, [audioReadyCount, showToast, tToast]);
   /** The button that asked, or what stands in for it when it is gone or covered by the rotate hint. */
   const audioStartReturnTarget = useCallback(() => {
     const hint = rotateHintRef.current;
@@ -751,6 +750,12 @@ export function PlayPage() {
   useWindowKeyDown((e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
+      // Escape belongs to the audio start indicator while it shows: it cancels or dismisses, and focus
+      // on its buttons goes back to what asked.
+      if (audioStartShown) {
+        cancelAudioStart();
+        return;
+      }
       (document.activeElement as HTMLElement)?.blur?.();
       if (soundNoticeShown && soundDetailsOpen) {
         setSoundDetailsOpen(false);
@@ -1398,10 +1403,14 @@ export function PlayPage() {
   });
   if (!unipack) return null;
 
-  // Shown over either layout: Alt+A starts autoplay with the controls hidden too.
-  const audioStartNotice = audioStartShown && audioStart && (
-    <AudioStartNotice notice={audioStart} onRetry={retryAudioStart} onCancel={cancelAudioStart} returnFocusTarget={audioStartReturnTarget} />
+  // In the free column right of the pads, in either layout: Alt+A starts autoplay with the controls hidden too.
+  // maxHeight: from below what the column holds above it (the logo) to the screen's bottom margin.
+  // padsWidth: from the right margin to the left edge of the space the pads may take, never over the controls.
+  const audioStartNotice = (maxWidth: number, maxHeight: number, padsWidth: number) => audioStartShown && audioStart && (
+    <AudioStartNotice notice={audioStart} onRetry={retryAudioStart} onCancel={cancelAudioStart} returnFocusTarget={audioStartReturnTarget}
+      maxWidth={maxWidth} maxHeight={maxHeight} padsWidth={padsWidth} rem={rootFontSize} />
   );
+  const audioStartTop = theme.customLogo && !optionPanelOpen ? 16 + 90 + 8 : 16;
 
   // Hide UI mode: hides control panels, keeps pad grid and chain bars
   if (state.hideUI) {
@@ -1416,7 +1425,6 @@ export function PlayPage() {
     return (
       <>
       <div
-        inert={audioStartShown}
         className="h-dvh flex items-center justify-center overflow-hidden"
         style={{
           backgroundColor: '#000000',
@@ -1427,6 +1435,18 @@ export function PlayPage() {
         }}
         onClick={toggleHideUI}
       >
+        {audioStartShown && (
+          // Its presses do not show the controls.
+          <div className="fixed top-4 right-4 z-30 flex flex-col items-end pointer-events-none" onClick={(e) => e.stopPropagation()}>
+            {audioStartNotice(besidePadsWidth({
+              screenWidth: hiddenStageSize.width + 16,
+              padGroupRight: (hiddenStageSize.width + 16 + hiddenUnit * hiddenTotalCols) / 2,
+              padGroupTop: (hiddenStageSize.height + 16 - hiddenUnit * hiddenTotalRows) / 2,
+              reservedTop: 16,
+              rem: rootFontSize,
+            }), hiddenStageSize.height - 16, hiddenStageSize.width - 16)}
+          </div>
+        )}
         {/* Menu button in hideUI mode */}
         <button
           className="absolute z-30 p-4 pointer-events-auto"
@@ -1540,7 +1560,6 @@ export function PlayPage() {
           </div>
         </div>
       </div>
-      {audioStartNotice}
       </>
     );
   }
@@ -1549,7 +1568,6 @@ export function PlayPage() {
   return (
     <>
     <div
-      inert={audioStartShown}
       onClickCapture={(e) => { clickedButtonRef.current = (e.target as Element).closest('button'); }}
       onClick={() => { clickedButtonRef.current = null; }}
       className="relative h-dvh text-white overflow-hidden animate-[fadeIn_300ms_ease-out]"
@@ -1805,17 +1823,25 @@ export function PlayPage() {
 
       {/* Custom logo (Android: TopEnd, 16dp padding, 90dp width) */}
       {/* Android and iOS draw the skin's logo unconditionally; it used to disappear with the watermark. */}
-      {theme.customLogo && !optionPanelOpen && (
-        <SkinImage
-          src={theme.customLogo}
-          className="fixed z-30 pointer-events-none"
-          style={{
-            top: '16px',
-            right: '16px',
-            width: '90px',
-          }}
-        />
-      )}
+      {/* Under it, in the free column right of the pads, the audio start indicator, as in the apps' approved design. */}
+      <div
+        className="fixed z-30 flex flex-col items-end gap-2 pointer-events-none"
+        style={{ top: '16px', right: `${(optionPanelOpen ? OPTION_PANEL_WIDTH_PX : 0) + 16}px` }}
+      >
+        {theme.customLogo && !optionPanelOpen && (
+          <SkinImage src={theme.customLogo} className="pointer-events-none" style={{ width: '90px' }} />
+        )}
+        {audioStartNotice(besidePadsWidth({
+          screenWidth: stageLeft + centerStageSize.width + stageInsetRight,
+          padGroupRight: stageLeft + padGroupLeft + stageMetrics.totalWidth,
+          padGroupTop: stageInsetTop + Math.max(0, (centerStageSize.height - stageMetrics.totalHeight) / 2),
+          // A skin's logo may be as tall as it is wide.
+          reservedTop: audioStartTop,
+          rem: rootFontSize,
+        }) - (optionPanelOpen ? OPTION_PANEL_WIDTH_PX : 0),
+        stageInsetTop + centerStageSize.height + stageInsetBottom - audioStartTop - 16,
+        centerStageSize.width + stageInsetRight - 16 - (optionPanelOpen ? OPTION_PANEL_WIDTH_PX : 0))}
+      </div>
 
       {/* Option Panel (Android: slide-in from right) */}
       <OptionPanel
@@ -1903,7 +1929,6 @@ export function PlayPage() {
       <input ref={fileInputRef} type="file" accept=".zip,.uni,application/zip,application/octet-stream" data-unipack-import="" className="hidden" onChange={handleFileInput} />
       <input ref={themeInputRef} type="file" accept=".zip" className="hidden" onChange={handleThemeInput} />
     </div>
-    {audioStartNotice}
     </>
   );
 }

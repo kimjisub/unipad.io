@@ -11,13 +11,14 @@ import en from '../src/i18n/messages/en.json';
 import ko from '../src/i18n/messages/ko.json';
 
 /**
- * What VoiceOver itself says about the audio start notice, in each of its four states and when the same
- * refusal comes again at once. Runs only on macOS with VoiceOver prepared for automation (see
+ * What VoiceOver itself says about the audio start indicator, in each of its four states and when the
+ * same refusal comes again at once. Runs only on macOS with VoiceOver prepared for automation (see
  * .github/workflows/voiceover.yml); the phrases VoiceOver spoke are saved as they are, for a person to
  * read. What VoiceOver says by itself varies from run to run (it sometimes drops a polite status
- * change), so how often each title and text was spoken is recorded, not asserted; the reader staying in
- * the notice and focus are asserted. VOICEOVER_DRY=1 walks the same page steps without a screen reader,
- * to check them on any machine.
+ * change), so how often each state's words were spoken is recorded, not asserted. The indicator covers
+ * nothing, so the reader may walk past it to the pads; that its words are read once on the walk and
+ * where focus goes are asserted. The player works it by keyboard, as a reader user does.
+ * VOICEOVER_DRY=1 walks the same page steps without a screen reader, to check them on any machine.
  */
 const dry = process.env.VOICEOVER_DRY === '1';
 
@@ -48,7 +49,7 @@ type State = 'preparing' | 'delayed' | 'failed' | 'retrying';
 
 /** Real time for VoiceOver to finish speaking after a change. */
 const settleMs = dry ? 100 : 4000;
-/** Reader steps taken each way through the notice in each state; more than its items, so leaving it would show. */
+/** Reader steps taken each way from the focused item in each state. */
 const walkSteps = 8;
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -84,15 +85,11 @@ async function focusedItem(page: Page) {
     return {
       role: active?.getAttribute('role') ?? active?.tagName.toLowerCase() ?? null,
       name: active?.getAttribute('aria-label') ?? active?.textContent?.trim() ?? null,
-      insideNotice: !!active?.closest('[data-audio-start-notice] [role=dialog]'),
+      insideNotice: !!active?.closest('[data-audio-start-notice]'),
     };
   });
 }
 
-/**
- * Opens basic.uni with its audio output stopped and every resume held, and walks the notice through its
- * four states with the reader.
- */
 const startName = (locale: Locale) => messages[locale].play.playMode.ariaLabel.replace('{mode}', messages[locale].play.playMode.auto);
 
 /** Opens basic.uni with its audio output stopped and every resume held, the page clock stopped, the reader in the page. */
@@ -116,43 +113,32 @@ async function openHeld(page: Page, reader: Reader, info: TestInfo) {
   await enterPage(reader, info);
 }
 
-/** Asks the browser once more from the notice and waits until that request has been answered. */
+/** Presses Try again by keyboard, where focus is, and waits until that request has been answered. */
 async function pressRetry(page: Page, locale: Locale) {
   const calls = await page.evaluate(() => window.audioGate.calls);
-  await notice(page).getByRole('button', { name: messages[locale].play.audioStart.retry, exact: true }).dispatchEvent('click');
+  await expect(notice(page).getByRole('button', { name: messages[locale].play.audioStart.retry, exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect.poll(() => page.evaluate(() => window.audioGate.calls)).toBe(calls + 1);
 }
 
-/**
- * What each phrase heard after a state change was: the state's title and text together (the status
- * line), the title alone or the text alone (the dialog's name or description read on their own), or else.
- */
-function sortPhrases(said: string[], copy: { title: string; body: string }) {
-  const whole = said.filter(phrase => phrase.includes(copy.title) && phrase.includes(copy.body));
-  const titleAlone = said.filter(phrase => phrase.includes(copy.title) && !phrase.includes(copy.body));
-  const bodyAlone = said.filter(phrase => phrase.includes(copy.body) && !phrase.includes(copy.title));
-  return {
-    titleSpokenTimes: whole.length + titleAlone.length,
-    bodySpokenTimes: whole.length + bodyAlone.length,
-    titleAlone, bodyAlone,
-    other: said.filter(phrase => phrase && !whole.includes(phrase) && !titleAlone.includes(phrase) && !bodyAlone.includes(phrase)),
-  };
+/** The state's words in what was heard after a change: how often, and what else was said. */
+function sortPhrases(said: string[], words: string) {
+  const heard = said.filter(phrase => phrase.includes(words));
+  return { wordsSpokenTimes: heard.length, other: said.filter(phrase => phrase && !heard.includes(phrase)) };
 }
 
+const stateWords = (locale: Locale, state: State) => {
+  const text = messages[locale].play.audioStart;
+  return state === 'preparing' || state === 'retrying' ? text.preparing : text.failed;
+};
+
 /**
- * Walks the notice through its states with the reader: opening, taking longer, refused, refused again
- * at once, preparing again, closed.
+ * Walks the indicator through its states with the reader: opening, taking longer, refused, refused
+ * again at once, preparing again, closed.
  */
 async function readNotice(page: Page, info: TestInfo, locale: Locale, reader: Reader) {
   const text = messages[locale].play.audioStart;
   await openHeld(page, reader, info);
-
-  // Strings that belong to the notice: an item the reader reaches outside them is the page behind it.
-  const own = (state: State) => {
-    const copy = text[state];
-    const buttons = state === 'preparing' || state === 'retrying' ? [text.cancel] : [text.dismiss, text.retry];
-    return [copy.title, copy.body, ...buttons];
-  };
 
   const record: unknown[] = [];
   let announced = 0;
@@ -166,69 +152,76 @@ async function readNotice(page: Page, info: TestInfo, locale: Locale, reader: Re
     const entry: Record<string, unknown> = { state, action, request, spoken: said, pageAnnounced: announcements.slice(announced), focus };
     announced = announcements.length;
     if (state !== 'closed') {
-      Object.assign(entry, sortPhrases(said, text[state]));
+      const words = stateWords(locale, state);
+      Object.assign(entry, sortPhrases(said, words));
       const items: string[] = [];
       for (let step = 0; step < walkSteps; step++) items.push(await reader.previous());
+      const back = items.length;
       for (let step = 0; step < walkSteps; step++) items.push(await reader.next());
       entry.walk = items;
-      // The walk leaves the reader's cursor on the status line; a player's is on the focused button,
-      // and a cursor resting on the status line hides its next change.
+      // The walk leaves the reader's cursor where it began, on the focused button; a cursor resting on
+      // the status line would hide its next change.
       await page.evaluate(() => {
         const active = document.activeElement as HTMLElement | null;
         active?.blur();
         active?.focus();
       });
       await wait(dry ? 0 : 2000);
-      entry.outsideNotice = items.filter(item => item && !own(state).some(part => item.includes(part)));
-      if (!dry) {
-        expect.soft(entry.outsideNotice, `${state}: the reader stays in the notice`).toEqual([]);
-      }
-      expect.soft(focus.insideNotice, `${state}: focus is in the notice`).toBe(true);
+      // The words are one item for the reader (the status line), not a second copy beside the visible line.
+      entry.wordsInWalkBack = items.slice(0, back).filter(item => item.includes(words)).length;
+      if (!dry) expect.soft(entry.wordsInWalkBack, `${state}: the words are read once going back`).toBeLessThanOrEqual(1);
+      expect.soft(focus.insideNotice, `${state}: focus is on the indicator`).toBe(true);
     }
     record.push(entry);
   };
 
+  const start = page.getByRole('button', { name: startName(locale), exact: true });
+  const close = (name: string) => notice(page).getByRole('button', { name, exact: true });
   let listening = reader.listen(settleMs);
-  await page.getByRole('button', { name: startName(locale), exact: true }).dispatchEvent('click');
+  await start.focus();
+  await page.keyboard.press('Enter');
   await page.clock.runFor(300);
-  await expect(notice(page).getByRole('heading')).toHaveText(text.preparing.title);
-  // The page clock stands still: the notice's own 0.5 s before it adds its text runs in real time here.
-  await wait(500);
-  await page.clock.runFor(500);
-  await observe('preparing', 'pressed the Auto start; 0.3 s passed', listening);
+  await expect(notice(page)).toHaveAttribute('data-audio-start-notice', 'preparing');
+  // Preparing leaves focus on the start button; the reader is taken to the indicator's close button to
+  // walk from it, as a player looking for a way to stop the wait.
+  await expect(start).toBeFocused();
+  await close(text.cancel).focus();
+  // The page clock stands still: the indicator announces a state once it has held 0.25 s.
+  await page.clock.runFor(300);
+  await observe('preparing', 'pressed the Auto start by keyboard; 0.3 s passed', listening);
 
   listening = reader.listen(settleMs);
-  await page.clock.runFor(4200);
-  await expect(notice(page).getByRole('heading')).toHaveText(text.delayed.title);
-  // The notice announces a state once it has held 0.25 s, on the standing page clock.
+  await page.clock.runFor(4400);
+  await expect(notice(page)).toHaveAttribute('data-audio-start-notice', 'delayed');
   await page.clock.runFor(300);
   await observe('delayed', '5 s passed without an answer', listening);
 
   await page.evaluate(() => { window.audioGate.mode = 'reject'; });
   listening = reader.listen(settleMs);
   await pressRetry(page, locale);
-  await expect(notice(page).getByRole('heading')).toHaveText(text.failed.title);
+  await expect(notice(page)).toHaveAttribute('data-audio-start-notice', 'failed');
   await page.clock.runFor(300);
   await observe('failed', 'pressed Try again; the browser refused', listening);
 
   // The same refusal again at once: the same text, which must be heard again, once.
   listening = reader.listen(settleMs);
   await pressRetry(page, locale);
-  await expect(notice(page).getByRole('heading')).toHaveText(text.failed.title);
+  await expect(notice(page)).toHaveAttribute('data-audio-start-notice', 'failed');
   await page.clock.runFor(300);
   await observe('failed', 'pressed Try again again; the browser refused again', listening);
 
   await page.evaluate(() => { window.audioGate.mode = 'hold'; });
   listening = reader.listen(settleMs);
   await pressRetry(page, locale);
-  await expect(notice(page).getByRole('heading')).toHaveText(text.retrying.title);
+  await expect(notice(page)).toHaveAttribute('data-audio-start-notice', 'preparing');
+  await expect(close(text.cancel)).toBeFocused();
   await page.clock.runFor(300);
   await observe('retrying', 'pressed Try again a third time', listening);
 
   listening = reader.listen(settleMs);
-  await notice(page).getByRole('button', { name: text.cancel, exact: true }).dispatchEvent('click');
+  await page.keyboard.press('Enter');
   await expect(notice(page)).toHaveCount(0);
-  await observe('closed', 'pressed Cancel', listening);
+  await observe('closed', 'pressed the close button', listening);
   expect.soft(await focusedItem(page), 'closing returns focus to the start button').toEqual({ role: 'button', name: startName(locale), insideNotice: false });
 
   const log = { locale, browser: info.project.name, dryRun: dry, steps: record, fullSpokenLog: await reader.spoken() };
@@ -249,12 +242,10 @@ const refusals = 6;
 async function refuseAgain(page: Page, info: TestInfo, locale: Locale, reader: Reader) {
   const text = messages[locale].play.audioStart;
   await openHeld(page, reader, info);
-  await page.getByRole('button', { name: startName(locale), exact: true }).dispatchEvent('click');
-  await page.clock.runFor(300);
-  await wait(500);
-  await page.clock.runFor(500);
-  await page.clock.runFor(4200);
-  await expect(notice(page).getByRole('heading')).toHaveText(text.delayed.title);
+  await page.getByRole('button', { name: startName(locale), exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await page.clock.runFor(5000);
+  await expect(notice(page)).toHaveAttribute('data-audio-start-notice', 'delayed');
   await page.clock.runFor(300);
   await page.evaluate(() => { window.audioGate.mode = 'reject'; });
   await wait(settleMs);
@@ -265,7 +256,7 @@ async function refuseAgain(page: Page, info: TestInfo, locale: Locale, reader: R
     const markerTaken = await reader.mark(`Try ${refusal}.`);
     const listening = reader.listen(settleMs);
     await pressRetry(page, locale);
-    await expect(notice(page).getByRole('heading')).toHaveText(text.failed.title);
+    await expect(notice(page)).toHaveAttribute('data-audio-start-notice', 'failed');
     await page.clock.runFor(300);
     const said = await listening;
     const announcements = await noticeAnnouncements(page);
@@ -277,10 +268,9 @@ async function refuseAgain(page: Page, info: TestInfo, locale: Locale, reader: R
   const summary = {
     refusals,
     markerNotTaken: refusals - counted.length,
-    heardOnce: counted.filter(entry => entry.titleSpokenTimes === 1 && entry.bodySpokenTimes === 1).length,
-    notHeard: counted.filter(entry => entry.titleSpokenTimes === 0 && entry.bodySpokenTimes === 0).length,
-    heardTwiceOrMore: counted.filter(entry => (entry.titleSpokenTimes as number) > 1 || (entry.bodySpokenTimes as number) > 1).length,
-    titleOrTextAlone: counted.filter(entry => (entry.titleAlone as string[]).length > 0 || (entry.bodyAlone as string[]).length > 0).length,
+    heardOnce: counted.filter(entry => entry.wordsSpokenTimes === 1).length,
+    notHeard: counted.filter(entry => entry.wordsSpokenTimes === 0).length,
+    heardTwiceOrMore: counted.filter(entry => (entry.wordsSpokenTimes as number) > 1).length,
     pageAnnouncedOnce: record.filter(entry => (entry.pageAnnounced as string[]).length === 1).length,
   };
   const name = `voiceover-refusals-${info.project.name}-${locale}.json`;
@@ -408,7 +398,7 @@ for (const locale of ['en-US', 'ko-KR'] as const) {
   } else {
     voiceOverTest.describe(`audio start notice read by VoiceOver (${locale})`, () => {
       voiceOverTest.use({ locale });
-      voiceOverTest('VoiceOver reads each state, its buttons and stays in the notice', async ({ page, voiceOver, browserName }, info) => {
+      voiceOverTest('VoiceOver reads each state once and focus follows the indicator', async ({ page, voiceOver, browserName }, info) => {
         await readNotice(page, info, locale, voiceOverReader(page, voiceOver, browserName, info));
       });
     });

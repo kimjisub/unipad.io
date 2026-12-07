@@ -277,10 +277,9 @@ export function useUniPadEngine() {
   const controllerPadsRef = useRef(new Map<string, [number, number]>());
   // A dialog over the player owns the keyboard; see setKeyboardBlocked.
   const keyboardBlockedRef = useRef(false);
-  // The audio start notice holds the player's input too, but its own preparation must keep running.
+  // While the audio start indicator shows, pads light without sound and other player input is held,
+  // but its own preparation keeps running.
   const [audioStart, setAudioStart] = useState<AudioStartNotice | null>(null);
-  // Counts the first-touch preparations that finished, so the page can say the next touch plays.
-  const [audioReadyCount, setAudioReadyCount] = useState(0);
   const audioStartHostRef = useRef<{
     activate: () => Promise<boolean>;
     commit: (intent: AudioStartIntent) => void;
@@ -308,7 +307,8 @@ export function useUniPadEngine() {
     },
   }));
   const audioStartShown = useCallback(() => audioStartRequests.blocking, [audioStartRequests]);
-  /** A dialog or the audio start notice covers the player: its pads, keys and controller do nothing. */
+  /** A dialog covers the player, or the audio start indicator shows: a press neither prepares nor
+   *  resumes the audio (see userPadTouchOn for what it still does beside the indicator). */
   const playerInputHeld = useCallback(() => keyboardBlockedRef.current || audioStartShown(), [audioStartShown]);
   const interruptedRef = useRef(false);
   // Step practice reached by pausing guide play, whose Play continues the guide even after an interruption.
@@ -621,7 +621,7 @@ export function useUniPadEngine() {
   }, []);
 
   /** `input` names what holds the pad (a pointer, a key, the Launchpad, auto-play); see SoundEngine.soundOn. */
-  const padTouchOn = useCallback((x: number, y: number, input?: string, eventAt = performance.now()) => {
+  const padTouchOn = useCallback((x: number, y: number, input?: string, eventAt = performance.now(), sounds = true) => {
     if (document.hidden || keyboardBlockedRef.current) return;
     // After an interruption only the song waits for Play: the player's presses sound, but they
     // neither complete a practice step nor let autoplay press.
@@ -631,13 +631,14 @@ export function useUniPadEngine() {
     const lr = ledRunnerRef.current;
     const cm = channelManagerRef.current;
 
-    if (autoPlayRunnerRef.current?.stepMode && !interrupted) {
+    // A press that plays nothing (beside the audio start indicator) completes no step either.
+    if (autoPlayRunnerRef.current?.stepMode && !interrupted && sounds) {
       autoPlayRunnerRef.current.stepPadPressed(x, y);
     }
 
     // Each contact owns its sound and pack lights; only the pressed overlay shares holds.
     if (input === AUTO_PLAY_INPUT) autoPlayPadsRef.current.add(`${x},${y}`);
-    se?.soundOn(x, y, input);
+    if (sounds) se?.soundOn(x, y, input);
     lr?.eventOn(x, y, eventAt, input);
     recorderRef.current.recordOn(x, y);
 
@@ -665,15 +666,17 @@ export function useUniPadEngine() {
     scheduleFlush();
   }, [refreshPad, scheduleFlush]);
 
-  /** A pad pressed by the player; autoplay presses pads through `padTouchOn` directly. */
+  /** A pad pressed by the player; autoplay presses pads through `padTouchOn` directly. While the audio
+   *  start indicator shows, the press lights at once but plays no sound, then or later: the output is
+   *  not running, and a sound started now would play when it does. Once the audio runs, a new press plays. */
   const userPadTouchOn = useCallback((x: number, y: number, source: PadInputSource, input: string) => {
-    if (document.hidden || playerInputHeld()) return;
+    if (document.hidden || keyboardBlockedRef.current) return;
     // An interruption stops the light runner even while autoplay waits, so a press starts it again.
     if (stateRef.current.ledEnabled) ledRunnerRef.current?.launch();
     usageTracker.padPressed(source);
     playerHoldsRef.current.press(x, y);
-    padTouchOn(x, y, input);
-  }, [usageTracker, padTouchOn, playerInputHeld]);
+    padTouchOn(x, y, input, undefined, !audioStartShown());
+  }, [usageTracker, padTouchOn, audioStartShown]);
 
   /** Ends the first touch's hold once its pointers are done and its preparation is no longer waited on. */
   const settleTouchPriming = useCallback(() => {
@@ -797,7 +800,7 @@ export function useUniPadEngine() {
     const { buttonX, buttonY } = unipack.info;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat || playerInputHeld()) return;
+      if (e.repeat || keyboardBlockedRef.current) return;
       // Alt/Ctrl/Meta chords belong to PlayPage's shortcuts (alt+a = autoPlay); on Windows/Linux
       // Alt+A still reports key 'a' and used to press pad [2,0] as well.
       if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -813,6 +816,8 @@ export function useUniPadEngine() {
 
       // Space = toggle AutoPlay
       if (e.key === ' ') {
+        // While the audio start indicator shows, Space starts nothing; on its own buttons it presses them.
+        if (audioStartShown()) return;
         e.preventDefault();
         toggleAutoPlayRef.current();
         return;
@@ -851,7 +856,7 @@ export function useUniPadEngine() {
       window.removeEventListener('blur', handleBlur);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [state.loaded, userPadTouchOn, releaseKeyboardPads, userPadTouchOff, selectChain, playerInputHeld]);
+  }, [state.loaded, userPadTouchOn, releaseKeyboardPads, userPadTouchOff, selectChain, audioStartShown]);
 
   /** Releases auto-play across all chains, even where the player still holds the same pad. */
   const padInit = useCallback(() => {
@@ -961,7 +966,7 @@ export function useUniPadEngine() {
   }, [audioStartRequests, haltPlayback, settleTouchPriming]);
   interruptPlaybackRef.current = interruptPlayback;
 
-  /** The notice covers the pads: what the player holds and any sound still waiting on the output end now. */
+  /** The indicator appears: what the player holds and any sound still waiting on the output end now. */
   const quiesceForAudioStart = useCallback(() => {
     soundEngineRef.current?.stopAll();
     if (autoPlayRunnerRef.current?.active && !interruptedRef.current) {
@@ -997,10 +1002,9 @@ export function useUniPadEngine() {
     settleTouchPriming();
   }, [audioStartRequests, requestAudioStart, settleTouchPriming]);
 
-  /** The first touch's preparation finished: nothing starts, and the page says the next touch plays. */
+  /** The first touch's preparation finished: nothing starts; the next new touch plays. */
   const touchAudioReady = useCallback(() => {
     if (!autoPlayRunnerRef.current?.active) interruptedRef.current = false;
-    setAudioReadyCount(count => count + 1);
   }, []);
 
   const activatePlaybackAudio = useCallback(async () => {
@@ -1585,7 +1589,7 @@ export function useUniPadEngine() {
       midiRef.current = midi;
       const midiListener: MidiControllerListener = {
         onPadTouch: (x: number, y: number, pressed: boolean) => {
-          if (optionPanelOpenRef.current || audioStartShown()) return;
+          if (optionPanelOpenRef.current) return;
           const info = unipackRef.current?.info;
           if (!info || x < 0 || y < 0 || x >= info.buttonX || y >= info.buttonY) return;
           const pads = controllerPadsRef.current;
@@ -1600,7 +1604,7 @@ export function useUniPadEngine() {
           }
         },
         onChainTouch: (c: number) => {
-          if (optionPanelOpenRef.current || audioStartShown()) return;
+          if (optionPanelOpenRef.current) return;
           selectChain(c);
         },
         onResync: syncMidiStateToDevice,
@@ -2062,8 +2066,6 @@ export function useUniPadEngine() {
     switchPlayMode,
     autoPlayPlayPause,
     audioStart,
-    /** Grows by one each time a first touch's audio preparation finishes. */
-    audioReadyCount,
     retryAudioStart: () => audioStartRequests.retry(),
     cancelAudioStart: () => audioStartRequests.cancel(),
     autoPlayPrev,

@@ -84,8 +84,8 @@ export async function installAudioGate(page: Page) {
   });
 }
 
-/** The audio start notice's dialog. */
-export const notice = (page: Page) => page.locator('[data-audio-start-notice]').getByRole('dialog');
+/** The audio start indicator at the player's top left. */
+export const notice = (page: Page) => page.locator('[data-audio-start-notice]');
 
 /**
  * Stops the page clock and returns the time it stopped at. The page time is read before the command
@@ -123,8 +123,8 @@ export async function openWithStoppedOutput(page: Page, gateMode: AudioGate['mod
 }
 
 /**
- * Records each text the notice puts in its status line, in order: what the page asks a screen reader
- * to announce, apart from the dialog's own name and description. The words are kept without the
+ * Records each text the indicator puts in its status line, in order: what the page asks a screen
+ * reader to announce (the indicator's visible line is hidden from readers). The words are kept without the
  * trailing no-break space that sets a repeat apart; `noticeAnnouncedTexts` keeps them as put.
  */
 export async function recordNoticeAnnouncements(page: Page) {

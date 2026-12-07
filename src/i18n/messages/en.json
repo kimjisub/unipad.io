@@ -469,8 +469,7 @@
       "installCancelled": "Install cancelled",
       "autoPlaySaved": "Saved the AutoPlay. You can restore the previous one from the menu.",
       "autoPlayRestored": "Restored the previous AutoPlay.",
-      "autoPlaySaveFailed": "Couldn’t save. The AutoPlay is unchanged.",
-      "audioReady": "Audio is ready. Lift all fingers, then tap again to play."
+      "autoPlaySaveFailed": "Couldn’t save. The AutoPlay is unchanged."
     },
     "soundLoad": {
       "limit": "{count, plural, one {# sound is too long or large and will not play} other {# sounds are too long or large and will not play}}",
@@ -490,26 +489,8 @@
       }
     },
     "audioStart": {
-      "preparing": {
-        "title": "Preparing audio",
-        "body": "Playback will start when audio is ready."
-      },
-      "retrying": {
-        "title": "Preparing audio again",
-        "body": "Your requested playback will continue when ready."
-      },
-      "touchPreparing": {
-        "title": "Preparing audio",
-        "body": "Your first touch only prepares audio. It doesn’t play the pad."
-      },
-      "failed": {
-        "title": "Couldn’t start audio",
-        "body": "Playback hasn’t started. Please try again."
-      },
-      "delayed": {
-        "title": "Audio is taking longer",
-        "body": "We stopped waiting. Try again to prepare audio."
-      },
+      "preparing": "Preparing audio",
+      "failed": "Couldn’t start audio",
       "retry": "Try again",
       "cancel": "Cancel",
       "dismiss": "Dismiss"

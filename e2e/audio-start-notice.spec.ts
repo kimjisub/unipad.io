@@ -5,6 +5,9 @@ import { test, expect, expectAudioOutputRunning, installBrowserProbe, stateTimeo
 import { themeFile, themeSetting } from './saved-packs';
 import { longTone, openBasicWith } from './basic-pack';
 import { freezeClock, installAudioGate, notice, noticeAnnouncedTexts, noticeAnnouncements, openWithStoppedOutput, recordNoticeAnnouncements } from './audio-gate';
+import { lit } from './touch';
+import en from '../src/i18n/messages/en.json';
+import ko from '../src/i18n/messages/ko.json';
 
 const mode = (page: Page, name: 'Auto' | 'Guide' | 'Step') => page.getByRole('button', { name: `Play mode: ${name}`, exact: true });
 const starts = (page: Page) => page.evaluate(() => window.browserProbe.audio.starts.length);
@@ -21,15 +24,31 @@ async function expectFreshOutput(page: Page) {
   await page.evaluate(() => window.audioGate.settled);
 }
 
-const titles = {
-  preparing: 'Preparing audio', retrying: 'Preparing audio again', failed: 'Couldn’t start audio', delayed: 'Audio is taking longer',
-};
+type NoticeState = 'preparing' | 'delayed' | 'failed' | 'retrying';
 
-async function expectNotice(page: Page, state: keyof typeof titles) {
-  const dialog = notice(page);
-  await expect(dialog.getByRole('heading')).toHaveText(titles[state]);
+/** The words a reader hears for each state; on screen, preparing shows none and a failure shows the second. */
+const words = { preparing: 'Preparing audio', failed: 'Couldn’t start audio' };
+
+/** The text a sighted player sees on the indicator: nothing that is read only by screen readers. */
+const visibleText = (indicator: Locator) => indicator.evaluate(element => {
+  const shown: string[] = [];
+  const walk = (node: Node) => {
+    if (node instanceof HTMLElement && (node.classList.contains('sr-only') || getComputedStyle(node).display === 'none')) return;
+    if (node.nodeType === Node.TEXT_NODE && node.textContent!.trim()) shown.push(node.textContent!.trim());
+    node.childNodes.forEach(walk);
+  };
+  walk(element);
+  return shown;
+});
+
+async function expectNotice(page: Page, state: NoticeState) {
+  const indicator = notice(page);
   const pending = state === 'preparing' || state === 'retrying';
-  await expect(dialog.getByRole('button')).toHaveText(pending ? ['Cancel'] : ['Dismiss', 'Try again']);
+  await expect(indicator).toHaveAttribute('data-audio-start-notice', pending ? 'preparing' : state);
+  const names = await indicator.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label') ?? button.textContent!.trim()));
+  expect(names, `${state}: its buttons`).toEqual(pending ? ['Cancel'] : ['Try again', 'Dismiss']);
+  // No sentence of its own: preparing shows a bar, a failure one line and its main action.
+  expect(await visibleText(indicator), `${state}: the words on screen`).toEqual(pending ? [] : [words.failed, 'Try again']);
 }
 
 /** Runs page time in steps; nothing is playing, so each step is quick. */
@@ -100,13 +119,14 @@ test.describe('audio start notice', () => {
     await expect(notice(page)).toHaveCount(0);
     await page.clock.runFor(1);
     await expectNotice(page, 'preparing');
-    await expect(notice(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
+    // It covers nothing and takes no focus: the player's focus stays where it was.
+    expect(await page.evaluate(() => !!document.activeElement?.closest('[data-audio-start-notice]'))).toBe(false);
     await attachState(page, info, 'preparing');
     await page.clock.runFor(4699);
     await expectNotice(page, 'preparing');
     await page.clock.runFor(1);
     await expectNotice(page, 'delayed');
-    await expect(notice(page).getByRole('button', { name: 'Dismiss' })).toBeFocused();
+    expect(await page.evaluate(() => !!document.activeElement?.closest('[data-audio-start-notice]'))).toBe(false);
     await attachState(page, info, 'delayed');
     await settle(page, 'resolve');
     await page.clock.runFor(2000);
@@ -194,8 +214,11 @@ test.describe('audio start notice', () => {
     await expectNothingStarted(page, before);
   });
 
-  test('repeated starts add no request; input behind the notice does nothing', async ({ page, browserName }) => {
-    await openWithStoppedOutput(page, 'hold');
+  test('repeated starts add no request; pads beside the indicator light at once but sound neither then nor later', async ({ page, browserName }) => {
+    await openWithStoppedOutput(page, 'hold', async page => {
+      // The pressed pad's own light, so a press shows whatever the pack's lights do.
+      await page.getByRole('button', { name: 'Feedback', exact: true }).click();
+    });
     const before = await starts(page);
     await mode(page, 'Auto').dispatchEvent('click');
     await page.clock.runFor(100);
@@ -205,24 +228,36 @@ test.describe('audio start notice', () => {
     expect(await gateCalls(page), 'presses before the notice').toBe(1);
     await page.clock.runFor(200);
     await expectNotice(page, 'preparing');
-    // The wait is not extended: it still expires 5 s after the first press.
-    await page.clock.runFor(4699);
-    await expectNotice(page, 'preparing');
-    const autoBox = (await mode(page, 'Auto').boundingBox())!;
-    await page.mouse.click(autoBox.x + autoBox.width / 2, autoBox.y + autoBox.height / 2);
+    // The pads stay in view and answer at once with their light, without sound.
     const padBox = (await page.locator('[data-pad="0,0"]').boundingBox())!;
-    await page.mouse.click(padBox.x + padBox.width / 2, padBox.y + padBox.height / 2);
-    await page.keyboard.press('Alt+a');
+    await page.mouse.move(padBox.x + padBox.width / 2, padBox.y + padBox.height / 2);
+    await page.mouse.down();
+    await page.clock.runFor(50);
+    await expect.poll(() => lit(page)).toEqual(['0,0']);
+    await page.mouse.up();
     // Pad keys of the computer keyboard.
-    for (const key of ['1', 'q', 'a', 'z']) await page.keyboard.press(key);
+    await page.keyboard.down('q');
+    await page.clock.runFor(50);
+    await expect.poll(() => lit(page)).toHaveLength(1);
+    await page.keyboard.up('q');
+    for (const key of ['1', 'a', 'z']) await page.keyboard.press(key);
     if (browserName === 'chromium') {
       await page.evaluate(() => {
         window.browserProbe.midi.emit([0x90, 81, 100]);
         window.browserProbe.midi.emit([0x80, 81, 0]);
       });
     }
-    expect(await gateCalls(page), 'presses behind the notice').toBe(1);
-    expect(await starts(page), 'pads behind the notice').toBe(before);
+    await page.clock.runFor(50);
+    await expect.poll(() => lit(page)).toEqual([]);
+    // The wait is not extended: it still expires 5 s after the first press.
+    await page.clock.runFor(4549);
+    await expectNotice(page, 'preparing');
+    const autoBox = (await mode(page, 'Auto').boundingBox())!;
+    await page.mouse.click(autoBox.x + autoBox.width / 2, autoBox.y + autoBox.height / 2);
+    await page.keyboard.press(' ');
+    await page.keyboard.press('Alt+a');
+    expect(await gateCalls(page), 'presses beside the indicator').toBe(1);
+    expect(await starts(page), 'pads beside the indicator').toBe(before);
     await page.clock.runFor(1);
     await expectNotice(page, 'delayed');
     // Holding Enter on Try again asks once.
@@ -241,22 +276,23 @@ test.describe('audio start notice', () => {
     await expectNothingStarted(page, before);
   });
 
-  test('the status line announces each state once: the first text after opening, then each change whole', async ({ page }) => {
+  test('the status line announces each state once it holds, and is the only copy a reader meets', async ({ page }) => {
     await recordNoticeAnnouncements(page);
     await openWithStoppedOutput(page, 'hold');
     await mode(page, 'Auto').dispatchEvent('click');
     await page.clock.runFor(300);
     await expectNotice(page, 'preparing');
     const dialog = notice(page);
-    // The dialog itself is named by its title and described by its text.
-    await expect(dialog).toHaveAccessibleName('Preparing audio');
-    await expect(dialog).toHaveAccessibleDescription('Playback will start when audio is ready.');
-    expect(await noticeAnnouncements(page), 'nothing more while the name is read').toEqual([]);
-    await page.clock.runFor(500);
-    await expect.poll(() => noticeAnnouncements(page)).toEqual(['Playback will start when audio is ready.']);
-    await page.clock.runFor(4200);
+    await page.clock.runFor(249);
+    expect(await noticeAnnouncements(page), 'nothing before the state has held').toEqual([]);
+    await page.clock.runFor(1);
+    await expect.poll(() => noticeAnnouncements(page)).toEqual(['Preparing audio']);
+    await page.clock.runFor(4450);
     await expectNotice(page, 'delayed');
     await page.clock.runFor(300);
+    // The line on screen is hidden from readers, so the words are read once, from the status line.
+    await expect(dialog.getByRole('status')).toHaveText(words.failed);
+    await expect(dialog.locator('[aria-hidden=true]', { hasText: words.failed })).toHaveCount(1);
     // Refused at once: the notice passes through "preparing again", which is not announced.
     await page.evaluate(() => { window.audioGate.mode = 'reject'; });
     await dialog.getByRole('button', { name: 'Try again' }).dispatchEvent('click');
@@ -272,46 +308,84 @@ test.describe('audio start notice', () => {
     await expectNotice(page, 'retrying');
     await page.clock.runFor(300);
     expect(await noticeAnnouncements(page)).toEqual([
-      'Playback will start when audio is ready.',
-      'Audio is taking longer. We stopped waiting. Try again to prepare audio.',
-      'Couldn’t start audio. Playback hasn’t started. Please try again.',
-      'Couldn’t start audio. Playback hasn’t started. Please try again.',
-      'Preparing audio again. Your requested playback will continue when ready.',
+      'Preparing audio', 'Couldn’t start audio', 'Couldn’t start audio', 'Couldn’t start audio', 'Preparing audio',
     ]);
-    // The repeated failure is not the same text as the one before it, or VoiceOver in Chrome skips it.
-    const [, , first, again] = await noticeAnnouncedTexts(page);
+    // A repeated failure is not the same text as the one before it, or VoiceOver in Chrome skips it.
+    const [, delayed, first, again] = await noticeAnnouncedTexts(page);
+    expect(first).not.toBe(delayed);
     expect(again).not.toBe(first);
   });
 
-  test('keyboard stays in the notice; closing returns to the button that asked', async ({ page }) => {
+  test('a pad held beside the indicator stays silent once the audio runs; a new press plays', async ({ page }) => {
+    await openWithStoppedOutput(page, 'hold');
+    // Guide play presses no pads itself, so every sound counted here is the player's.
+    await mode(page, 'Guide').dispatchEvent('click');
+    await page.clock.runFor(300);
+    await expectNotice(page, 'preparing');
+    const before = await starts(page);
+    const padBox = (await page.locator('[data-pad="0,0"]').boundingBox())!;
+    await page.mouse.move(padBox.x + padBox.width / 2, padBox.y + padBox.height / 2);
+    await page.mouse.down();
+    await settle(page, 'resolve');
+    await expect(notice(page)).toHaveCount(0);
+    await expect(mode(page, 'Guide')).toHaveAttribute('aria-pressed', 'true');
+    await expectAudioOutputRunning(page);
+    await page.clock.runFor(500);
+    expect(await starts(page), 'the press made while preparing plays nothing once the audio runs').toBe(before);
+    await page.mouse.up();
+    await page.mouse.down();
+    await expect.poll(() => starts(page), { timeout: stateTimeout, message: 'a new press plays' }).toBe(before + 1);
+    await page.mouse.up();
+  });
+
+  test('a failure takes focus from the button that asked to Try again; closing returns it there', async ({ page, browserName }) => {
+    // Safari's default keyboard navigation reaches buttons with Option+Tab.
+    const [tab, back] = browserName === 'webkit' ? ['Alt+Tab', 'Alt+Shift+Tab'] : ['Tab', 'Shift+Tab'];
     await openWithStoppedOutput(page, 'reject');
-    await mode(page, 'Step').click();
+    await mode(page, 'Step').focus();
+    await page.keyboard.press('Enter');
     await page.clock.runFor(1);
     await expectNotice(page, 'failed');
     const dialog = notice(page);
+    await expect(dialog.getByRole('button', { name: 'Try again' })).toBeFocused();
+    await page.keyboard.press(tab);
     await expect(dialog.getByRole('button', { name: 'Dismiss' })).toBeFocused();
-    for (const [key, focused] of [['Tab', 'Try again'], ['Tab', 'Dismiss'], ['Shift+Tab', 'Try again'], ['Shift+Tab', 'Dismiss']] as const) {
-      await page.keyboard.press(key);
-      await expect(dialog.getByRole('button', { name: focused })).toBeFocused();
-    }
+    await page.keyboard.press(back);
+    await expect(dialog.getByRole('button', { name: 'Try again' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(mode(page, 'Step')).toBeFocused();
     await expect(mode(page, 'Step')).toHaveAttribute('aria-pressed', 'false');
   });
 
-  test('a notice already open stays over the rotate hint and returns focus to it', async ({ page }, info) => {
-    await page.setViewportSize({ width: 844, height: 390 });
+  test('a failure leaves focus alone when the player is elsewhere', async ({ page }) => {
     await openWithStoppedOutput(page, 'reject');
-    await mode(page, 'Auto').click();
+    await mode(page, 'Step').dispatchEvent('click');
+    await page.getByRole('button', { name: 'LED', exact: true }).focus();
     await page.clock.runFor(1);
     await expectNotice(page, 'failed');
-    const calls = await gateCalls(page);
-    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole('button', { name: 'LED', exact: true })).toBeFocused();
+  });
+
+  test('turning the screen keeps the indicator; closed under the rotate hint, focus goes to the hint', async ({ page }, info) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await openWithStoppedOutput(page, 'reject');
+    await mode(page, 'Auto').focus();
+    await page.keyboard.press('Enter');
+    await page.clock.runFor(1);
     await expectNotice(page, 'failed');
-    await expect(notice(page)).toBeInViewport({ ratio: 1 });
+    await expect(notice(page).getByRole('button', { name: 'Try again' })).toBeFocused();
+    const calls = await gateCalls(page);
+    // Upright, the rotate hint covers the whole player, the indicator with it.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByText('Rotate to landscape')).toBeVisible();
+    await expectNotice(page, 'failed');
     await attachState(page, info, 'portrait-failed');
-    await notice(page).getByRole('button', { name: 'Dismiss' }).click();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(notice(page)).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.keyboard.press('Escape');
+    await expect(notice(page)).toHaveCount(0);
     await expect(page.getByText('Rotate to landscape')).toBeFocused();
     expect(await gateCalls(page), 'turning the screen and closing ask nothing').toBe(calls);
   });
@@ -504,7 +578,7 @@ test.describe('audio start notice', () => {
     expect(advanced.ticks - stopped.ticks).toBe(50);
   });
 
-  test('with the controls hidden, Alt+A shows the notice over the pads and starts after Try again', async ({ page }, info) => {
+  test('with the controls hidden, Alt+A shows the indicator beside the pads and starts after Try again', async ({ page }, info) => {
     await openWithStoppedOutput(page, 'reject');
     await page.keyboard.press('Alt+h');
     await expect(mode(page, 'Auto')).toHaveCount(0);
@@ -513,21 +587,21 @@ test.describe('audio start notice', () => {
     await page.clock.runFor(1);
     await expectNotice(page, 'failed');
     await expect(notice(page)).toBeInViewport({ ratio: 1 });
-    await expect(notice(page).getByRole('button', { name: 'Dismiss' })).toBeFocused();
+    await expectBesidePads(page, 'hidden controls');
     await attachState(page, info, 'hidden-controls-failed');
-    // Escape belongs to the notice: it closes it and leaves the controls hidden.
+    // Escape belongs to the indicator: it closes it and leaves the controls hidden.
     await page.keyboard.press('Escape');
     await expect(notice(page)).toHaveCount(0);
     await expect(mode(page, 'Auto')).toHaveCount(0);
     await page.keyboard.press('Alt+a');
     await page.clock.runFor(1);
     await expectNotice(page, 'failed');
-    // Pads behind the notice stay silent.
-    const padBox = (await page.locator('[data-pad="0,0"]').boundingBox())!;
-    await page.mouse.click(padBox.x + padBox.width / 2, padBox.y + padBox.height / 2);
+    // Pads beside the indicator stay silent (a click on the pads would bring the controls back, as ever).
+    await page.keyboard.press('q');
     expect(await starts(page)).toBe(before);
     await page.evaluate(() => { window.audioGate.mode = 'hold'; });
     await notice(page).getByRole('button', { name: 'Try again' }).click();
+    await expect(mode(page, 'Auto')).toHaveCount(0);
     await expectNotice(page, 'retrying');
     await settle(page, 'resolve');
     await expect(notice(page)).toHaveCount(0);
@@ -537,35 +611,65 @@ test.describe('audio start notice', () => {
   });
 });
 
-/** The notice's box, text and buttons fit the screen; its text scrolls to the end. */
-async function measureNotice(dialog: Locator) {
-  return dialog.evaluate(element => {
-    const box = element.getBoundingClientRect();
-    const copy = element.firstElementChild as HTMLElement;
-    copy.scrollTop = copy.scrollHeight;
-    const buttons = [...element.querySelectorAll('button')].map(button => {
-      const rect = button.getBoundingClientRect();
-      return { height: rect.height, width: rect.width, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, overflows: button.scrollWidth > button.clientWidth };
-    });
-    const style = (selector: string) => getComputedStyle(element.querySelector(selector)!);
+/**
+ * The indicator, what it might cover and how it is drawn: every pad, chain and control outside it that
+ * is on screen, its buttons' sizes and its colours as the browser computed them.
+ */
+async function measureNotice(indicator: Locator) {
+  return indicator.evaluate(element => {
+    const rect = (target: Element) => {
+      const r = target.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    };
+    const box = rect(element);
+    const overlaps = [...document.querySelectorAll('[data-pad], button, [role=button], [role=progressbar]')]
+      .filter(other => !element.contains(other) && other.getClientRects().length > 0)
+      .map(other => ({ name: (other as HTMLElement).dataset.pad ?? other.getAttribute('aria-label') ?? other.textContent?.trim() ?? '', ...rect(other) }))
+      .filter(other => other.right > box.left + 0.5 && other.left < box.right - 0.5 && other.bottom > box.top + 0.5 && other.top < box.bottom - 0.5)
+      .map(other => other.name);
+    // The pads and chains together, and the free space right of them and above them.
+    const group = [...document.querySelectorAll('[data-pad], button[aria-label^="Chain "]')]
+      .filter(other => other.getClientRects().length > 0).map(rect)
+      .reduce((all, r) => ({ left: Math.min(all.left, r.left), right: Math.max(all.right, r.right), top: Math.min(all.top, r.top), bottom: Math.max(all.bottom, r.bottom) }));
+    const room = { beside: innerWidth - group.right - 24, above: group.top - 24 };
+    const style = (target: Element) => getComputedStyle(target);
+    const line = [...element.querySelectorAll('[aria-hidden=true]')].find(span => span.textContent?.trim());
+    const retry = element.querySelector('button:not([aria-label]) > span');
     return {
-      box: { left: box.left, right: box.right, top: box.top, bottom: box.bottom },
+      box, overlaps, room, group,
       viewport: { width: innerWidth, height: innerHeight },
       pageOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-      copyOverflowsSideways: copy.scrollWidth > copy.clientWidth,
-      copyReadToEnd: Math.abs(copy.scrollTop + copy.clientHeight - copy.scrollHeight) <= 1,
-      buttons,
+      buttons: [...element.querySelectorAll('button')].map(button => {
+        const r = button.getBoundingClientRect();
+        return { height: r.height, width: r.width, top: r.top, bottom: r.bottom, left: r.left, right: r.right, overflows: button.scrollWidth > button.clientWidth };
+      }),
       colors: {
-        background: getComputedStyle(element).backgroundColor,
-        title: style('h2').color, body: style('p').color,
+        page: style(document.body).backgroundColor,
+        background: style(element).backgroundColor,
+        line: line ? style(line).color : null,
+        retry: retry ? { text: style(retry).color, background: style(retry).backgroundColor } : null,
+        close: style(element.querySelector('button[aria-label]')!).color,
+        // The ring a keyboard user sees: Try again draws it on its filled part.
+        focusRing: (() => {
+          const active = document.activeElement;
+          if (!active || !element.contains(active) || !active.matches(':focus-visible')) return null;
+          return style(active.getAttribute('aria-label') ? active : active.firstElementChild!).outlineColor;
+        })(),
       },
     };
   });
 }
 
+/** The indicator covers no pad, chain or control. */
+async function expectBesidePads(page: Page, at: string) {
+  const { overlaps } = await measureNotice(notice(page));
+  expect.soft(overlaps, `${at}: what the indicator covers`).toEqual([]);
+}
+
+/** Landscape screens and upright tablets: a phone held upright shows the rotate hint over the player. */
 const screens = [
-  { width: 1440, height: 900 }, { width: 844, height: 390 }, { width: 667, height: 375 },
-  { width: 390, height: 844 }, { width: 320, height: 568 },
+  { width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 844, height: 390 }, { width: 667, height: 375 },
+  { width: 568, height: 320 }, { width: 1024, height: 768 }, { width: 768, height: 1024 },
 ];
 
 /** WCAG contrast of two computed colours; a translucent one is laid over `under` first. */
@@ -587,92 +691,101 @@ function contrast(fore: string, back: string, under = 'rgb(0, 0, 0)') {
   return (light + 0.05) / (dark + 0.05);
 }
 
-/** The colours the notice is drawn with, as the browser computed them. */
-async function noticeColors(dialog: Locator) {
-  return dialog.evaluate(element => {
-    const style = (target: Element) => getComputedStyle(target);
-    const [first, second] = [...element.querySelectorAll('button')];
-    return {
-      background: style(element).backgroundColor,
-      title: style(element.querySelector('h2')!).color,
-      body: style(element.querySelector('p')!).color,
-      buttons: [first, second].filter(Boolean).map(button => ({
-        text: style(button).color, background: style(button).backgroundColor, border: style(button).borderTopColor,
-      })),
-      // The ring a keyboard user sees on the focused button.
-      focusRing: document.activeElement?.matches('[role=dialog] button:focus-visible') ? style(document.activeElement).outlineColor : null,
-    };
-  });
+/** Lays a translucent colour over another and returns the result as rgb(). */
+function over(color: string, under: string) {
+  const parse = (value: string) => value.match(/[\d.]+/g)!.map(Number);
+  const [r, g, b, a = 1] = parse(color);
+  const [ur, ug, ub] = parse(under);
+  return `rgb(${r * a + ur * (1 - a)}, ${g * a + ug * (1 - a)}, ${b * a + ub * (1 - a)})`;
 }
-
-type NoticeState = 'preparing' | 'delayed' | 'failed' | 'retrying';
 
 /**
  * Shows each of the four states in turn (the open pack's audio output stopped, the gate holding) and
- * measures the notice on each screen. `stacked` says when the buttons must sit one above the other.
+ * measures the indicator on each screen: inside it, covering nothing, its buttons large enough to
+ * press, its words and buttons readable, and no words on screen beyond the failure line and Try again.
  */
-async function checkNoticeLayout(page: Page, info: TestInfo, { label, startName, sizes = screens, stacked }: {
-  label: string; startName: string; sizes?: typeof screens; stacked: (screen: typeof screens[number]) => boolean;
+async function checkNoticeLayout(page: Page, info: TestInfo, { label, locale, largeText = false, sizes = screens }: {
+  label: string; locale: keyof typeof startName; largeText?: boolean; sizes?: typeof screens;
 }) {
+  const copy = (locale === 'ko-KR' ? ko : en).play.audioStart;
   const results = [];
   const enter: Record<NoticeState, () => Promise<void>> = {
     preparing: async () => {
-      await page.getByRole('button', { name: startName, exact: true }).dispatchEvent('click');
+      await page.getByRole('button', { name: startName[locale], exact: true }).dispatchEvent('click');
       await page.clock.runFor(300);
     },
     delayed: () => page.clock.runFor(4700),
     failed: async () => {
       await page.evaluate(() => { window.audioGate.mode = 'reject'; });
-      await notice(page).getByRole('button').last().dispatchEvent('click');
+      await notice(page).getByRole('button').first().dispatchEvent('click');
     },
     retrying: async () => {
       await page.evaluate(() => { window.audioGate.mode = 'hold'; });
-      await notice(page).getByRole('button').last().dispatchEvent('click');
+      await notice(page).getByRole('button').first().dispatchEvent('click');
     },
   };
   const home = { width: 844, height: 390 };
   for (const state of ['preparing', 'delayed', 'failed', 'retrying'] as const) {
     await page.setViewportSize(home);
     await enter[state]();
-    await expect(notice(page)).toHaveAttribute('aria-labelledby', /.+/);
     await expect(page.locator(`[data-audio-start-notice="${state === 'retrying' ? 'preparing' : state}"]`)).toHaveCount(1);
-    // Moving focus by keyboard shows the focus ring; one button or two, it ends where it began.
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Shift+Tab');
+    const pending = state === 'preparing' || state === 'retrying';
+    // Moving focus onto it by keyboard shows the focus ring. It is the last stop on the page, so the
+    // step is back and forward: a step past it would leave the page, which ends the wait.
+    const webkit = page.context().browser()?.browserType().name() === 'webkit';
+    await notice(page).getByRole('button').first().focus();
+    await page.keyboard.press(webkit ? 'Alt+Shift+Tab' : 'Shift+Tab');
+    await page.keyboard.press(webkit ? 'Alt+Tab' : 'Tab');
     for (const screen of sizes) {
       await page.setViewportSize(screen);
+      // The player sizes itself from a resize observer, after the window and later still on a busy
+      // machine: measure once the pads fit the new window and they and the indicator hold still.
+      let last = '';
+      await expect.poll(async () => {
+        const { rects, inside } = await page.evaluate(() => {
+          const all = [...document.querySelectorAll('[data-audio-start-notice], [data-pad]')].map(element => element.getBoundingClientRect());
+          return {
+            rects: JSON.stringify(all),
+            inside: all.every(r => r.top >= -0.5 && r.left >= -0.5 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5),
+          };
+        });
+        const still = inside && rects === last;
+        last = rects;
+        return still;
+      }, { intervals: [150], timeout: 10_000 }).toBe(true);
       const measured = await measureNotice(notice(page));
-      const colors = await noticeColors(notice(page));
-      results.push({ state, screen, ...measured, colors });
+      const shown = await visibleText(notice(page));
+      results.push({ state, screen, ...measured, shown });
       await info.attach(`${state}-${screen.width}x${screen.height}-${label}.png`, { body: await page.screenshot(), contentType: 'image/png' });
       const at = `${label} ${state} ${screen.width}x${screen.height}`;
-      const { box, viewport, buttons } = measured;
-      expect.soft(box.left, at).toBeGreaterThanOrEqual(15.5);
-      expect.soft(viewport.width - box.right, at).toBeGreaterThanOrEqual(15.5);
-      expect.soft(box.top, at).toBeGreaterThanOrEqual(15.5);
-      expect.soft(viewport.height - box.bottom, at).toBeGreaterThanOrEqual(15.5);
-      expect.soft(box.right - box.left, at).toBeLessThanOrEqual(420.5);
-      expect.soft(measured.pageOverflow || measured.copyOverflowsSideways, `${at} sideways overflow`).toBe(false);
-      expect.soft(measured.copyReadToEnd, `${at} text scrolls to its end`).toBe(true);
+      const { box, viewport, buttons, colors } = measured;
+      expect.soft(box.left, at).toBeGreaterThanOrEqual(7.5);
+      expect.soft(viewport.width - box.right, at).toBeGreaterThanOrEqual(7.5);
+      expect.soft(box.top, at).toBeGreaterThanOrEqual(7.5);
+      expect.soft(viewport.height - box.bottom, at).toBeGreaterThanOrEqual(7.5);
+      // It covers nothing at the usual text size, nor with large text where it fits beside or above the
+      // pads. Where large text leaves no such room
+      // (the indicator is wider than the column and taller than the space above), it may reach over
+      // the pads and chains nearest the corner, never over any other control.
+      if (!largeText || box.right - box.left <= measured.room.beside || box.bottom - box.top <= measured.room.above) {
+        expect.soft(measured.overlaps, `${at} covers nothing (box ${JSON.stringify(box)}, pads ${JSON.stringify(measured.group)}, viewport ${JSON.stringify(viewport)})`).toEqual([]);
+      } else {
+        expect.soft(measured.overlaps.filter(name => !/^\d+,\d+$|^Chain \d+$/.test(name)), `${at} covers only pads and chains`).toEqual([]);
+      }
+      expect.soft(measured.pageOverflow, `${at} sideways overflow`).toBe(false);
+      expect.soft(shown, `${at} words on screen`).toEqual(pending ? [] : [copy.failed, copy.retry]);
       for (const button of buttons) {
         expect.soft(button.height, `${at} button height`).toBeGreaterThanOrEqual(44);
+        expect.soft(button.width, `${at} button width`).toBeGreaterThanOrEqual(44);
         expect.soft(button.overflows, `${at} button text overflow`).toBe(false);
-        expect.soft(button.top >= box.top && button.bottom <= box.bottom + 0.5, `${at} button inside`).toBe(true);
+        expect.soft(button.top >= box.top && button.bottom <= box.bottom + 0.5 && button.left >= box.left - 0.5 && button.right <= box.right + 0.5, `${at} button inside`).toBe(true);
       }
-      if (buttons.length === 2) {
-        const [first, second] = buttons;
-        const apart = first.right <= second.left + 0.5 || first.bottom <= second.top + 0.5;
-        expect.soft(apart, `${at} buttons do not overlap`).toBe(true);
-        if (stacked(screen)) expect.soft(first.bottom <= second.top + 0.5, `${at} stacked`).toBe(true);
-      }
-      expect.soft(contrast(colors.title, colors.background), `${at} title contrast`).toBeGreaterThanOrEqual(4.5);
-      expect.soft(contrast(colors.body, colors.background), `${at} text contrast`).toBeGreaterThanOrEqual(4.5);
-      for (const button of colors.buttons) {
-        const fill = contrast(button.background, 'rgb(0, 0, 0)', colors.background) > 1.01 ? button.background : colors.background;
-        expect.soft(contrast(button.text, fill, colors.background), `${at} button text contrast`).toBeGreaterThanOrEqual(4.5);
-      }
+      const back = over(colors.background, colors.page);
+      expect.soft(contrast(colors.close, back), `${at} close contrast`).toBeGreaterThanOrEqual(3);
+      if (colors.line) expect.soft(contrast(colors.line, back), `${at} line contrast`).toBeGreaterThanOrEqual(4.5);
+      if (colors.retry) expect.soft(contrast(colors.retry.text, colors.retry.background), `${at} Try again contrast`).toBeGreaterThanOrEqual(4.5);
       expect.soft(colors.focusRing, `${at} focus ring shown`).not.toBeNull();
-      if (colors.focusRing) expect.soft(contrast(colors.focusRing, colors.background), `${at} focus ring contrast`).toBeGreaterThanOrEqual(3);
+      if (colors.focusRing) expect.soft(contrast(colors.focusRing, back), `${at} focus ring contrast`).toBeGreaterThanOrEqual(3);
     }
   }
   await info.attach(`notice-layout-${label}.json`, { body: JSON.stringify(results, null, 2), contentType: 'application/json' });
@@ -704,10 +817,7 @@ for (const locale of ['ko-KR', 'en-US'] as const) {
         if (large) await doubleText(page, browserName);
         await page.setViewportSize({ width: 844, height: 390 });
         await openWithStoppedOutput(page, 'hold');
-        await checkNoticeLayout(page, info, {
-          label: `${locale}-${large ? 200 : 100}`, startName: startName[locale],
-          stacked: screen => large || screen.width <= 360,
-        });
+        await checkNoticeLayout(page, info, { label: `${locale}-${large ? 200 : 100}`, locale, largeText: large });
       });
     });
   }
@@ -726,7 +836,7 @@ test.describe('notice layout over a themed 24-chain pack with a long title', () 
       await expect.poll(() => themeSetting(page), { timeout: stateTimeout }).toMatch(/.+/);
     }, { info: `title=${title}\nproducerName=UniPad Tests\nbuttonX=8\nbuttonY=8\nchain=24\nsquareButton=true\n` });
     await expect(page).toHaveTitle(new RegExp(`^${title.slice(0, 20)}`));
-    await checkNoticeLayout(page, info, { label: 'theme-24chains-long-title-ko-200', startName: startName['ko-KR'], stacked: () => true });
+    await checkNoticeLayout(page, info, { label: 'theme-24chains-long-title-ko-200', locale: 'ko-KR', largeText: true });
   });
 });
 
@@ -759,7 +869,7 @@ test.describe('notice layout at 200% browser zoom', () => {
           await tabs.setZoom(tab.id!, 2);
         });
         await expect.poll(() => page.evaluate(() => ({ width: innerWidth, ratio: devicePixelRatio }))).toEqual({ width: 422, ratio: 2 });
-        const results = await checkNoticeLayout(page, info, { label: `${locale}-zoom-200`, startName: startName[locale], stacked: () => false });
+        const results = await checkNoticeLayout(page, info, { label: `${locale}-zoom-200`, locale, largeText: true });
         for (const { screen, viewport } of results) expect(viewport.width, 'the zoom halves the page width').toBe(Math.floor(screen.width / 2));
       } finally {
         await context.close();
