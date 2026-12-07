@@ -96,9 +96,14 @@ test('clearing all traces raises no notice', async ({ page }) => {
   await page.getByRole('button', { name: 'Open menu', exact: true }).click();
   const menu = page.getByRole('dialog', { name: 'Menu', exact: true });
   await menu.getByRole('button', { name: 'Clear all traces', exact: true }).click();
-  // A notice appears within one frame of the press; give it several before checking none did.
-  await page.waitForTimeout(500);
-  await expect(page.getByRole('status').filter({ hasText: /\S/ })).toHaveCount(0);
+  // Sample the notice region for a second instead of a retrying assertion, which would pass
+  // once a 2 s notice had come and gone.
+  const notices = page.getByRole('status');
+  await expect(notices).toHaveCount(1);
+  for (let sample = 0; sample < 10; sample++) {
+    expect((await notices.textContent())?.trim()).toBe('');
+    await page.waitForTimeout(100);
+  }
   await expect(menu).toBeVisible();
 });
 
