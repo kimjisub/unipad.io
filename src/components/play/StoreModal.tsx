@@ -155,22 +155,30 @@ export function StoreModal({
 
   /**
    * The row whose Cancel had keyboard focus. Cancel leaves once the file has arrived, which would drop
-   * focus to the page; it goes to the row's next action instead (Play now, Retry, Download) as soon as
-   * that appears, so the keyboard and a screen reader stay on the row.
+   * focus to the page; it goes to the row's next action instead (Play now, Retry, Download), so the
+   * keyboard and a screen reader stay on the row. Progress redraws the store while Cancel keeps focus,
+   * so the row is kept for as long as focus is on its Cancel, and forgotten once that download ends,
+   * focus moves elsewhere or the store closes.
    */
   const cancelFocusRowRef = useRef<string | null>(null);
   useEffect(() => {
     const code = cancelFocusRowRef.current;
     if (!code) return;
-    const active = document.activeElement;
-    if (active && active !== document.body) {
+    if (!visible) {
       cancelFocusRowRef.current = null;
       return;
     }
-    const next = document.querySelector<HTMLElement>(`[data-store-code="${CSS.escape(code)}"] [data-row-action]`);
-    if (!next) return;
+    const rowElement = document.querySelector<HTMLElement>(`[data-store-code="${CSS.escape(code)}"]`);
+    const active = document.activeElement;
+    if (active && active !== document.body) {
+      const onCancel = active.hasAttribute('data-row-cancel') && Boolean(rowElement?.contains(active));
+      if (!onCancel) cancelFocusRowRef.current = null;
+      return;
+    }
+    if (downloadingCode === code) return;
+    // The download ended. A row a search now leaves out has no action to take focus: forget it too.
     cancelFocusRowRef.current = null;
-    next.focus();
+    rowElement?.querySelector<HTMLElement>('[data-row-action]')?.focus();
   });
 
   const selectedItem = useMemo(
@@ -517,8 +525,12 @@ export function StoreModal({
                         {onCancelDownload && (
                           <button
                             className="ml-auto min-h-12 px-3 rounded-lg text-sm text-white bg-[#283446] hover:bg-[#414F66] transition-colors"
+                            data-row-cancel
                             onFocus={() => { cancelFocusRowRef.current = item.code; }}
-                            onBlur={(event) => { if (event.relatedTarget) cancelFocusRowRef.current = null; }}
+                            // Leaving for something else forgets the row; leaving because the button went does not.
+                            onBlur={(event) => {
+                              if (event.relatedTarget || event.currentTarget.isConnected) cancelFocusRowRef.current = null;
+                            }}
                             onClick={(event) => { event.stopPropagation(); onCancelDownload(); }}
                           >
                             {tCommon('cancel')}

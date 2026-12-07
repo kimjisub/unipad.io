@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect, expectPads, stateTimeout } from './browser';
-import { connectStore } from './database';
+import { connectStore, expectReceivedStoreCount } from './database';
 import { markFirstPlayDone, readSetting, writeSetting } from './saved-packs';
 
 // From the empty pack list to the first pad: Get a pack, the store's first-download path, and the
@@ -259,6 +259,11 @@ test('when Cancel leaves because the pack arrived, focus moves to Play now in th
   await row(page).getByRole('button', { name: 'Download', exact: true }).click();
   const cancel = row(page).getByRole('button', { name: 'Cancel', exact: true });
   await cancel.focus();
+  await expect(cancel).toBeFocused();
+  // A real download redraws the store with each progress step while Cancel keeps focus; a new store
+  // count redraws it the same way here, where the held file arrives in one piece.
+  await database.publish(2);
+  await expectReceivedStoreCount(page, 2);
   await expect(cancel).toBeFocused();
   release();
   await expect(row(page).getByRole('button', { name: 'Play now', exact: true })).toBeFocused({ timeout: stateTimeout });
