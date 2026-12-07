@@ -5,11 +5,27 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-function summarize(attempts) {
+const body = value => Buffer.from(JSON.stringify(value)).toString('base64');
+const at = seconds => new Date(Date.UTC(2026, 11, 7, 0, 0, seconds)).toISOString();
+
+/** Runner preparation as the job runs it: first, in worker 0, before the measured test. */
+function preparation(status = 'passed', { workerIndex = 0, startTime = at(0) } = {}) {
+  return { title: 'runner preparation: VoiceOver and this browser read a blank page', tags: ['runner-preparation'], tests: [{ projectName: 'webkit', results: [{
+    status, retry: 0, duration: 4000, workerIndex, startTime, errors: status === 'passed' ? [] : [{ message: 'Runner preparation: VoiceOver did not read a blank page in this browser' }],
+    attachments: [{ name: 'runner-preparation', body: body({ browserVersion: '26.6', workerStartToPageReadyMs: 2100, preparation: {
+      status: status === 'passed' ? 'ready' : 'failed', voiceOverStarts: [{ ms: 14800, error: 'Error: VoiceOver could not be started' }, { ms: 3100 }],
+      entries: [{ status: status === 'passed' ? 'entered' : 'failed', elapsedMs: 6200, prepareMs: 3400, observations: [{ elapsedMs: 6200, item: status === 'passed' ? 'Reader entry 1a2b3c4d button' : 'Runner preparation web content' }] }],
+      stop: { ms: 900 },
+    } }) }],
+  }] }] };
+}
+
+function summarize(attempts, { prepared = [preparation()], measuredWorker = 0 } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'reader-summary-'));
   try {
-    const report = { errors: [], suites: [{ specs: [{ title: 'Notice', tests: [{ projectName: 'webkit', results: attempts.map(([status, phase], retry) => ({
-      status, retry, duration: 12, attachments: [{ name: 'reader-observation', body: Buffer.from(JSON.stringify({ phase })).toString('base64') }],
+    const report = { errors: [], suites: [{ specs: [...prepared, { title: 'Notice', tags: [], tests: [{ projectName: 'webkit', results: attempts.map(([status, phase], retry) => ({
+      status, retry, duration: 12, workerIndex: measuredWorker + retry, startTime: at(10 + retry * 10),
+      attachments: [{ name: 'reader-observation', body: body({ phase }) }, { name: 'reader-entry', body: body({ elapsedMs: 4100, prepareMs: 400 }) }],
     })) }] }] }] };
     const path = join(folder, 'results.json');
     writeFileSync(path, JSON.stringify(report));
@@ -21,6 +37,52 @@ test('a normal first attempt exits zero', () => {
   const result = summarize([['passed', 'app-check']]);
   assert.equal(result.status, 0);
   assert.match(result.stdout, /first-attempt passes 1; retry passes 0; failed 0/);
+  assert.match(result.stdout, /Runner preparation: passed 1; failed 0/);
+  assert.match(result.stdout, /first measured test \(Notice\) started 6000 ms after runner preparation ended, in the same worker/);
+  assert.match(result.stdout, /attempt 1; passed; 12 ms; worker 0; entry: 4100 ms \(prepare 400 ms\)/);
+});
+
+test('runner preparation records its VoiceOver starts, browser and entry apart from the measured tests', () => {
+  const result = summarize([['passed', 'app-check']]);
+  assert.match(result.stdout, /webkit: runner preparation \(.*\); attempt 1; passed; 4000 ms; worker 0; browser 26.6 ready 2100 ms after the worker started; VoiceOver start 14800 ms failed, 3100 ms; entry 6200 ms \(prepare 3400 ms\) entered reading "Reader entry 1a2b3c4d button"; stop 900 ms/);
+  assert.doesNotMatch(result.stdout, /webkit: Notice;.*runner/);
+});
+
+test('a failed runner preparation fails the job under its own name and leaves measured results as they are', () => {
+  const result = summarize([['passed', 'app-check']], { prepared: [preparation('failed')] });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /Runner preparation: passed 0; failed 1/);
+  assert.match(result.stdout, /runner preparation \(.*\); attempt 1; failed;.*reading "Runner preparation web content"/);
+  // The measured test keeps its own first-attempt pass: preparation is never counted as a measured failure.
+  assert.match(result.stdout, /VoiceOver: first-attempt passes 1; retry passes 0; failed 0; incomplete 0/);
+  assert.match(result.stderr, /::error title=Runner preparation::VoiceOver runner preparation passed 0, failed 1/);
+});
+
+test('a measured failure after a passed preparation stays a measured failure', () => {
+  const result = summarize([['failed', 'reader-entry']]);
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /Runner preparation: passed 1; failed 0/);
+  assert.match(result.stdout, /first-attempt passes 0; retry passes 0; failed 1/);
+  assert.doesNotMatch(result.stderr, /Runner preparation/);
+});
+
+test('a job without runner preparation cannot pass', () => {
+  const result = summarize([['passed', 'app-check']], { prepared: [] });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /Runner preparation: passed 0; failed 0/);
+});
+
+test('preparation in another worker than the first measured test cannot pass', () => {
+  const result = summarize([['passed', 'app-check']], { measuredWorker: 1 });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /NOT in the same worker/);
+  assert.match(result.stdout, /webkit: runner preparation did not precede the first measured test in its browser/);
+});
+
+test('preparation that ran after the first measured test cannot pass', () => {
+  const result = summarize([['passed', 'app-check']], { prepared: [preparation('passed', { startTime: at(20) })] });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /did not precede the first measured test/);
 });
 
 for (const phase of ['reader-entry', 'app-check']) {
