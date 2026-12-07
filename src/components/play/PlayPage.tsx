@@ -193,7 +193,9 @@ export function PlayPage() {
   // The browser's text size: the audio start indicator is sized in rem and needs room to match.
   const [rootFontSize, setRootFontSize] = useState(16);
   useLayoutEffect(() => {
-    const read = () => setRootFontSize(parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+    // Pages without styles (the unit tests' stand-in) keep 16.
+    const read = () => setRootFontSize(typeof getComputedStyle === 'function'
+      ? parseFloat(getComputedStyle(document.documentElement).fontSize) || 16 : 16);
     read();
     window.addEventListener('resize', read);
     return () => window.removeEventListener('resize', read);
