@@ -36,6 +36,9 @@ test('a closed shared install releases the covered deletion even when its fade-o
 });
 
 test('a fresh click on a visible stalled install never deletes the saved pack underneath', async ({ page, context }, info) => {
+  // Two page loads, a quiet window past the 500 ms closing pointer guard and two click phases:
+  // about 10 s alone, and over 30 s on a busy machine while other store tests run beside it.
+  test.slow();
   await page.addInitScript(() => {
     const clicks: { trusted: boolean; detail: number; button: string | null; closedLayer: boolean }[] = [];
     Object.assign(window, { freshInstallClicks: clicks });
@@ -59,11 +62,14 @@ test('a fresh click on a visible stalled install never deletes the saved pack un
     const remove = button(deletion, 'Delete').getBoundingClientRect();
     const overlap = { left: Math.max(install.left, remove.left), right: Math.min(install.right, remove.right),
       top: Math.max(install.top, remove.top), bottom: Math.min(install.bottom, remove.bottom) };
+    const shown = [installation.getBoundingClientRect(), deletion.getBoundingClientRect()];
+    const x = Math.min(...shown.map(rect => rect.left)), y = Math.min(...shown.map(rect => rect.top));
+    const dialogs = { x, y, width: Math.max(...shown.map(rect => rect.right)) - x, height: Math.max(...shown.map(rect => rect.bottom)) - y };
     const point = { x: (overlap.left + overlap.right) / 2, y: (overlap.top + overlap.bottom) / 2 };
     const layer = installation.parentElement!;
     const hit = document.elementFromPoint(point.x, point.y);
     (Reflect.get(window, 'freshInstallClicks') as unknown[]).length = 0;
-    return { overlap, point, opacity: getComputedStyle(layer).opacity, pointerEvents: getComputedStyle(layer).pointerEvents,
+    return { overlap, point, dialogs, opacity: getComputedStyle(layer).opacity, pointerEvents: getComputedStyle(layer).pointerEvents,
       hit: hit?.outerHTML.slice(0, 400), held: Reflect.get(window, 'heldConfirmationExits') };
   });
   expect(before.overlap.right).toBeGreaterThan(before.overlap.left);
@@ -71,14 +77,15 @@ test('a fresh click on a visible stalled install never deletes the saved pack un
   expect(Number(before.opacity)).toBeGreaterThan(0);
   expect(before.held).toBeGreaterThan(0);
   await info.attach('visible-install-before-click', { body: JSON.stringify(before), contentType: 'application/json' });
-  await info.attach('visible-install-before-screen', { body: await page.screenshot(), contentType: 'image/png' });
+  // Only the two dialogs: a full-page capture costs about a second more on a busy machine.
+  await info.attach('visible-install-before-screen', { body: await page.screenshot({ clip: before.dialogs }), contentType: 'image/png' });
   await page.mouse.click(before.point.x, before.point.y);
   const clicks = await page.evaluate(() => Reflect.get(window, 'freshInstallClicks') as { trusted: boolean; detail: number; button: string | null; closedLayer: boolean }[]);
   // If the wrong button fired, wait for its deletion to settle so the failure records actual data loss.
   if (clicks.some(click => click.button === 'Delete')) await expect.poll(async () => (await storedPackRecords(page)).length).toBe(0);
   const saved = await storedPackRecords(page);
+  // A failing assertion below gets the automatic failure screenshot of this same screen.
   await info.attach('visible-install-after-click', { body: JSON.stringify({ clicks, savedIds: saved.map(pack => pack.id) }), contentType: 'application/json' });
-  await info.attach('visible-install-after-screen', { body: await page.screenshot(), contentType: 'image/png' });
   expect(saved.map(pack => pack.id)).toEqual(['saved-before-link']);
   expect(clicks).toEqual([{ trusted: true, detail: 1, button: null, closedLayer: true }]);
   await expect(deletion).toBeVisible();
@@ -106,7 +113,6 @@ test('a fresh click on a visible stalled install never deletes the saved pack un
     savedIds: (await storedPackRecords(page)).map(pack => pack.id),
   };
   await info.attach('visible-install-after-second-click', { body: JSON.stringify(afterSecond), contentType: 'application/json' });
-  await info.attach('visible-install-after-second-screen', { body: await page.screenshot(), contentType: 'image/png' });
   expect(afterSecond.clicks).toEqual([
     { trusted: true, detail: 1, button: null, closedLayer: true },
     { trusted: true, detail: 2, button: 'Delete', closedLayer: false },
