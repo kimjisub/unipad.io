@@ -21,6 +21,8 @@ interface MainScreenProps {
   keyboardDisabled?: boolean;
   onPlay: (id: string) => void;
   onOpenStore: () => void;
+  /** The empty screen's one action; opens the store as the start of a first play. Defaults to onOpenStore. */
+  onGetPack?: () => void;
   storeCount?: number;
   hasStoreUpdate?: boolean;
   onImport: () => void;
@@ -48,6 +50,7 @@ export function MainScreen({
   keyboardDisabled = false,
   onPlay,
   onOpenStore,
+  onGetPack,
   storeCount = 0,
   hasStoreUpdate = false,
   onImport,
@@ -263,7 +266,7 @@ export function MainScreen({
   // No saved pack: one sentence and one action, nothing counting zero. The store opens from
   // "Get a pack"; importing a file and the getting started guide stay as quieter choices.
   if (savedPacks.length === 0) {
-    return <FirstPackScreen onGetPack={onOpenStore} onImport={onImport} onImportTheme={onImportTheme} />;
+    return <FirstPackScreen onGetPack={onGetPack ?? onOpenStore} onImport={onImport} onImportTheme={onImportTheme} />;
   }
 
   return (

@@ -86,6 +86,8 @@ const CIRCLE_ARRAY_SIZE = 32;
 // to preserve the existing web layout where the option panel slides in from the right.
 // This is the minimum; the strip grows to the panel's rendered width (labels vary by locale).
 const CHROME_STRIP_WIDTH = 96;
+/** Set once the first-play guide ended or was closed; after that it starts only from the menu. */
+const FIRST_PLAY_GUIDE_SETTING_KEY = 'firstPlayGuide';
 
 export function PlayPage() {
   const t = useTranslations('play.player');
@@ -140,6 +142,23 @@ export function PlayPage() {
   const [restoringFromStorage, setRestoringFromStorage] = useState(true);
   const [optionPanelOpen, setOptionPanelOpen] = useState(false);
   const [storeOpen, setStoreOpen] = useState(false);
+  /**
+   * The first-play guide: the store's one-line hint and "Play now" in the downloaded pack's row.
+   * It starts from the empty screen's Get a pack for someone new, and once ended or closed it is
+   * remembered so it does not come back on its own.
+   */
+  const [firstRun, setFirstRun] = useState(false);
+  /**
+   * True only when storage was read and holds no pack and no sign of earlier play: a pack ever
+   * opened leaves lastUniPackId (emptied, not removed, when it is deleted). Unknown counts as earlier.
+   */
+  const [guideForNewcomer, setGuideForNewcomer] = useState(false);
+  const endFirstRun = useCallback(() => {
+    setFirstRun(false);
+    setGuideForNewcomer(false);
+    // Playing never waits for this: a failed write only means the guide may be offered again.
+    setSetting(FIRST_PLAY_GUIDE_SETTING_KEY, 'done').catch(() => {});
+  }, []);
   const [storeLoading, setStoreLoading] = useState(false);
   const [storeError, setStoreError] = useState<string | null>(null);
   const [storeWarning, setStoreWarning] = useState<string | null>(null);
@@ -147,6 +166,7 @@ export function PlayPage() {
   const [downloadingStoreCode, setDownloadingStoreCode] = useState<string | null>(null);
   const [storeDownloadCancellable, setStoreDownloadCancellable] = useState(false);
   const [failedStoreCode, setFailedStoreCode] = useState<string | null>(null);
+  const [failedStoreReason, setFailedStoreReason] = useState<string | null>(null);
   const [preferredStoreCode, setPreferredStoreCode] = useState<string | null>(null);
   const [storeProgress, setStoreProgress] = useState(0);
   const [storeCount, setStoreCount] = useState(0);
@@ -264,15 +284,16 @@ export function PlayPage() {
     logAnalyticsEvent(name, params);
   }, []);
 
+  /** Reads the saved packs and themes; null when storage could not be read. */
   const refreshLists = useCallback(async () => {
     try {
       const [packs, themes] = await Promise.all([listUniPacks(), listThemes()]);
       setSavedPacks(packs);
       setSavedThemes(themes);
-      return themes;
+      return { packs, themes };
     } catch {
       /* IndexedDB unavailable */
-      return [];
+      return null;
     }
   }, []);
 
@@ -286,7 +307,8 @@ export function PlayPage() {
     let cancelled = false;
     (async () => {
       try {
-        const themes = await refreshLists();
+        const lists = await refreshLists();
+        const themes = lists?.themes ?? [];
         // The list marks the saved theme a pack opens with; a deleted theme leaves only its setting.
         const savedThemeId = await getSetting('lastThemeId');
         if (!cancelled && savedThemeId && themes.some((theme) => theme.id === savedThemeId)) {
@@ -298,6 +320,10 @@ export function PlayPage() {
         }
         const savedLastPackId = await getSetting('lastUniPackId');
         if (!cancelled && savedLastPackId) setLastPlayedPackId(savedLastPackId);
+        const guideRecord = await getSetting(FIRST_PLAY_GUIDE_SETTING_KEY);
+        if (!cancelled) {
+          setGuideForNewcomer(lists?.packs.length === 0 && savedLastPackId === null && guideRecord === null);
+        }
       } catch {
         /* storage unavailable */
       }
@@ -922,6 +948,7 @@ export function PlayPage() {
     setDownloadingStoreCode(item.code);
     setPreferredStoreCode(item.code);
     setFailedStoreCode(null);
+    setFailedStoreReason(null);
     setStoreProgress(0);
     setStoreError(null);
     const controller = new AbortController();
@@ -955,23 +982,30 @@ export function PlayPage() {
       setStoreProgress(100);
       setPreferredStoreCode(item.code);
       trackStoreEvent('store_download_success', { code: item.code });
-      showToast(tToast('downloaded', { title: item.title }));
+      // On the first-play path the row itself says it is done beside "Play now"; a notice on top
+      // would cover that button on a small screen, so it is left out there.
+      if (!firstRun) showToast(tToast('downloaded', { title: item.title }));
     } catch (error) {
       const { message, toastKey } = describeStoreError(error);
-      const shownMessage = toastKey ? tToast(toastKey) : message;
-      setFailedStoreCode(item.code);
       setStoreOpen(true);
       const failParams = storeDownloadFailParams(error, controller.signal.aborted);
       if (failParams) {
         trackStoreEvent('store_download_fail', { code: item.code, message, ...failParams });
       }
-      showToast(shownMessage);
+      if (controller.signal.aborted) {
+        // A cancel returns the row to Download; only a failure offers Retry.
+        showToast(tToast('downloadCanceled'));
+      } else {
+        // The reason stays in the failed row, apart from Retry, instead of a notice over the list.
+        setFailedStoreCode(item.code);
+        setFailedStoreReason(toastKey ? tToast(toastKey) : message);
+      }
     } finally {
       storeDownloadAbortRef.current = null;
       setStoreDownloadCancellable(false);
       setDownloadingStoreCode(null);
     }
-  }, [downloadingStoreCode, loadStoreItems, refreshLists, showToast, tToast, trackStoreEvent]);
+  }, [downloadingStoreCode, firstRun, loadStoreItems, refreshLists, showToast, tToast, trackStoreEvent]);
 
   /**
    * Carry out an install the person approved from a shared link.
@@ -1236,6 +1270,10 @@ export function PlayPage() {
           keyboardDisabled={storeOpen || dialogOpen}
           onPlay={(id) => handlePlay(id, true)}
           onOpenStore={handleOpenStore}
+          onGetPack={() => {
+            setFirstRun(guideForNewcomer);
+            handleOpenStore();
+          }}
           storeCount={storeCount}
           hasStoreUpdate={hasStoreUpdate}
           onImport={() => {
@@ -1260,8 +1298,11 @@ export function PlayPage() {
           downloadedPackIdByCode={downloadedPackIdByCode}
           downloadingCode={downloadingStoreCode}
           failedCode={failedStoreCode}
+          failedReason={failedStoreReason}
           downloadProgress={storeProgress}
           preferredCode={preferredStoreCode}
+          firstRun={firstRun}
+          onCloseGuide={endFirstRun}
           onClose={() => {
             if (!downloadingStoreCode) {
               setStoreOpen(false);

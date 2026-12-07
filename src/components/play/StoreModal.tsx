@@ -32,6 +32,12 @@ interface StoreModalProps {
   failedCode: string | null;
   downloadProgress: number;
   preferredCode?: string | null;
+  /** Why the download of `failedCode` failed, shown in its row apart from Retry. */
+  failedReason?: string | null;
+  /** Opened from the empty screen for someone new: one line says what to do, and a pack just downloaded offers "Play now" in its row. */
+  firstRun?: boolean;
+  /** Ends the first-play guide only: the store stays open and a download carries on. */
+  onCloseGuide?: () => void;
   onClose: () => void;
   onReload: () => void;
   onDownload: (item: StoreItem) => void;
@@ -53,6 +59,9 @@ export function StoreModal({
   failedCode,
   downloadProgress,
   preferredCode = null,
+  failedReason = null,
+  firstRun = false,
+  onCloseGuide,
   onClose,
   onReload,
   onDownload,
@@ -195,6 +204,15 @@ export function StoreModal({
     if (!isTextInput) handleSelectionKey(event);
   }, { enabled: visible });
 
+  const failedItem = failedCode ? items.find((item) => item.code === failedCode) : undefined;
+  const doneItem = firstRun && preferredCode && downloadedCodes.has(preferredCode)
+    ? items.find((item) => item.code === preferredCode)
+    : undefined;
+  // Read out by the one status region that stays while the store is open, so each change is heard.
+  const statusMessage = failedItem
+    ? [failedItem.title, t('downloadFailed'), failedReason].filter(Boolean).join(' ')
+    : doneItem ? `${doneItem.title} ${t('packDownloaded')}` : '';
+
   return (
     <AnimatePresence>
       {visible && (
@@ -209,7 +227,7 @@ export function StoreModal({
           />
 
           <motion.div
-            className="absolute inset-x-2 sm:inset-x-6 top-4 sm:top-8 bottom-4 sm:bottom-8 rounded-2xl bg-[var(--background)] border border-white/[0.08] overflow-hidden flex flex-col"
+            className="absolute inset-x-2 sm:inset-x-6 top-4 sm:top-8 bottom-4 sm:bottom-8 [@media(max-height:480px)]:top-2 [@media(max-height:480px)]:bottom-2 rounded-2xl bg-[var(--background)] border border-white/[0.08] overflow-clip flex flex-col"
             style={{ boxShadow: '0 0 60px rgba(255,143,0,0.06), 0 30px 80px rgba(0,0,0,0.45)' }}
             initial={reduceMotion ? false : { opacity: 0, y: 12, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -249,6 +267,24 @@ export function StoreModal({
               </button>
             </div>
 
+            <p role="status" className="sr-only">{statusMessage}</p>
+
+            {/* Under the header, the hint and the store scroll as one when large text leaves too little height. */}
+            <div className="flex-1 min-h-0 overflow-y-auto flex flex-col relative z-10">
+            {firstRun && (
+              <div className="shrink-0 pl-5 pr-2 border-b border-white/[0.08] flex flex-wrap items-center gap-x-3 relative z-10">
+                <p className="flex-1 min-w-[10rem] py-2 text-sm text-white [&:lang(ko)]:break-keep">{t('firstRunHint')}</p>
+                {onCloseGuide && (
+                  <button
+                    className="min-h-12 px-3 rounded-lg text-sm text-[#A6B4C9] hover:text-white hover:bg-white/[0.06] transition-colors"
+                    onClick={onCloseGuide}
+                  >
+                    {t('closeGuide')}
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* Network state must not wait for an outgoing animation to finish. */}
             {loading ? (
               <div
@@ -287,10 +323,10 @@ export function StoreModal({
             ) : (
               <div
                 key="store-content"
-                className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden flex flex-col lg:flex-row relative z-10"
+                className="flex-1 min-h-[13rem] lg:overflow-hidden sm:landscape:overflow-hidden flex flex-col lg:flex-row sm:landscape:flex-row relative z-10"
               >
                 {/* Left Panel - Detail & Filters */}
-                <div className="shrink-0 lg:shrink min-h-0 lg:overflow-y-auto lg:w-[42%] border-b lg:border-b-0 lg:border-r border-white/[0.06] p-4 flex flex-col gap-3 bg-gradient-to-b from-white/[0.02] to-transparent">
+                <div className="shrink-0 lg:shrink sm:landscape:shrink min-h-0 lg:overflow-y-auto sm:landscape:overflow-y-auto lg:w-[42%] sm:landscape:w-[42%] border-b lg:border-b-0 sm:landscape:border-b-0 lg:border-r sm:landscape:border-r border-white/[0.06] p-4 flex flex-col gap-3 bg-gradient-to-b from-white/[0.02] to-transparent">
                   {warning && (
                     <div className="px-3 py-2 rounded-lg bg-yellow-500/10 border border-yellow-400/15 text-[10px] text-yellow-200">
                       {warning}
@@ -330,7 +366,7 @@ export function StoreModal({
 
                   {selectedItem ? (
                     <>
-                {downloadedPackIdByCode.has(selectedItem.code) && (
+                {!firstRun && downloadedPackIdByCode.has(selectedItem.code) && (
                   <button
                     className="relative w-full py-2.5 rounded-xl text-xs font-bold text-white hover:scale-[1.01] transition-all group"
                     style={{ background: 'var(--accent)' }}
@@ -365,15 +401,6 @@ export function StoreModal({
                   </div>
                 </div>
                 <div className="mt-4 flex gap-2">
-                  {downloadingCode && onCancelDownload && (
-                    <button
-                      className="flex-1 py-1.5 rounded-lg text-xs bg-red-500/15 text-red-300 hover:bg-red-500/25 transition-colors"
-                      tabIndex={-1}
-                      onClick={onCancelDownload}
-                    >
-                      {tCommon('cancel')}
-                    </button>
-                  )}
                   <button
                     className="flex-1 py-2 rounded-lg text-xs bg-white/[0.04] text-white/50 hover:bg-white/[0.08] transition-colors flex items-center justify-center gap-1.5"
                     tabIndex={-1}
@@ -390,7 +417,7 @@ export function StoreModal({
                 </div>
 
                 {/* Right Panel - Item List */}
-                <div role="listbox" aria-label={t('itemListAriaLabel')} className="shrink-0 lg:flex-1 lg:min-h-0 lg:overflow-y-auto p-4 space-y-1.5">
+                <div role="listbox" aria-label={t('itemListAriaLabel')} className="shrink-0 lg:flex-1 sm:landscape:flex-1 lg:min-h-0 sm:landscape:min-h-0 lg:overflow-y-auto sm:landscape:overflow-y-auto p-4 space-y-1.5">
                   {visibleItems.length === 0 ? (
                     <div className="h-full min-h-[240px] flex flex-col items-center justify-center gap-2 text-xs text-white/35">
                       <div>{t('noMatchingItems')}</div>
@@ -421,7 +448,7 @@ export function StoreModal({
                 role="option"
                 aria-selected={selectedCode === item.code}
                 aria-label={`${item.title} by ${item.producerName}`}
-                className={`rounded-xl border px-4 py-2.5 flex items-center gap-3 cursor-pointer transition-all ${
+                className={`rounded-xl border px-4 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-2 cursor-pointer transition-all ${
                   selectedCode === item.code
                     ? 'bg-accent/[0.08] border-accent/25'
                     : 'bg-white/[0.02] border-white/[0.06] hover:bg-white/[0.04] hover:border-white/[0.1]'
@@ -429,18 +456,18 @@ export function StoreModal({
                 style={selectedCode === item.code ? { boxShadow: '0 0 20px -5px rgba(255,143,0,0.1)' } : undefined}
                 onClick={() => setSelectedCode(item.code)}
               >
-                <div className="min-w-0 flex-1">
+                <div className="min-w-[8rem] flex-1">
                   <div className="text-sm text-white font-medium truncate">{item.title}</div>
                   <div className="text-xs text-white/40 truncate">{item.producerName}</div>
-                  <div className="mt-1 flex items-center gap-2 text-[10px] text-white/30">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[10px] text-white/30">
                     <span className="text-accent/40 font-mono">#{item.code}</span>
-                    <span>{item.downloadCount.toLocaleString()} downloads</span>
+                    <span className="whitespace-nowrap">{item.downloadCount.toLocaleString()} downloads</span>
                     {item.isLED && <span className="flex items-center gap-0.5"><span className="w-1 h-1 rounded-full bg-green-400/80 shadow-[0_0_3px_rgba(74,222,128,0.3)]" /><span className="text-green-400/60">{tBadge('led')}</span></span>}
                     {item.isAutoPlay && <span className="flex items-center gap-0.5"><span className="w-1 h-1 rounded-full bg-[var(--secondary)] shadow-[0_0_3px_rgba(0,184,212,0.3)]" /><span className="text-[var(--secondary)]/60">{tBadge('autoPlayShort')}</span></span>}
                   </div>
                 </div>
 
-                <div className="w-36 shrink-0">
+                <div className={`${downloading || (failed && !downloaded) ? 'w-44' : 'w-36'} shrink-0 ml-auto`}>
                   {downloading ? (
                     <div className="w-full">
                       <div className="h-1.5 bg-white/[0.06] rounded-full overflow-hidden relative">
@@ -460,7 +487,29 @@ export function StoreModal({
                           transition={{ type: 'spring', stiffness: 220, damping: 24, mass: 0.35 }}
                         />
                       </div>
-                      <div className="mt-1 text-[10px] text-white/40 text-right">Downloading {downloadProgress}%</div>
+                      <div className="mt-1 flex items-center justify-between gap-2">
+                        <span className="text-xs text-white/70">{t('downloadingProgress', { progress: downloadProgress })}</span>
+                        {/* Beside the progress, where the eye already is; the header's Close waits for it.
+                            Saving cannot be stopped, so the button leaves once the file has arrived. */}
+                        {onCancelDownload && (
+                          <button
+                            className="min-h-12 px-3 rounded-lg text-sm text-white bg-[#283446] hover:bg-[#414F66] transition-colors"
+                            onClick={(event) => { event.stopPropagation(); onCancelDownload(); }}
+                          >
+                            {tCommon('cancel')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ) : firstRun && downloaded ? (
+                    <div className="w-full">
+                      <button
+                        className="w-full min-h-12 rounded-lg text-sm font-bold text-[#1B1103] bg-[#FF8F00] hover:brightness-110 transition-[filter]"
+                        onClick={(event) => { event.stopPropagation(); onPlayDownloaded(item); }}
+                      >
+                        {t('playNow')}
+                      </button>
+                      <div className="mt-1 text-xs text-white/70 text-right">{t('packDownloaded')}</div>
                     </div>
                   ) : (
                     <div className="flex gap-1">
@@ -484,14 +533,16 @@ export function StoreModal({
                           {tCommon('play')}
                         </button>
                       ) : failed ? (
-                        <button
-                          className="w-2/3 py-1.5 rounded-lg text-xs font-medium bg-red-500/15 text-red-300 hover:bg-red-500/25 transition-colors"
-                          tabIndex={-1}
-                          disabled={Boolean(downloadingCode)}
-                          onClick={() => onRetryFailed(item)}
-                        >
-                          {tCommon('retry')}
-                        </button>
+                        <div className="w-2/3">
+                          <button
+                            className="w-full min-h-12 rounded-lg text-sm font-medium bg-red-500/15 text-red-300 hover:bg-red-500/25 transition-colors"
+                            disabled={Boolean(downloadingCode)}
+                            onClick={(event) => { event.stopPropagation(); onRetryFailed(item); }}
+                          >
+                            {tCommon('retry')}
+                          </button>
+                          <div className="mt-1 text-xs text-red-200/90 text-right">{t('downloadFailed')}</div>
+                        </div>
                       ) : (
                         <button
                           className="w-2/3 py-1.5 rounded-lg text-xs font-medium bg-secondary/15 text-[var(--secondary)] hover:bg-secondary/25 border border-secondary/15 transition-colors"
@@ -505,13 +556,17 @@ export function StoreModal({
                     </div>
                   )}
                 </div>
+                {failed && !downloading && !downloaded && failedReason && (
+                  <p className="basis-full text-xs text-red-200/90 [&:lang(ko)]:break-keep">{failedReason}</p>
+                )}
               </motion.div>
             );
           })}
                 </div>
               </div>
             )}
-            <div className="shrink-0 px-4 py-3 border-t border-white/[0.06] text-[10px] text-white/20 flex items-center justify-center gap-4">
+            </div>
+            <div className="shrink-0 px-4 py-3 border-t border-white/[0.06] text-[10px] text-white/20 flex items-center justify-center gap-4 [@media(max-height:480px)]:hidden">
               <StoreKeyHint keys="↑↓" label={t('keyHintSelect')} />
               <StoreKeyHint keys="Enter" label={t('keyHintAction')} />
               <StoreKeyHint keys="/" label={t('keyHintSearch')} />
