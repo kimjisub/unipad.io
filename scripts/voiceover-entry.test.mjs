@@ -102,3 +102,72 @@ for (const browser of ['chromium', 'webkit', 'firefox']) {
     assert.deepEqual(result.observations.map(o => o.item), [`${marker} button`]);
   });
 }
+
+function preparing({ startFailures = 0, entryFailures = 0, startMs = 1000, entryMs = 2000 } = {}) {
+  let time = 0;
+  const calls = { starts: 0, stops: 0, entries: [] };
+  const options = {
+    workMs: 60_000, entryTimeout: 15_000, now: () => time, wait: async ms => { time += ms; },
+    async start() {
+      calls.starts++;
+      time += startMs;
+      if (calls.starts <= startFailures) throw new Error('VoiceOver could not be started');
+    },
+    async stop() { calls.stops++; time += 500; },
+    async enter(timeout) {
+      calls.entries.push(timeout);
+      const { enterReaderPage } = await import('../e2e/voiceover-entry.ts');
+      const failing = calls.entries.length <= entryFailures;
+      const { driver } = reader({ outside: failing });
+      // Each entry costs its own time; a failing one spends its whole limit.
+      const start = time;
+      return enterReaderPage(driver, { timeout, now: () => time, wait: async () => { time += failing ? 250 : entryMs - (time - start); } });
+    },
+  };
+  return { options, calls, elapsed: () => time };
+}
+
+test('runner preparation waits through a failed VoiceOver start and a missed entry, within its own limit', async () => {
+  const { prepareReader } = await import('../e2e/voiceover-entry.ts');
+  const { options, calls } = preparing({ startFailures: 1, startMs: 5_000, entryFailures: 1 });
+  const record = await prepareReader(options);
+  assert.equal(record.status, 'ready');
+  assert.deepEqual(record.voiceOverStarts.map(s => [s.ms, !!s.error]), [[5_000, true], [5_000, false]]);
+  assert.deepEqual(record.entries.map(e => e.status), ['failed', 'entered']);
+  // Every entry keeps the measured tests' own entry limit.
+  assert.deepEqual(calls.entries, [15_000, 15_000]);
+  assert.equal(calls.stops, 1);
+  assert.ok(record.stop && !record.stop.error);
+});
+
+test('runner preparation that never gets ready fails with its record, never beyond its own limit', async () => {
+  const { prepareReader, ReaderPreparationError } = await import('../e2e/voiceover-entry.ts');
+  const { options, calls, elapsed } = preparing({ entryFailures: 99 });
+  await assert.rejects(prepareReader(options), error => {
+    assert.ok(error instanceof ReaderPreparationError);
+    assert.equal(error.record.status, 'failed');
+    assert.ok(error.record.entries.length >= 3);
+    assert.ok(error.record.entries.every(e => e.status === 'failed'));
+    return true;
+  });
+  assert.ok(calls.entries.every(t => t <= 15_000));
+  // The last entry is cut to what is left of the 60 s, then VoiceOver is stopped.
+  assert.ok(elapsed() <= 60_000 + 500 + 250, `elapsed ${elapsed()}`);
+  assert.equal(calls.stops, 1);
+});
+
+test('a VoiceOver that never starts fails preparation without an entry or a stop', async () => {
+  const { prepareReader, ReaderPreparationError } = await import('../e2e/voiceover-entry.ts');
+  const { options, calls } = preparing({ startFailures: 99, startMs: 14_800 });
+  await assert.rejects(prepareReader(options), error => error instanceof ReaderPreparationError && error.record.entries.length === 0);
+  assert.equal(calls.stops, 0);
+  assert.deepEqual(calls.entries, []);
+});
+
+test('an entry late in the preparation gets only what is left of the preparation limit', async () => {
+  const { prepareReader } = await import('../e2e/voiceover-entry.ts');
+  const { options, calls } = preparing({ startFailures: 2, startMs: 10_000, entryFailures: 1 });
+  const record = await prepareReader(options);
+  assert.equal(record.status, 'ready');
+  assert.deepEqual(calls.entries, [15_000, 60_000 - 3 * 10_000 - 250 * 2 - 15_000 - 250]);
+});

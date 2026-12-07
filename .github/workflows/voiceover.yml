@@ -84,7 +84,7 @@ jobs:
           PLAYWRIGHT_HTML_OUTPUT_DIR: voiceover-isolated/report
         run: |
           status=0
-          pnpm exec playwright test --config playwright.voiceover.config.ts --project=webkit --grep 'a refusal repeated at once.*en-US' --retries=0 --output=voiceover-isolated/output || status=$?
+          pnpm exec playwright test --config playwright.voiceover.config.ts --project=webkit --grep 'runner preparation|a refusal repeated at once.*en-US' --retries=0 --output=voiceover-isolated/output || status=$?
           node scripts/voiceover-summary.mjs voiceover-isolated/results.json | tee -a "$GITHUB_STEP_SUMMARY"
           exit "$status"
       - name: Read the audio start notice with VoiceOver

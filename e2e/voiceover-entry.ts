@@ -75,8 +75,88 @@ export async function enterReaderPage(driver: EntryDriver, { timeout, now = Date
   return record;
 }
 
+export interface PreparationRecord {
+  status: 'ready' | 'failed';
+  /** The preparation's own waiting limit, apart from every measured test's limits. */
+  workMs: number;
+  /** Each Guidepup start, as the measured tests' fixture calls it. */
+  voiceOverStarts: { ms: number; error?: string }[];
+  /** Each entry into the blank page, each within the measured tests' own entry limit. */
+  entries: EntryRecord[];
+  stop?: { ms: number; error?: string };
+  elapsedMs: number;
+  error?: string;
+}
+
+export class ReaderPreparationError extends Error {
+  constructor(public record: PreparationRecord, cause: unknown) {
+    super('Runner preparation: VoiceOver did not read a blank page in this browser', { cause });
+    this.name = 'ReaderPreparationError';
+  }
+}
+
+/**
+ * Waits, within its own limit, until VoiceOver starts and reads a blank page in this browser, so a
+ * fresh runner's first start is not paid inside the first measured test's limits. Every entry
+ * attempt keeps the measured tests' entry limit: it is ready only when an entry would pass there.
+ */
+export async function prepareReader({ start, stop, enter, workMs, entryTimeout, now = Date.now, wait = ms => new Promise<void>(resolve => setTimeout(resolve, ms)) }: {
+  start(): Promise<void>; stop(): Promise<void>; enter(timeout: number): Promise<EntryRecord>;
+  workMs: number; entryTimeout: number; now?: () => number; wait?: (ms: number) => Promise<void>;
+}): Promise<PreparationRecord> {
+  const begin = now();
+  const deadline = begin + workMs;
+  const record: PreparationRecord = { status: 'failed', workMs, voiceOverStarts: [], entries: [], elapsedMs: 0 };
+  let started = false;
+  let failure: unknown;
+  try {
+    while (!started) {
+      const attempt = now();
+      try {
+        await start();
+        started = true;
+        record.voiceOverStarts.push({ ms: now() - attempt });
+      } catch (error) {
+        record.voiceOverStarts.push({ ms: now() - attempt, error: String(error) });
+        if (now() >= deadline) throw error;
+        await wait(Math.min(250, deadline - now()));
+      }
+    }
+    for (;;) {
+      const remaining = deadline - now();
+      if (remaining <= 0) throw new Error(`VoiceOver did not read the blank page within ${workMs} ms`);
+      try {
+        record.entries.push(await enter(Math.min(entryTimeout, remaining)));
+        record.status = 'ready';
+        break;
+      } catch (error) {
+        record.entries.push(error instanceof ReaderEntryError ? error.record : { status: 'failed', elapsedMs: 0, observations: [], error: String(error) });
+        if (now() >= deadline) throw error;
+        await wait(Math.min(250, deadline - now()));
+      }
+    }
+  } catch (error) {
+    failure = error;
+    record.error = String(error);
+  } finally {
+    if (started) {
+      // As the measured tests' fixture: the next test's start ends any VoiceOver left running.
+      const stopping = now();
+      try {
+        await stop();
+        record.stop = { ms: now() - stopping };
+      } catch (error) {
+        record.stop = { ms: now() - stopping, error: String(error) };
+      }
+    }
+    record.elapsedMs = now() - begin;
+  }
+  if (failure) throw new ReaderPreparationError(record, failure);
+  return record;
+}
+
 // The IDs used by the locked @guidepup/playwright browser fixtures.
-const applicationIds = { chromium: 'com.google.chrome.for.testing', webkit: 'org.webkit.Playwright', firefox: 'org.mozilla.nightlyunofficial' };
+export const applicationIds = { chromium: 'com.google.chrome.for.testing', webkit: 'org.webkit.Playwright', firefox: 'org.mozilla.nightlyunofficial' };
 
 /** A temporary focus target proves this page's accessibility tree is reachable, independent of app copy. */
 export function pageEntryDriver(page: Page, voiceOver: VoiceOverPlaywright, browser: keyof typeof applicationIds, activateApplication = macOSActivateId, captureProbe = capturePageProbe): EntryDriver {
