@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { test, expect, stateTimeout } from './browser';
 import { connectStore } from './database';
+import { markFirstPlayDone } from './saved-packs';
 import { reachable, resize } from './layout';
 
 // The store sorts by download count, most first, and selects the first pack.
@@ -10,8 +11,8 @@ const PACKS = [
 ].map(pack => ({ ...pack, producerName: 'Browser Test', url: `https://unipad-browser-test.invalid/${pack.code}.zip` }));
 
 const COPY = {
-  'ko-KR': { store: /^스토어/, all: '전체', led: 'LED', autoplay: '자동재생', downloads: 'DL', az: '가나다', noFeatures: 'LED / 자동재생 없음' },
-  'en-US': { store: /^Store/, all: 'All', led: 'LED', autoplay: 'Autoplay', downloads: 'DL', az: 'A-Z', noFeatures: 'No LED / Autoplay' },
+  'ko-KR': { store: '팩 받기', all: '전체', led: 'LED', autoplay: '자동재생', downloads: 'DL', az: '가나다', noFeatures: 'LED / 자동재생 없음' },
+  'en-US': { store: 'Get a pack', all: 'All', led: 'LED', autoplay: 'Autoplay', downloads: 'DL', az: 'A-Z', noFeatures: 'No LED / Autoplay' },
 };
 
 const screens = [{ width: 320, height: 640 }, { width: 360, height: 600 }];
@@ -26,7 +27,7 @@ async function boxes(chips: Locator[]) {
 
 async function openStore(page: Page, copy: (typeof COPY)[keyof typeof COPY]) {
   const store = page.getByRole('dialog');
-  await page.getByRole('button', { name: copy.store }).first().click();
+  await page.getByRole('button', { name: copy.store, exact: true }).click();
   await expect(store.getByRole('option')).toHaveCount(PACKS.length, { timeout: stateTimeout });
   return store;
 }
@@ -39,7 +40,7 @@ for (const [locale, copy] of Object.entries(COPY)) {
       for (const screen of screens) {
         test(`the autoplay filter and the no-feature note use the autoplay name and fit (${screen.width}x${screen.height}, ${textPercent}% text)`, async ({ page, context }, info) => {
           const database = await connectStore(context, PACKS.length, Object.fromEntries(PACKS.map(pack => [pack.code, pack])));
-          await page.goto('/play');
+          await markFirstPlayDone(page);
           await database.publish(PACKS.length);
           const store = await openStore(page, copy);
           await page.addStyleTag({ content: `html { font-size: ${textPercent}% !important; }` });

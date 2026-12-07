@@ -1,17 +1,17 @@
 import { test, expect, expectPads } from './browser';
 import { connectStore } from './database';
 import { playFirstPad } from './basic-pack';
-import { importSavedPack } from './saved-packs';
+import { importSavedPack, openPackListWithSavedPack } from './saved-packs';
 
 for (const cachedCount of [0, 17]) {
   test(`opens and plays a saved pack with Firebase blocked and cached count ${cachedCount}`, async ({ page, context, baseURL }, testInfo) => {
     test.slow(); // Database connection, import, navigation and offline restore share this budget.
     const database = await connectStore(context);
-    // Verify a working SDK before blocking it, so an invalid build cannot pass as offline.
-    await page.goto('/play');
+    // Verify a working SDK before blocking it, so an invalid build cannot pass as offline. The
+    // Store button and its count show with the saved pack.
+    await importSavedPack(page, '/play');
     await database.publish(42);
     await expect(page.getByRole('button', { name: /^Store/ })).toContainText('42');
-    await importSavedPack(page);
     await page.evaluate(count => {
       localStorage.setItem('store_count_cache_v1', String(count));
     }, cachedCount);
@@ -40,7 +40,8 @@ test('updates the cached store badge when the realtime database connects', async
   const database = await connectStore(context);
   await page.goto('/');
   await page.evaluate(() => localStorage.setItem('store_count_cache_v1', '17'));
-  await page.goto('/play');
+  // The badge is on the pack list's Store button, which shows once a pack is saved.
+  await openPackListWithSavedPack(page);
   await database.publish(42);
   const store = page.getByRole('button', { name: /^Store/ });
   await expect(store).toContainText('42');
@@ -53,7 +54,7 @@ test('does not announce old items when the first live count arrives after visiti
   const database = await connectStore(context, null);
   await page.goto('/');
   await page.evaluate(() => localStorage.setItem('store_count_cache_v1', '17'));
-  await page.goto('/play');
+  await openPackListWithSavedPack(page);
   const store = page.getByRole('button', { name: /^Store/ });
   const dot = store.locator('span.bg-emerald-400');
   await expect(store).toContainText('17');

@@ -51,7 +51,7 @@ for (const stalledRestart of [false, true]) test(`the opening click readies the 
   zip.file('keySound', '1 1 1 tone.wav 0');
   await page.goto('/play');
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: '+ Import', exact: true }).click();
+  await page.getByRole('button', { name: 'Import file', exact: true }).click();
   await (await chooser).setFiles({ name: 'first-sound.uni', mimeType: 'application/octet-stream', buffer: await zip.generateAsync({ type: 'nodebuffer' }) });
   try {
     await expectPads(page);
@@ -381,7 +381,7 @@ test('a missing saved pack fails the pad value check after restoration ends', as
   expect(failure).toContain('expect(locator).toHaveCount(expected) failed');
   expect(failure).toContain('Expected: 64');
   expect(failure).toContain('Received: 0');
-  await expect(page.getByText('No UniPacks installed', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Start playing with a pack', exact: true })).toBeVisible();
   await expect(page).not.toHaveURL(/pack=/);
 });
 

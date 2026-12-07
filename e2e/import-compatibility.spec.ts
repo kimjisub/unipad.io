@@ -84,7 +84,7 @@ for (const [name, edit, reason] of [
     await capture(page, info, 'refused');
     await page.getByRole('button', { name: 'Quit', exact: true }).click();
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
-    await expect(page.getByText('No UniPacks installed', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Start playing with a pack', exact: true })).toBeVisible();
     await page.locator('input[data-unipack-import]').setInputFiles(await fixture(() => {}));
     await expectPads(page);
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
