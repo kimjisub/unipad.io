@@ -1054,14 +1054,16 @@ export function PlayPage() {
       }));
       reportSaved();
 
-      await refreshLists();
+      const lists = await refreshLists();
       await loadStoreItems();
       setStoreProgress(100);
       setPreferredStoreCode(item.code);
       trackStoreEvent('store_download_success', { code: item.code });
       // On the first-play path the row itself says it is done beside "Play now"; a notice on top
-      // would cover that button on a small screen, so it is left out there.
-      if (!firstRun) showToast(tToast('downloaded', { title: item.title }));
+      // would cover that button on a small screen, so it is left out there, but only when the row
+      // can say so: a saved list that could not be read back leaves the notice as the only sign.
+      const rowShowsIt = firstRun && Boolean(lists?.packs.some((pack) => pack.storeCode === item.code));
+      if (!rowShowsIt) showToast(tToast('downloaded', { title: item.title }));
     } catch (error) {
       const { message, toastKey } = describeStoreError(error);
       setStoreOpen(true);
