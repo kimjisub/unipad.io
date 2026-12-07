@@ -58,7 +58,7 @@ import { isLaunchpadProfile, type LaunchpadProfile } from '@/lib/unipack/MidiPro
 import type { MidiConnectResult } from '@/lib/unipack/MidiConnection';
 import { hasZipEndRecord } from '@/lib/unipack/zipPreflight';
 import { logAnalyticsEvent } from '@/lib/analytics/logAnalyticsEvent';
-import { FirstPadGuide, type FirstPadMessage } from './FirstPadGuide';
+import { FirstPadGuide } from './FirstPadGuide';
 import { firstPadWithSound } from './firstPadTarget';
 import { sendHeldPress, tabStorage } from '@/lib/analytics/homeStartClicks';
 
@@ -146,10 +146,10 @@ export function PlayPage() {
   const [optionPanelOpen, setOptionPanelOpen] = useState(false);
   const [storeOpen, setStoreOpen] = useState(false);
   /**
-   * The first-play guide: the store's one-line hint, "Play now" in the downloaded pack's row, then
-   * one outlined pad. It starts from the empty screen's Get a pack for someone new, ends at the first
-   * pad that sounds, at autoplay or when closed, and is then remembered so it does not come back on
-   * its own.
+   * The first-play guide: "Play now" in the downloaded pack's row, then one outlined pad. It starts
+   * from the empty screen's Get a pack for someone new, ends at the first pad that sounds, at autoplay
+   * or when the menu's First-play guide is pressed again, and is then remembered so it does not come
+   * back on its own.
    */
   const [firstRun, setFirstRun] = useState(false);
   /** The guide as it stands now, for a download that started before it was closed. */
@@ -157,8 +157,6 @@ export function PlayPage() {
   useEffect(() => { firstRunRef.current = firstRun; }, [firstRun]);
   /** The pad part of the guide shown again from the menu, over the pack already open. */
   const [padGuideReplay, setPadGuideReplay] = useState(false);
-  const [guideColumnWidth, setGuideColumnWidth] = useState(0);
-  const [silentPadPressed, setSilentPadPressed] = useState(false);
   /**
    * True only when storage was read and holds no pack and no sign of earlier play: a pack ever
    * opened leaves lastUniPackId (emptied, not removed, when it is deleted). Unknown counts as earlier.
@@ -167,7 +165,6 @@ export function PlayPage() {
   const endFirstRun = useCallback(() => {
     setFirstRun(false);
     setPadGuideReplay(false);
-    setSilentPadPressed(false);
     setGuideForNewcomer(false);
     // Playing never waits for this: a failed write only means the guide may be offered again.
     setSetting(FIRST_PLAY_GUIDE_SETTING_KEY, 'done').catch(() => {});
@@ -180,6 +177,7 @@ export function PlayPage() {
   const [storeDownloadCancellable, setStoreDownloadCancellable] = useState(false);
   const [failedStoreCode, setFailedStoreCode] = useState<string | null>(null);
   const [failedStoreReason, setFailedStoreReason] = useState<string | null>(null);
+  const [canceledStoreCode, setCanceledStoreCode] = useState<string | null>(null);
   const [preferredStoreCode, setPreferredStoreCode] = useState<string | null>(null);
   const [storeProgress, setStoreProgress] = useState(0);
   const [storeCount, setStoreCount] = useState(0);
@@ -748,15 +746,19 @@ export function PlayPage() {
   // cancel its own preparation; see useUniPadEngine's requestAudioStart.
   const audioStartShown = audioStart?.visible ?? false;
 
-  // The first-pad guide never speaks over a sound problem, a dialog or a start that is still
-  // preparing: the sound notice and the audio start notice come first, and the guide waits for them.
-  const firstPadGuideWanted = (firstRun || padGuideReplay) && state.loaded && !state.loading && !optionPanelOpen
-    && !state.hideUI && !dialogOpen && !soundNoticeShown && !audioStartShown && !soundLoadFailed;
-  const firstPad = firstPadGuideWanted && state.unipack
+  // The pad the guide outlines: the one nearest the centre that sounds in this chain. A chain without
+  // one shows no outline until the player switches to a chain that has one.
+  const firstPadTarget = (firstRun || padGuideReplay) && state.loaded && state.unipack
     ? firstPadWithSound(state.unipack.soundTable, state.chain, state.unipack.info.buttonX, state.unipack.info.buttonY)
     : null;
-  // A chain without a sounding pad points to the chain buttons, which only helps when there is another chain.
-  const firstPadGuideShown = firstPadGuideWanted && (firstPad !== null || (state.unipack?.info.chain ?? 0) > 1);
+  /** The guide has an outline to show; the menu's First-play guide then ends it instead. */
+  const firstPadGuideActive = firstPadTarget !== null;
+  // The outline never shows over a sound problem, a dialog or a start that is still preparing: the
+  // sound notice and the audio start notice come first, and the outline waits for them. It stands over
+  // the pads and takes no room of its own, so the pads never move when it comes or goes.
+  const firstPadGuideShown = firstPadGuideActive && !state.loading && !optionPanelOpen
+    && !state.hideUI && !dialogOpen && !soundNoticeShown && !audioStartShown && !soundLoadFailed;
+  const firstPad = firstPadGuideShown ? firstPadTarget : null;
   const firstPadGuideRef = useRef({ shown: false });
   useEffect(() => {
     firstPadGuideRef.current = { shown: firstPadGuideShown };
@@ -764,9 +766,7 @@ export function PlayPage() {
   // Every pad the player presses — screen, keyboard or Launchpad — ends the guide if it sounds.
   useEffect(() => {
     setPlayerPadListener((x, y, source, sounded) => {
-      if (!firstPadGuideRef.current.shown) return;
-      if (sounded) endFirstRun();
-      else setSilentPadPressed(true);
+      if (firstPadGuideRef.current.shown && sounded) endFirstRun();
     });
     return () => setPlayerPadListener(null);
   }, [setPlayerPadListener, endFirstRun]);
@@ -778,48 +778,6 @@ export function PlayPage() {
     autoPlayWasPlayingRef.current = state.autoPlayPlaying;
     if (started && (firstRun || padGuideReplay) && state.loaded) endFirstRun();
   }, [state.autoPlayPlaying, firstRun, padGuideReplay, state.loaded, endFirstRun]);
-  // The note about a silent pad was about the chain it was pressed in.
-  const [silentPadChain, setSilentPadChain] = useState(state.chain);
-  if (silentPadChain !== state.chain) {
-    setSilentPadChain(state.chain);
-    setSilentPadPressed(false);
-  }
-
-  // The pads make room for the guide's column while it shows. When a press ends the guide, a finger
-  // can still be on that pad: the room stays until every pointer is lifted, so the pads never move
-  // under a held finger and a slide never lands on a pad the finger did not reach.
-  const guideColumnReserve = firstPadGuideShown && guideColumnWidth > 0 ? Math.ceil(guideColumnWidth) : 0;
-  const activePointersRef = useRef(new Set<number>());
-  const [heldGuideReserve, setHeldGuideReserve] = useState(0);
-  const lastGuideReserveRef = useRef(0);
-  useEffect(() => {
-    const pointers = activePointersRef.current;
-    const down = (event: PointerEvent) => { pointers.add(event.pointerId); };
-    const up = (event: PointerEvent) => {
-      pointers.delete(event.pointerId);
-      if (pointers.size === 0) setHeldGuideReserve(0);
-    };
-    const reset = () => {
-      pointers.clear();
-      setHeldGuideReserve(0);
-    };
-    window.addEventListener('pointerdown', down, true);
-    window.addEventListener('pointerup', up, true);
-    window.addEventListener('pointercancel', up, true);
-    window.addEventListener('blur', reset);
-    return () => {
-      window.removeEventListener('pointerdown', down, true);
-      window.removeEventListener('pointerup', up, true);
-      window.removeEventListener('pointercancel', up, true);
-      window.removeEventListener('blur', reset);
-    };
-  }, []);
-  useLayoutEffect(() => {
-    const last = lastGuideReserveRef.current;
-    lastGuideReserveRef.current = guideColumnReserve;
-    if (guideColumnReserve === 0 && last > 0 && activePointersRef.current.size > 0) setHeldGuideReserve(last);
-  }, [guideColumnReserve]);
-  const guideReserve = guideColumnReserve || heldGuideReserve;
   // The start or Play button that asked for the audio, for focus to return to.
   const audioStartOpenerRef = useRef<HTMLElement | null>(null);
   // WebKit does not focus a clicked button, so the click itself names it while its handlers run.
@@ -1037,6 +995,7 @@ export function PlayPage() {
     setPreferredStoreCode(item.code);
     setFailedStoreCode(null);
     setFailedStoreReason(null);
+    setCanceledStoreCode(null);
     setStoreProgress(0);
     setStoreError(null);
     const controller = new AbortController();
@@ -1070,9 +1029,9 @@ export function PlayPage() {
       setStoreProgress(100);
       setPreferredStoreCode(item.code);
       trackStoreEvent('store_download_success', { code: item.code });
-      // On the first-play path the row itself says it is done beside "Play now"; a notice on top
+      // On the first-play path "Play now" appearing in the row shows it is done; a notice on top
       // would cover that button on a small screen, so it is left out there, but only when the row
-      // can say so: a saved list that could not be read back leaves the notice as the only sign.
+      // can show it: a saved list that could not be read back leaves the notice as the only sign.
       // The guide is read as the save ends: one closed while the file arrived leaves the plain row.
       const rowShowsIt = firstRunRef.current && Boolean(lists?.packs.some((pack) => pack.storeCode === item.code));
       if (!rowShowsIt) showToast(tToast('downloaded', { title: item.title }));
@@ -1084,8 +1043,8 @@ export function PlayPage() {
         trackStoreEvent('store_download_fail', { code: item.code, message, ...failParams });
       }
       if (controller.signal.aborted) {
-        // A cancel returns the row to Download; only a failure offers Retry.
-        showToast(tToast('downloadCanceled'));
+        // A cancel returns the row to Download, which shows it; only a failure offers Retry.
+        setCanceledStoreCode(item.code);
       } else {
         // The reason stays in the failed row, apart from Retry, instead of a notice over the list.
         setFailedStoreCode(item.code);
@@ -1145,7 +1104,6 @@ export function PlayPage() {
     }
     trackStoreEvent('store_play_downloaded', { code: item.code });
     setStoreOpen(false);
-    setSilentPadPressed(false);
     handlePlay(pack.id, true);
   }, [savedPacks, showToast, tToast, trackStoreEvent, handlePlay]);
 
@@ -1395,10 +1353,10 @@ export function PlayPage() {
           downloadingCode={downloadingStoreCode}
           failedCode={failedStoreCode}
           failedReason={failedStoreReason}
+          canceledCode={canceledStoreCode}
           downloadProgress={storeProgress}
           preferredCode={preferredStoreCode}
           firstRun={firstRun}
-          onCloseGuide={endFirstRun}
           onClose={() => {
             if (!downloadingStoreCode) {
               setStoreOpen(false);
@@ -1469,10 +1427,7 @@ export function PlayPage() {
   const overlayGap = 8;
   const stageInsetTop = overlayGap;
   const stageInsetLeft = overlayGap;
-  // The guide's column stands at the right edge and the stage ends before it. The pad grid keeps its
-  // place on the screen's centre line while it fits (padGroupOffsetX), so on a phone held sideways
-  // nothing moves; on narrower or wider screens the grid steps left or shrinks.
-  const stageInsetRight = overlayGap + (guideReserve > 0 ? guideReserve + overlayGap : 0);
+  const stageInsetRight = overlayGap;
   const stageInsetBottom = overlayGap;
   const stageMetrics = (() => {
     if (!unipack) {
@@ -1537,8 +1492,6 @@ export function PlayPage() {
     rightChainWidth: stageMetrics.chainWidth,
   });
   if (!unipack) return null;
-
-  const firstPadMessage: FirstPadMessage = !firstPad ? 'silentChain' : silentPadPressed ? 'silentPad' : 'target';
 
   // Shown over either layout: Alt+A starts autoplay with the controls hidden too.
   const audioStartNotice = audioStartShown && audioStart && (
@@ -1950,7 +1903,6 @@ export function PlayPage() {
       {theme.customLogo && !optionPanelOpen && (
         <SkinImage
           src={theme.customLogo}
-          data-skin-logo=""
           className="fixed z-30 pointer-events-none"
           style={{
             top: '16px',
@@ -2001,7 +1953,13 @@ export function PlayPage() {
         onVolumeChange={setVolumeLevel}
         onConnectMidi={handleConnectMidi}
         onOpenLaunchpadSettings={() => { setOptionPanelOpen(false); setLaunchpadSettingsOpen(true); }}
-        onShowFirstPlayGuide={() => { setOptionPanelOpen(false); setSilentPadPressed(false); setPadGuideReplay(true); }}
+        firstPlayGuideOn={firstPadGuideActive}
+        onShowFirstPlayGuide={() => {
+          setOptionPanelOpen(false);
+          // Pressed again while the outline is up, it ends the guide; otherwise it shows the outline.
+          if (firstPadGuideActive) endFirstRun();
+          else setPadGuideReplay(true);
+        }}
         onClose={() => { setOptionPanelOpen(false); (document.activeElement as HTMLElement)?.blur?.(); }}
         onQuit={handleQuit}
       />
@@ -2029,9 +1987,7 @@ export function PlayPage() {
 
       {errorDialog}
       {soundNotice}
-      {firstPadGuideShown && (
-        <FirstPadGuide target={firstPad} message={firstPadMessage} onClose={endFirstRun} onWidth={setGuideColumnWidth} />
-      )}
+      {firstPad && <FirstPadGuide target={firstPad} />}
 
       <AnimatePresence>{autoPlayEditDialog}</AnimatePresence>
       <AnimatePresence>{shareInstallDialog}</AnimatePresence>

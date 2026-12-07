@@ -1,5 +1,5 @@
 import { test, expect, expectPads } from './browser';
-import { connectStore, startEachPageOnSocket } from './database';
+import { connectStore } from './database';
 import { playFirstPad } from './basic-pack';
 import { importSavedPack, openPackListWithSavedPack } from './saved-packs';
 
@@ -7,8 +7,6 @@ for (const cachedCount of [0, 17]) {
   test(`opens and plays a saved pack with Firebase blocked and cached count ${cachedCount}`, async ({ page, context, baseURL }, testInfo) => {
     test.slow(); // Database connection, import, navigation and offline restore share this budget.
     const database = await connectStore(context);
-    // Saving the pack opens /play twice; the first visit can leave while its socket still waits.
-    await startEachPageOnSocket(context);
     // Verify a working SDK before blocking it, so an invalid build cannot pass as offline. The
     // Store button and its count show with the saved pack.
     await importSavedPack(page, '/play');

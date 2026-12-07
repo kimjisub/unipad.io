@@ -31,10 +31,11 @@ for (const l of locales) {
       await expect(store.getByText(MISSING_PACK.title).first()).toBeVisible({ timeout: 15000 });
       await store.getByRole('button', { name: /^(다운로드|Download)$/ }).click();
 
-      // The reason stays in the failed row, on its own line apart from Retry.
+      // The reason stays in the failed row, on its own line apart from Retry; Retry itself shows it
+      // failed, and only the status region says so in words.
       const row = store.getByRole('option', { name: /^Missing Pack/ });
       await expect(row.getByText(l.notFound, { exact: true })).toBeVisible();
-      await expect(row.getByText(l.failed, { exact: true })).toBeVisible();
+      await expect(row.getByText(l.failed, { exact: true })).toHaveCount(0);
       await testInfo.attach(`${l.locale}-pack-not-found`, { body: await page.screenshot({ path: testInfo.outputPath(`${l.locale}-pack-not-found.png`) }), contentType: 'image/png' });
       await expect(row.getByRole('button', { name: l.retry })).toBeVisible();
       await expect(store.getByRole('status')).toHaveText(`Missing Pack ${l.failed} ${l.notFound}`);

@@ -276,7 +276,7 @@ export function MainScreen({
     </AnimatePresence>
   );
 
-  // No saved pack: one sentence and one action, nothing counting zero. The store opens from
+  // No saved pack: the state in one line and one action, nothing counting zero. The store opens from
   // "Get a pack"; importing a file and the getting started guide stay as quieter choices, and
   // saved themes can still be applied, reset or deleted.
   if (savedPacks.length === 0) {
@@ -981,8 +981,7 @@ function FirstPackScreen({ onGetPack, onImport, onImportTheme, children }: {
           className="h-[28px] w-auto mb-4"
           draggable={false}
         />
-        <h1 className="text-xl font-bold leading-snug text-white [&:lang(ko)]:break-keep">{t('firstPackTitle')}</h1>
-        <p className="mt-2 max-w-[26rem] text-sm leading-normal text-[#A6B4C9] [&:lang(ko)]:break-keep">{t('firstPackBody')}</p>
+        <h1 className="text-xl font-bold leading-snug text-white [&:lang(ko)]:break-keep">{t('emptyTitle')}</h1>
         <button
           className="mt-5 min-h-12 px-7 rounded-lg inline-flex items-center gap-2 text-base font-bold text-[#1B1103] bg-[#FF8F00] hover:brightness-110 active:brightness-95 transition-[filter]"
           onClick={onGetPack}

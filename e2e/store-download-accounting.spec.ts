@@ -123,7 +123,7 @@ async function setup(page: Page, options: { issue?: 'disabled' | 'fail'; loseRep
     await page.getByRole('button', { name: /^(Store|Get a pack)/ }).first().click();
   };
   // A new browser opens the store from the empty list's Get a pack, on the first-download path: a
-  // saved pack shows "Pack downloaded." with Play now in its row instead of a completion notice.
+  // saved pack shows Play now in its row instead of a completion notice.
   await open();
   const row = page.locator(`[data-store-code="${CODE}"]`);
   await expect(row.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
@@ -191,7 +191,7 @@ for (const state of ['hidden', 'offline'] as const) {
 test('saving a store pack reports once after commit, preserves the displayed count, and playing does not report again', async ({ page }, info) => {
   const f = await setup(page);
   await f.row.getByRole('button', { name: 'Download', exact: true }).click();
-  await expect(page.getByText('Pack downloaded.', { exact: true })).toBeVisible();
+  await expect(f.row.getByRole('button', { name: 'Play now', exact: true })).toBeVisible();
   await expect.poll(() => f.calls.filter(c => c.url === 'completeDownload').length).toBe(1);
   expect(f.calls.map(c => c.url)).toEqual(['issueDownloadReceipt', 'completeDownload']);
   expect(f.calls[1].saved).toBe(1);
@@ -222,7 +222,7 @@ for (const issue of ['disabled', 'fail'] as const) {
   test(`receipt issuance ${issue} does not block saving or playing`, async ({ page }) => {
     const f = await setup(page, { issue });
     await f.row.getByRole('button', { name: 'Download', exact: true }).click();
-    await expect(page.getByText('Pack downloaded.', { exact: true })).toBeVisible();
+    await expect(f.row.getByRole('button', { name: 'Play now', exact: true })).toBeVisible();
     await expectSavedPackCount(page, 1);
     expect(await queue(page)).toEqual([]); expect(await f.count()).toBe(1);
     await f.row.getByRole('button', { name: 'Play now', exact: true }).click(); await expectPads(page);
@@ -309,7 +309,7 @@ test('an active archive save has ended cancellation and reports the committed pa
   } finally {
     await page.evaluate(() => Reflect.get(window, 'releaseSaveTransaction')());
   }
-  await expect(page.getByText('Pack downloaded.', { exact: true })).toBeVisible();
+  await expect(f.row.getByRole('button', { name: 'Play now', exact: true })).toBeVisible();
   await expect.poll(() => f.calls.filter(call => call.url === 'completeDownload').length).toBe(1);
   expect(await archiveCount(page)).toBe(1);
   await expect.poll(() => queue(page)).toEqual([]);
@@ -337,7 +337,7 @@ test('lost completion response persists through closing the tab and retries the 
   const f = await setup(page, { loseReply: true });
   await page.clock.install();
   await f.row.getByRole('button', { name: 'Download', exact: true }).click();
-  await expect(page.getByText('Pack downloaded.', { exact: true })).toBeVisible();
+  await expect(f.row.getByRole('button', { name: 'Play now', exact: true })).toBeVisible();
   await expect.poll(async () => (await queue(page))[0]?.attempts.length).toBe(1);
   await expect.poll(f.count).toBe(2);
   const pending = await queue(page);
@@ -374,7 +374,7 @@ test('canceling a download does not send a completion', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click(); release();
   // A cancel is not a failure: the row offers Download again.
-  await expect(page.getByText('Download canceled.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Store', exact: true }).getByRole('status')).toHaveText('Browser Test Pack Download canceled.');
   await expect(f.row.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
   await expect(f.row.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
   expect(await archiveCount(page)).toBe(0);
@@ -386,7 +386,7 @@ test('canceling a download does not send a completion', async ({ page }) => {
 test('an old cached item without a file URL refreshes metadata and never uses the legacy counting redirect', async ({ page }) => {
   const f = await setup(page, { staleUrl: true });
   await f.row.getByRole('button', { name: 'Download', exact: true }).click();
-  await expect(page.getByText('Pack downloaded.', { exact: true })).toBeVisible();
+  await expect(f.row.getByRole('button', { name: 'Play now', exact: true })).toBeVisible();
   await expect.poll(f.count).toBe(2);
   expect(f.metadataReads).toHaveLength(1);
   expect(f.forbidden).toEqual([]);
@@ -416,7 +416,7 @@ test('phone-width store information stays unchanged while a saved pack is counte
   const f = await setup(page);
   await expect(f.row.getByText('1 downloads', { exact: true })).toBeVisible();
   await f.row.getByRole('button', { name: 'Download', exact: true }).click();
-  await expect(page.getByText('Pack downloaded.', { exact: true })).toBeVisible();
+  await expect(f.row.getByRole('button', { name: 'Play now', exact: true })).toBeVisible();
   await expect.poll(f.count).toBe(2);
   await expect(f.row.getByText('1 downloads', { exact: true })).toBeVisible();
   expect(f.forbidden).toEqual([]);
@@ -434,7 +434,7 @@ test('canceling the metadata refresh leaves no completion report', async ({ page
   await asked;
   await page.getByRole('button', { name: 'Cancel', exact: true }).click(); release();
   // A cancel is not a failure: the row offers Download again.
-  await expect(page.getByText('Download canceled.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Store', exact: true }).getByRole('status')).toHaveText('Browser Test Pack Download canceled.');
   await expect(f.row.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
   await expect(f.row.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
   expect(f.calls.map(c => c.url)).toEqual(['issueDownloadReceipt']);
@@ -452,7 +452,7 @@ test('unavailable report storage does not block saving or playing and sends no u
   }, KEY);
   const f = await setup(page);
   await f.row.getByRole('button', { name: 'Download', exact: true }).click();
-  await expect(page.getByText('Pack downloaded.', { exact: true })).toBeVisible();
+  await expect(f.row.getByRole('button', { name: 'Play now', exact: true })).toBeVisible();
   await expectSavedPackCount(page, 1);
   await f.row.getByRole('button', { name: 'Play now', exact: true }).click(); await expectPads(page);
   expect(f.calls.map(c => c.url)).toEqual(['issueDownloadReceipt']);

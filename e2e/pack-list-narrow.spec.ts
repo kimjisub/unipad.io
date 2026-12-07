@@ -279,9 +279,7 @@ for (const text of locales) {
         await resize(page, viewport);
         await page.goto('/play');
         const korean = text.locale === 'ko-KR';
-        const hint = page.getByText(korean
-          ? '스토어에서 팩을 받아 화면의 패드나 키보드로 연주해 보세요.'
-          : 'Get a pack from the store, then play with the pads or your keyboard.', { exact: true });
+        const hint = page.getByRole('heading', { name: korean ? '설치된 유니팩이 없습니다' : 'No UniPacks installed', exact: true });
         await expect(hint).toBeVisible();
         await testInfo.attach('empty-screen', { body: await page.screenshot(), contentType: 'image/png' });
         const wordBreak = await hint.evaluate(el => getComputedStyle(el).wordBreak);

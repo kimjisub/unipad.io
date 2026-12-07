@@ -34,10 +34,10 @@ interface StoreModalProps {
   preferredCode?: string | null;
   /** Why the download of `failedCode` failed, shown in its row apart from Retry. */
   failedReason?: string | null;
-  /** Opened from the empty screen for someone new: one line says what to do, and a pack just downloaded offers "Play now" in its row. */
+  /** The pack whose download was just canceled, for the status region to say so. */
+  canceledCode?: string | null;
+  /** Opened from the empty screen for someone new: a pack just downloaded offers "Play now" in its row. */
   firstRun?: boolean;
-  /** Ends the first-play guide only: the store stays open and a download carries on. */
-  onCloseGuide?: () => void;
   onClose: () => void;
   onReload: () => void;
   onDownload: (item: StoreItem) => void;
@@ -60,8 +60,8 @@ export function StoreModal({
   downloadProgress,
   preferredCode = null,
   failedReason = null,
+  canceledCode = null,
   firstRun = false,
-  onCloseGuide,
   onClose,
   onReload,
   onDownload,
@@ -176,6 +176,8 @@ export function StoreModal({
       return;
     }
     if (downloadingCode === code) return;
+    // The download ended while the list is reloading or failed to load: the row comes back with the list.
+    if (!rowElement && (loading || error)) return;
     // The download ended. A row a search now leaves out has no action to take focus: forget it too.
     cancelFocusRowRef.current = null;
     rowElement?.querySelector<HTMLElement>('[data-row-action]')?.focus();
@@ -235,13 +237,16 @@ export function StoreModal({
   }, { enabled: visible });
 
   const failedItem = failedCode ? items.find((item) => item.code === failedCode) : undefined;
+  const canceledItem = canceledCode ? items.find((item) => item.code === canceledCode) : undefined;
   const doneItem = firstRun && preferredCode && downloadedCodes.has(preferredCode)
     ? items.find((item) => item.code === preferredCode)
     : undefined;
   // Read out by the one status region that stays while the store is open, so each change is heard.
+  // On screen the row itself shows it: Play now, Retry with the reason, or Download again.
   const statusMessage = failedItem
     ? [failedItem.title, t('downloadFailed'), failedReason].filter(Boolean).join(' ')
-    : doneItem ? `${doneItem.title} ${t('packDownloaded')}` : '';
+    : canceledItem ? `${canceledItem.title} ${t('downloadCanceled')}`
+      : doneItem ? `${doneItem.title} ${t('packDownloaded')}` : '';
 
   return (
     <AnimatePresence>
@@ -299,22 +304,8 @@ export function StoreModal({
 
             <p role="status" className="sr-only">{statusMessage}</p>
 
-            {/* Under the header, the hint and the store scroll as one when large text leaves too little height. */}
+            {/* Under the header, the store scrolls as one when large text leaves too little height. */}
             <div className="flex-1 min-h-0 overflow-y-auto flex flex-col relative z-10">
-            {firstRun && (
-              <div className="shrink-0 pl-5 pr-2 border-b border-white/[0.08] flex flex-wrap items-center gap-x-3 relative z-10">
-                <p className="flex-1 min-w-[10rem] py-2 text-sm text-white [&:lang(ko)]:break-keep">{t('firstRunHint')}</p>
-                {onCloseGuide && (
-                  <button
-                    className="min-h-12 px-3 rounded-lg text-sm text-[#A6B4C9] hover:text-white hover:bg-white/[0.06] transition-colors"
-                    onClick={onCloseGuide}
-                  >
-                    {t('closeGuide')}
-                  </button>
-                )}
-              </div>
-            )}
-
             {/* Network state must not wait for an outgoing animation to finish. */}
             {loading ? (
               <div
@@ -527,9 +518,12 @@ export function StoreModal({
                             className="ml-auto min-h-12 px-3 rounded-lg text-sm text-white bg-[#283446] hover:bg-[#414F66] transition-colors"
                             data-row-cancel
                             onFocus={() => { cancelFocusRowRef.current = item.code; }}
-                            // Leaving for something else forgets the row; leaving because the button went does not.
+                            // Leaving for something else forgets the row; leaving because the button went, or
+                            // because the window lost focus (another tab), does not.
                             onBlur={(event) => {
-                              if (event.relatedTarget || event.currentTarget.isConnected) cancelFocusRowRef.current = null;
+                              if (event.relatedTarget || (event.currentTarget.isConnected && document.hasFocus())) {
+                                cancelFocusRowRef.current = null;
+                              }
                             }}
                             onClick={(event) => { event.stopPropagation(); onCancelDownload(); }}
                           >
@@ -549,7 +543,6 @@ export function StoreModal({
                       >
                         {t('playNow')}
                       </button>
-                      <div className="mt-1 text-xs text-white/70 text-right">{t('packDownloaded')}</div>
                     </div>
                   ) : (
                     <div className="flex gap-1">
@@ -583,7 +576,6 @@ export function StoreModal({
                           >
                             {tCommon('retry')}
                           </button>
-                          <div className="mt-1 text-xs text-red-200/90 text-right">{t('downloadFailed')}</div>
                         </div>
                       ) : (
                         <button

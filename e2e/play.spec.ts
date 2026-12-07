@@ -381,7 +381,7 @@ test('a missing saved pack fails the pad value check after restoration ends', as
   expect(failure).toContain('expect(locator).toHaveCount(expected) failed');
   expect(failure).toContain('Expected: 64');
   expect(failure).toContain('Received: 0');
-  await expect(page.getByRole('heading', { name: 'Start playing with a pack', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No UniPacks installed', exact: true })).toBeVisible();
   await expect(page).not.toHaveURL(/pack=/);
 });
 
