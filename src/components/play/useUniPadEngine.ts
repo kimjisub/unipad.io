@@ -160,6 +160,9 @@ export type AutoPlayEditResult = 'saved' | 'failed' | 'cancelled';
 /** How the trace is drawn: the tap order as numbers on each pad, or a line through dots. */
 export type TraceLogStyle = 'numbers' | 'lines';
 
+/** A pad the player pressed, and whether the press played a decoded sound. */
+export type PlayerPadListener = (x: number, y: number, source: PadInputSource, sounded: boolean) => void;
+
 const MAX_VOLUME_LEVEL = 7;
 
 /** Saved playing choices. Only a choice the player makes is written; a missing one keeps its default. */
@@ -665,9 +668,10 @@ export function useUniPadEngine() {
     scheduleFlush();
   }, [refreshPad, scheduleFlush]);
 
-  /** Told of every pad the player presses, by screen, keyboard or Launchpad; never of autoplay. */
-  const playerPadListenerRef = useRef<((x: number, y: number, source: PadInputSource) => void) | null>(null);
-  const setPlayerPadListener = useCallback((listener: ((x: number, y: number, source: PadInputSource) => void) | null) => {
+  /** Told of every pad the player presses, by screen, keyboard or Launchpad, and whether that press
+   *  played a decoded sound; never of autoplay. */
+  const playerPadListenerRef = useRef<PlayerPadListener | null>(null);
+  const setPlayerPadListener = useCallback((listener: PlayerPadListener | null) => {
     playerPadListenerRef.current = listener;
   }, []);
 
@@ -678,9 +682,11 @@ export function useUniPadEngine() {
     if (stateRef.current.ledEnabled) ledRunnerRef.current?.launch();
     usageTracker.padPressed(source);
     playerHoldsRef.current.press(x, y);
+    // Read before the press moves the pad on to its next sound.
+    const sounded = soundEngineRef.current?.nextSoundReady(x, y) ?? false;
     padTouchOn(x, y, input);
     // After the sound has started, so a listener never delays it.
-    playerPadListenerRef.current?.(x, y, source);
+    playerPadListenerRef.current?.(x, y, source, sounded);
   }, [usageTracker, padTouchOn, playerInputHeld]);
 
   /** Ends the first touch's hold once its pointers are done and its preparation is no longer waited on. */

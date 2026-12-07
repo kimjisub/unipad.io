@@ -134,6 +134,8 @@ export function StoreModal({
   const visibleItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     const filtered = items.filter((it) => {
+      // The row being downloaded holds its Cancel, so a search or filter never hides it.
+      if (it.code === downloadingCode) return true;
       if (filter === 'led' && !it.isLED) return false;
       if (filter === 'autoplay' && !it.isAutoPlay) return false;
       if (!q) return true;
@@ -149,7 +151,27 @@ export function StoreModal({
         : a.title.localeCompare(b.title)
     ));
     return filtered;
-  }, [items, search, filter, sort]);
+  }, [items, search, filter, sort, downloadingCode]);
+
+  /**
+   * The row whose Cancel had keyboard focus. Cancel leaves once the file has arrived, which would drop
+   * focus to the page; it goes to the row's next action instead (Play now, Retry, Download) as soon as
+   * that appears, so the keyboard and a screen reader stay on the row.
+   */
+  const cancelFocusRowRef = useRef<string | null>(null);
+  useEffect(() => {
+    const code = cancelFocusRowRef.current;
+    if (!code) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) {
+      cancelFocusRowRef.current = null;
+      return;
+    }
+    const next = document.querySelector<HTMLElement>(`[data-store-code="${CSS.escape(code)}"] [data-row-action]`);
+    if (!next) return;
+    cancelFocusRowRef.current = null;
+    next.focus();
+  });
 
   const selectedItem = useMemo(
     () => visibleItems.find((it) => it.code === selectedCode) ?? visibleItems[0] ?? null,
@@ -495,6 +517,8 @@ export function StoreModal({
                         {onCancelDownload && (
                           <button
                             className="ml-auto min-h-12 px-3 rounded-lg text-sm text-white bg-[#283446] hover:bg-[#414F66] transition-colors"
+                            onFocus={() => { cancelFocusRowRef.current = item.code; }}
+                            onBlur={(event) => { if (event.relatedTarget) cancelFocusRowRef.current = null; }}
                             onClick={(event) => { event.stopPropagation(); onCancelDownload(); }}
                           >
                             {tCommon('cancel')}
@@ -504,8 +528,11 @@ export function StoreModal({
                     </div>
                   ) : firstRun && downloaded ? (
                     <div className="w-full">
+                      {/* Another download running holds every row's play, as the header's Close does. */}
                       <button
-                        className="w-full min-h-12 rounded-lg text-sm font-bold text-[#1B1103] bg-[#FF8F00] hover:brightness-110 transition-[filter]"
+                        className="w-full min-h-12 rounded-lg text-sm font-bold text-[#1B1103] bg-[#FF8F00] hover:brightness-110 transition-[filter] disabled:opacity-50 disabled:hover:brightness-100"
+                        data-row-action
+                        disabled={Boolean(downloadingCode)}
                         onClick={(event) => { event.stopPropagation(); onPlayDownloaded(item); }}
                       >
                         {t('playNow')}
@@ -527,6 +554,7 @@ export function StoreModal({
                           className="relative w-2/3 py-1.5 rounded-lg text-xs font-semibold text-white hover:scale-[1.02] transition-all group"
                           style={{ background: 'var(--accent)' }}
                           tabIndex={-1}
+                          data-row-action
                           disabled={Boolean(downloadingCode)}
                           onClick={() => onPlayDownloaded(item)}
                         >
@@ -537,6 +565,7 @@ export function StoreModal({
                         <div className="w-2/3">
                           <button
                             className="w-full min-h-12 rounded-lg text-sm font-medium bg-red-500/15 text-red-300 hover:bg-red-500/25 transition-colors"
+                            data-row-action
                             disabled={Boolean(downloadingCode)}
                             onClick={(event) => { event.stopPropagation(); onRetryFailed(item); }}
                           >
@@ -548,6 +577,7 @@ export function StoreModal({
                         <button
                           className="w-2/3 py-1.5 rounded-lg text-xs font-medium bg-secondary/15 text-[var(--secondary)] hover:bg-secondary/25 border border-secondary/15 transition-colors"
                           tabIndex={-1}
+                          data-row-action
                           disabled={Boolean(downloadingCode)}
                           onClick={() => onDownload(item)}
                         >

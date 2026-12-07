@@ -30,6 +30,7 @@ stub('../../lib/unipack/index.ts', { ...real,
     async load() { return { usedFiles: 0, loadedFiles: 0, failures: [], reservedCost: 0n }; }
     setVolume(level) { sounds.volume = level; }
     soundOn(x, y) { sounds.played.push(`chain ${this.getChain() + 1} pad ${x},${y}`); }
+    nextSoundReady() { return true; }
     soundPushToNum() {} soundOff() {} stopAll() {} destroy() {} resume() {} cancelPendingChainChanges() {}
   },
   MidiConnection: class {

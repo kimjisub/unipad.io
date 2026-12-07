@@ -11,28 +11,40 @@ const CODE = 'browser-test';
 const PACK_URL = 'https://unipack.unipad.io/store/browser-test.zip';
 const TARGET = '1,0';
 const SILENT = '3,3';
+const SECOND_CODE = 'browser-test-2';
+const SECOND_URL = 'https://unipack.unipad.io/store/browser-test-2.zip';
 const storeItems = {
-  [CODE]: { code: CODE, title: 'Browser Test Pack', producerName: 'UniPad Tests', downloadCount: 1, URL: PACK_URL },
+  [CODE]: { code: CODE, title: 'Browser Test Pack', producerName: 'UniPad Tests', downloadCount: 2, URL: PACK_URL },
+};
+const twoStoreItems = {
+  ...storeItems,
+  [SECOND_CODE]: { code: SECOND_CODE, title: 'Second Test Pack', producerName: 'UniPad Tests', downloadCount: 1, URL: SECOND_URL },
 };
 
-/** Serves the one store pack; a download waits for `release` when `hold` is set. */
-async function serveStore(page: Page, { hold = false } = {}) {
-  const database = await connectStore(page.context(), 1, storeItems);
+/** Serves the store's packs; a download waits for `release` when `hold` is set, and the second pack's for `releaseSecond`. */
+async function serveStore(page: Page, { hold = false, items = storeItems }: { hold?: boolean; items?: Record<string, unknown> } = {}) {
+  const database = await connectStore(page.context(), Object.keys(items).length, items);
   const pack = await readFile(resolve('e2e/fixtures/basic.uni'));
-  let release!: () => void;
-  const released = new Promise<void>(done => { release = done; });
-  await page.route(PACK_URL, async route => {
-    if (hold) await released;
-    await route.fulfill({
-      body: pack,
-      headers: { 'content-type': 'application/zip', 'content-length': String(pack.length), 'access-control-allow-origin': '*' },
-    }).catch(() => {});
-  });
-  return { database, release };
+  const gate = () => {
+    let open!: () => void;
+    const opened = new Promise<void>(done => { open = done; });
+    return { open, opened };
+  };
+  const [first, second] = [gate(), gate()];
+  for (const [url, wait] of [[PACK_URL, first.opened], [SECOND_URL, second.opened]] as const) {
+    await page.route(url, async route => {
+      if (hold) await wait;
+      await route.fulfill({
+        body: pack,
+        headers: { 'content-type': 'application/zip', 'content-length': String(pack.length), 'access-control-allow-origin': '*' },
+      }).catch(() => {});
+    });
+  }
+  return { database, release: first.open, releaseSecond: second.open };
 }
 
 const store = (page: Page) => page.getByRole('dialog', { name: 'Store', exact: true });
-const row = (page: Page) => store(page).locator(`[data-store-code="${CODE}"]`);
+const row = (page: Page, code = CODE) => store(page).locator(`[data-store-code="${code}"]`);
 const outline = (page: Page) => page.locator('[data-first-pad-outline]');
 const guide = (page: Page) => page.locator('[data-first-pad-guide]');
 
@@ -202,4 +214,97 @@ test('at 390x844 with 200% text the row keeps Download and Cancel inside it', as
   await expect(row(page).getByText(/^Downloading \d+%$/)).toBeVisible();
   await inside('Cancel');
   release();
+});
+
+test('while another pack downloads, Play now in a downloaded row waits like every other play', async ({ page }) => {
+  const { database, release, releaseSecond } = await serveStore(page, { hold: true, items: twoStoreItems });
+  await page.goto('/play');
+  await openStoreFromEmptyList(page, () => database.publish(2));
+  // The first pack comes at once; the second one waits.
+  release();
+  await row(page).getByRole('button', { name: 'Download', exact: true }).click();
+  const playNow = row(page).getByRole('button', { name: 'Play now', exact: true });
+  await expect(playNow).toBeVisible({ timeout: stateTimeout });
+
+  await row(page, SECOND_CODE).getByRole('button', { name: 'Download', exact: true }).click();
+  await expect(row(page, SECOND_CODE).getByText(/^Downloading \d+%$/)).toBeVisible();
+  await expect(playNow).toBeDisabled();
+  await playNow.click({ force: true });
+  await expect(store(page)).toBeVisible();
+  await expect(page.locator('[data-pad]')).toHaveCount(0);
+
+  releaseSecond();
+  await expect(row(page, SECOND_CODE).getByText('Pack downloaded.', { exact: true })).toBeVisible({ timeout: stateTimeout });
+  await expect(store(page).getByRole('status')).toHaveText('Second Test Pack Pack downloaded.');
+  await expect(playNow).toBeEnabled();
+});
+
+test('closing the guide while a pack downloads still tells when it is saved', async ({ page }) => {
+  const { database, release } = await serveStore(page, { hold: true });
+  await page.goto('/play');
+  await openStoreFromEmptyList(page, () => database.publish(1));
+  await row(page).getByRole('button', { name: 'Download', exact: true }).click();
+  await expect(row(page).getByText(/^Downloading \d+%$/)).toBeVisible();
+  await store(page).getByRole('button', { name: 'Close guide', exact: true }).click();
+  release();
+  await expect(page.getByText('Downloaded: Browser Test Pack')).toBeVisible({ timeout: stateTimeout });
+  await expect(row(page).getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await expect(row(page).getByRole('button', { name: 'Play now', exact: true })).toHaveCount(0);
+});
+
+test('when Cancel leaves because the pack arrived, focus moves to Play now in the same row', async ({ page }) => {
+  const { database, release } = await serveStore(page, { hold: true });
+  await page.goto('/play');
+  await openStoreFromEmptyList(page, () => database.publish(1));
+  await row(page).getByRole('button', { name: 'Download', exact: true }).click();
+  const cancel = row(page).getByRole('button', { name: 'Cancel', exact: true });
+  await cancel.focus();
+  await expect(cancel).toBeFocused();
+  release();
+  await expect(row(page).getByRole('button', { name: 'Play now', exact: true })).toBeFocused({ timeout: stateTimeout });
+});
+
+test('a search that leaves out the downloading pack still shows its row and Cancel', async ({ page }) => {
+  const { database, release } = await serveStore(page, { hold: true });
+  await markFirstPlayDone(page);
+  await openStoreFromEmptyList(page, () => database.publish(1));
+  await row(page).getByRole('button', { name: 'Download', exact: true }).click();
+  await expect(row(page).getByText(/^Downloading \d+%$/)).toBeVisible();
+  await store(page).getByRole('textbox', { name: 'Search store items' }).fill('no pack has this name');
+  await row(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByText('Download canceled.', { exact: true })).toBeVisible();
+  release();
+  // Once it is no longer downloading, the search applies to it like any other row.
+  await expect(row(page)).toHaveCount(0);
+});
+
+test('the menu shows the first-pad guide while autoplay plays', async ({ page }) => {
+  const { database } = await serveStore(page);
+  await markFirstPlayDone(page);
+  await openStoreFromEmptyList(page, () => database.publish(1));
+  await row(page).getByRole('button', { name: 'Download', exact: true }).click();
+  await row(page).getByRole('button', { name: 'Play', exact: true }).click({ timeout: stateTimeout });
+  await expectPads(page);
+  await page.getByRole('button', { name: 'Play mode: Auto', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Play mode: Auto', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Menu', exact: true }).getByRole('button', { name: 'First-play guide', exact: true }).click();
+  await expect(outline(page)).toHaveAttribute('data-first-pad-outline', TARGET);
+  await expect(guide(page).getByRole('status')).toHaveText('Press the highlighted pad.');
+});
+
+test('the pack list\'s Store is a plain visit even when the first pad was never pressed', async ({ page }) => {
+  const { database } = await serveStore(page);
+  await page.goto('/play');
+  await openStoreFromEmptyList(page, () => database.publish(1));
+  await row(page).getByRole('button', { name: 'Download', exact: true }).click();
+  await row(page).getByRole('button', { name: 'Play now', exact: true }).click({ timeout: stateTimeout });
+  await expectPads(page);
+  await expect(outline(page)).toHaveAttribute('data-first-pad-outline', TARGET);
+  await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Quit', exact: true }).click();
+  await page.getByRole('button', { name: /^Store/ }).click();
+  await expect(row(page).getByRole('button', { name: 'Play', exact: true })).toBeVisible({ timeout: stateTimeout });
+  await expect(store(page).getByText('Choose a pack to download.', { exact: true })).toHaveCount(0);
+  await expect(row(page).getByRole('button', { name: 'Play now', exact: true })).toHaveCount(0);
 });
