@@ -467,7 +467,7 @@ export function StoreModal({
                   </div>
                 </div>
 
-                <div className={`${downloading || (failed && !downloaded) ? 'w-44' : 'w-36'} shrink-0 ml-auto`}>
+                <div className={`${downloading || (failed && !downloaded) ? 'w-44' : 'w-36'} max-w-full shrink-0 ml-auto`}>
                   {downloading ? (
                     <div className="w-full">
                       <div className="h-1.5 bg-white/[0.06] rounded-full overflow-hidden relative">
@@ -487,13 +487,14 @@ export function StoreModal({
                           transition={{ type: 'spring', stiffness: 220, damping: 24, mass: 0.35 }}
                         />
                       </div>
-                      <div className="mt-1 flex items-center justify-between gap-2">
+                      {/* Cancel stays on the progress line, and drops under it only when large text leaves no room. */}
+                      <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs text-white/70">{t('downloadingProgress', { progress: downloadProgress })}</span>
                         {/* Beside the progress, where the eye already is; the header's Close waits for it.
                             Saving cannot be stopped, so the button leaves once the file has arrived. */}
                         {onCancelDownload && (
                           <button
-                            className="min-h-12 px-3 rounded-lg text-sm text-white bg-[#283446] hover:bg-[#414F66] transition-colors"
+                            className="ml-auto min-h-12 px-3 rounded-lg text-sm text-white bg-[#283446] hover:bg-[#414F66] transition-colors"
                             onClick={(event) => { event.stopPropagation(); onCancelDownload(); }}
                           >
                             {tCommon('cancel')}

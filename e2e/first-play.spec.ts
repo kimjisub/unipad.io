@@ -183,3 +183,23 @@ test('when storage cannot say whether someone is new, no guide starts on its own
   await expectPads(page);
   await expect(guide(page)).toHaveCount(0);
 });
+
+test('at 390x844 with 200% text the row keeps Download and Cancel inside it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { database, release } = await serveStore(page, { hold: true });
+  await markFirstPlayDone(page);
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  await openStoreFromEmptyList(page, () => database.publish(1));
+  const inside = async (name: string) => {
+    const button = row(page).getByRole('button', { name, exact: true });
+    await button.scrollIntoViewIfNeeded();
+    const [rowBox, box] = [await row(page).boundingBox(), await button.boundingBox()];
+    expect(box!.x, `${name} starts inside the row`).toBeGreaterThanOrEqual(rowBox!.x);
+    expect(box!.x + box!.width, `${name} ends inside the row`).toBeLessThanOrEqual(rowBox!.x + rowBox!.width + 0.5);
+  };
+  await inside('Download');
+  await row(page).getByRole('button', { name: 'Download', exact: true }).click();
+  await expect(row(page).getByText(/^Downloading \d+%$/)).toBeVisible();
+  await inside('Cancel');
+  release();
+});
