@@ -263,10 +263,37 @@ export function MainScreen({
     date: t('sortDateAdded'),
   };
 
+  const deletionDialog = (
+    <AnimatePresence>
+      {pendingDeletion && (
+        <ConfirmDialog
+          key={`${pendingDeletion.kind}:${pendingDeletion.id}`}
+          message={deletionMessage(pendingDeletion)}
+          onConfirm={confirmDeletion}
+          onCancel={() => setPendingDeletion(null)}
+        />
+      )}
+    </AnimatePresence>
+  );
+
   // No saved pack: one sentence and one action, nothing counting zero. The store opens from
-  // "Get a pack"; importing a file and the getting started guide stay as quieter choices.
+  // "Get a pack"; importing a file and the getting started guide stay as quieter choices, and
+  // saved themes can still be applied, reset or deleted.
   if (savedPacks.length === 0) {
-    return <FirstPackScreen onGetPack={onGetPack ?? onOpenStore} onImport={onImport} onImportTheme={onImportTheme} />;
+    return (
+      <>
+        <FirstPackScreen onGetPack={onGetPack ?? onOpenStore} onImport={onImport} onImportTheme={onImportTheme}>
+          <SavedThemeList
+            themes={savedThemes}
+            activeThemeId={activeThemeId}
+            onRequestDeleteTheme={handleDeleteTheme}
+            onApplyTheme={onApplyTheme}
+            onClearTheme={onClearTheme}
+          />
+        </FirstPackScreen>
+        {deletionDialog}
+      </>
+    );
   }
 
   return (
@@ -462,16 +489,7 @@ export function MainScreen({
         )}
       </div>
 
-      <AnimatePresence>
-        {pendingDeletion && (
-          <ConfirmDialog
-            key={`${pendingDeletion.kind}:${pendingDeletion.id}`}
-            message={deletionMessage(pendingDeletion)}
-            onConfirm={confirmDeletion}
-            onCancel={() => setPendingDeletion(null)}
-          />
-        )}
-      </AnimatePresence>
+      {deletionDialog}
     </div>
   );
 }
@@ -492,7 +510,6 @@ function TotalPanel({
   onClearTheme: () => void;
 }) {
   const t = useTranslations('play.main');
-  const tCommon = useTranslations('play.common');
   const tBadge = useTranslations('play.badge');
   const ledCount = packs.filter((p) => p.keyLedExist).length;
   const apCount = packs.filter((p) => p.autoPlayExist).length;
@@ -529,63 +546,13 @@ function TotalPanel({
         )}
       </div>
 
-      {(themes.length > 0 || activeThemeId) && (
-        <div className="mt-4 w-full space-y-1.5">
-          <div className="flex items-center justify-between px-1">
-            <div className="text-[10px] text-white/30 uppercase tracking-wider">{t('themes')}</div>
-            {activeThemeId && (
-              <button
-                className="text-[10px] text-white/30 hover:text-white/60 transition-colors"
-                onClick={onClearTheme}
-              >
-                {tCommon('reset')}
-              </button>
-            )}
-          </div>
-          {themes.map((theme) => {
-            const isActive = theme.id === activeThemeId;
-            return (
-              <div
-                key={theme.id}
-                className={`flex items-center gap-2 rounded-lg border px-3 py-2 transition-colors ${
-                  isActive
-                    ? 'bg-accent/10 border-accent/30'
-                    : 'bg-white/[0.04] border-white/[0.06] hover:border-accent/15'
-                }`}
-              >
-                {isActive && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
-                )}
-                <div className="flex-1 min-w-0">
-                  <div className="text-xs text-white/70 truncate">{theme.name || theme.id}</div>
-                  {theme.author && (
-                    <div className="text-[10px] text-white/30 truncate">{theme.author}</div>
-                  )}
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  {!isActive && (
-                    <button
-                      className="px-2 py-0.5 text-[10px] text-accent/80 hover:text-accent bg-accent/10 hover:bg-accent/20 rounded transition-colors"
-                      onClick={() => onApplyTheme(theme.id)}
-                    >
-                      {tCommon('apply')}
-                    </button>
-                  )}
-                  <button
-                    className="p-1 text-white/30 hover:text-red-400 transition-colors"
-                    onClick={() => onRequestDeleteTheme(theme.id)}
-                    aria-label={t('deleteTheme')}
-                  >
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <SavedThemeList
+        themes={themes}
+        activeThemeId={activeThemeId}
+        onRequestDeleteTheme={onRequestDeleteTheme}
+        onApplyTheme={onApplyTheme}
+        onClearTheme={onClearTheme}
+      />
 
       {/* Community links */}
       <div className="mt-4 pt-3 border-t border-white/[0.06] w-full flex items-center justify-center gap-3">
@@ -595,6 +562,82 @@ function TotalPanel({
         <span className="text-white/10">·</span>
         <a href={EXTERNAL_LINKS.github} target="_blank" rel="noopener noreferrer" className="text-[10px] text-white/25 hover:text-white/60 transition-colors">{t('github')}</a>
       </div>
+    </div>
+  );
+}
+
+/** Saved themes with apply, reset and delete; nothing when there is no theme to show. */
+function SavedThemeList({
+  themes,
+  activeThemeId,
+  onRequestDeleteTheme,
+  onApplyTheme,
+  onClearTheme,
+}: {
+  themes: StoredTheme[];
+  activeThemeId?: string | null;
+  onRequestDeleteTheme: (id: string) => void;
+  onApplyTheme: (id: string) => void;
+  onClearTheme: () => void;
+}) {
+  const t = useTranslations('play.main');
+  const tCommon = useTranslations('play.common');
+  if (themes.length === 0 && !activeThemeId) return null;
+  return (
+    <div className="mt-4 w-full space-y-1.5">
+      <div className="flex items-center justify-between px-1">
+        <div className="text-[10px] text-white/30 uppercase tracking-wider">{t('themes')}</div>
+        {activeThemeId && (
+          <button
+            className="text-[10px] text-white/30 hover:text-white/60 transition-colors"
+            onClick={onClearTheme}
+          >
+            {tCommon('reset')}
+          </button>
+        )}
+      </div>
+      {themes.map((theme) => {
+        const isActive = theme.id === activeThemeId;
+        return (
+          <div
+            key={theme.id}
+            className={`flex items-center gap-2 rounded-lg border px-3 py-2 transition-colors ${
+              isActive
+                ? 'bg-accent/10 border-accent/30'
+                : 'bg-white/[0.04] border-white/[0.06] hover:border-accent/15'
+            }`}
+          >
+            {isActive && (
+              <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
+            )}
+            <div className="flex-1 min-w-0">
+              <div className="text-xs text-white/70 truncate">{theme.name || theme.id}</div>
+              {theme.author && (
+                <div className="text-[10px] text-white/30 truncate">{theme.author}</div>
+              )}
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              {!isActive && (
+                <button
+                  className="px-2 py-0.5 text-[10px] text-accent/80 hover:text-accent bg-accent/10 hover:bg-accent/20 rounded transition-colors"
+                  onClick={() => onApplyTheme(theme.id)}
+                >
+                  {tCommon('apply')}
+                </button>
+              )}
+              <button
+                className="p-1 text-white/30 hover:text-red-400 transition-colors"
+                onClick={() => onRequestDeleteTheme(theme.id)}
+                aria-label={t('deleteTheme')}
+              >
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -910,7 +953,13 @@ function NoResults({ query, onClear }: { query: string; onClear: () => void }) {
   );
 }
 
-function FirstPackScreen({ onGetPack, onImport, onImportTheme }: { onGetPack: () => void; onImport: () => void; onImportTheme: () => void }) {
+function FirstPackScreen({ onGetPack, onImport, onImportTheme, children }: {
+  onGetPack: () => void;
+  onImport: () => void;
+  onImportTheme: () => void;
+  /** Below the actions: the saved themes, when there are any. */
+  children?: React.ReactNode;
+}) {
   const t = useTranslations('play.main');
   return (
     <div className="h-screen supports-[height:100dvh]:h-dvh flex flex-col bg-[var(--background)] text-white overflow-y-auto">
@@ -965,6 +1014,7 @@ function FirstPackScreen({ onGetPack, onImport, onImportTheme }: { onGetPack: ()
             {t('gettingStartedGuide')}
           </a>
         </div>
+        <div className="w-full max-w-xs text-left">{children}</div>
       </main>
     </div>
   );
