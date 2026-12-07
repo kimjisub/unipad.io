@@ -1016,13 +1016,15 @@ export function PlayPage() {
   const handlePlayDownloadedStoreItem = useCallback((item: StoreItem) => {
     const pack = savedPacks.find((p) => p.storeCode === item.code);
     if (!pack) {
+      // The row was drawn from a list that is out of date; reread it so the row offers the download again.
       showToast(tToast('downloadedPackMissing'));
+      void refreshLists();
       return;
     }
     trackStoreEvent('store_play_downloaded', { code: item.code });
     setStoreOpen(false);
     handlePlay(pack.id, true);
-  }, [savedPacks, showToast, tToast, trackStoreEvent, handlePlay]);
+  }, [savedPacks, showToast, tToast, trackStoreEvent, handlePlay, refreshLists]);
 
   const downloadedStoreCodes = useMemo(
     () => new Set(savedPacks.map((p) => p.storeCode).filter((code): code is string => Boolean(code))),
