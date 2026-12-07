@@ -25,10 +25,21 @@ test('a two-sentence notice stays long enough to read the second sentence', () =
 test('Korean and English versions of a notice get comparable time', () => {
   const ko = toastMessages('ko');
   const en = toastMessages('en');
-  for (const key of ['downloadConnectionFailed', 'fileReadFailed', 'autoPlaySaved']) {
+  for (const key of ['downloadConnectionFailed', 'fileReadFailed', 'autoPlayFitted']) {
     const ratio = toastDurationMs(ko[key]) / toastDurationMs(en[key]);
     assert.ok(ratio > 0.6 && ratio < 1.4, `${key}: ko ${toastDurationMs(ko[key])} ms, en ${toastDurationMs(en[key])} ms`);
   }
+});
+
+test('a notice with an Undo button stays at least 5 s, short or long', () => {
+  for (const locale of ['ko', 'en']) {
+    const toast = toastMessages(locale);
+    for (const key of ['autoPlayFitted', 'autoPlayRestored']) {
+      const duration = toastDurationMs(toast[key], true);
+      assert.ok(duration >= 5000 && duration <= 6000, `${locale} ${key}: ${duration} ms`);
+    }
+  }
+  assert.equal(toastDurationMs('x'.repeat(500), true), 6000);
 });
 
 test('no notice stays longer than 6 s', () => {
