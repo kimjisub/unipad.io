@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import type { Page } from '@playwright/test';
 import { test, expect, expectPads } from './browser';
+import { toastDurationMs } from '../src/components/play/toastDuration';
 import { expectClosingConfirmationReleasesPointer, expectConfirmationKeyboard, holdConfirmationExits, observeConfirmationKeys, waitForConfirmationEntrance } from './confirm-dialog';
 
 test('auto mapping confirmation contains keyboard focus and restores its opener', async ({ page }, info) => {
@@ -232,23 +233,53 @@ test('a fit that finishes after the menu closed is reported without Undo', async
   await menu(page).getByRole('button', { name: 'Close menu', exact: true }).click();
   await expect(menu(page)).toHaveCount(0);
   await page.evaluate(() => { (window as unknown as { holdAutoPlaySave: boolean }).holdAutoPlaySave = false; });
-  // Pads play once the menu is closed, so no button may come up over them.
+  // Pads play once the menu is closed, so no button may come up over them. The notice and its
+  // button are read in one look, as a later look could miss a button that already timed out with it.
+  await expect.poll(() => page.getByRole('status').evaluateAll(regions => regions.map(region => region.textContent))).toContain('Autoplay fitted');
   await expect(page.getByText('Autoplay fitted', { exact: true })).toBeVisible();
   await testInfo.attach('fitted-after-close', { body: await page.screenshot(), contentType: 'image/png' });
-  await expect(undo(page)).toHaveCount(0);
   expect(await storedPack(page)).toEqual([{ zipSha256: imported.zipSha256, autoPlay: { current: MAPPED, backup: ORIGINAL, timingVersion: 1 } }]);
 });
 
 test('Undo leaves while a confirmation is open over the menu', async ({ page }) => {
   const imported = await importBasicPack(page);
   await openMenu(page);
-  await mapAndSave(page, imported);
-  await expect(undo(page)).toBeVisible();
-  await restore(page).click();
-  await expect(page.getByRole('alertdialog', { name: 'Confirm restoring the AutoPlay', exact: true })).toBeVisible();
-  // The question asks about the autoPlay as it is; nothing may change it underneath. Judged well
-  // inside the notice's own 5 s minimum, so a notice that merely times out does not pass.
-  await expect(undo(page)).toHaveCount(0, { timeout: 1000 });
+  // Note in the page's own time when the Undo button comes and when it goes, so a slow run cannot
+  // pass on the notice simply timing out: only the open question may take the button away early.
+  const undoLife = await page.evaluateHandle(() => {
+    const life = { shownAt: NaN, goneAt: NaN, disconnect: () => observer.disconnect() };
+    const present = () => Array.from(document.querySelectorAll('button')).some(button => button.textContent === 'Undo');
+    const observer = new MutationObserver(() => {
+      const now = performance.now();
+      if (Number.isNaN(life.shownAt)) {
+        if (present()) life.shownAt = now;
+      } else if (!present()) {
+        life.goneAt = now;
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+    return life;
+  });
+  try {
+    await mapAndSave(page, imported);
+    await expect(undo(page)).toBeVisible();
+    await restore(page).click();
+    const question = page.getByRole('alertdialog', { name: 'Confirm restoring the AutoPlay', exact: true });
+    await expect(question).toBeVisible();
+    // The question asks about the autoPlay as it is; nothing may change it underneath.
+    await expect(undo(page)).toHaveCount(0);
+    const { shownAt, goneAt } = await undoLife.evaluate(({ shownAt, goneAt }) => ({ shownAt, goneAt }));
+    // The notice keeps its button for its whole duration; one that left sooner was taken by the
+    // question. The margin covers the render between the notice's timer starting and the button
+    // appearing, so a button that timed out does not count as taken away.
+    expect(goneAt - shownAt, 'Undo left too late to tell the open question took it away').toBeLessThan(toastDurationMs('Autoplay fitted', true) - 500);
+    expect(await storedPack(page)).toEqual([{ zipSha256: imported.zipSha256, autoPlay: { current: MAPPED, backup: ORIGINAL, timingVersion: 1 } }]);
+    await expect(question).toBeVisible();
+  } finally {
+    await undoLife.evaluate(life => life.disconnect()).catch(() => undefined);
+    await undoLife.dispose().catch(() => undefined);
+  }
 });
 
 test('an Undo that cannot be saved reports it in one line and keeps both autoPlays', async ({ page }, testInfo) => {
