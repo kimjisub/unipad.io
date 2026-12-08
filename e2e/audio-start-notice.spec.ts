@@ -649,8 +649,14 @@ async function measureNotice(indicator: Locator) {
     const style = (target: Element) => getComputedStyle(target);
     const line = [...element.querySelectorAll('[aria-hidden=true]')].find(span => span.textContent?.trim());
     const retry = element.querySelector('button:not([aria-label]) > span');
+    // Where a failure stacks its parts: the close button shares the top row with the icon.
+    const closeButton = element.querySelector('button[aria-label]');
+    const parts = line && retry ? {
+      icon: rect(element.querySelector('svg')!), line: rect(line), retryFill: rect(retry), close: rect(closeButton!),
+      borderBottom: parseFloat(style(element).borderBottomWidth),
+    } : null;
     return {
-      box, overlaps, room, group,
+      box, overlaps, room, group, parts,
       viewport: { width: innerWidth, height: innerHeight },
       pageOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
       buttons: [...element.querySelectorAll('button')].map(button => {
@@ -788,6 +794,14 @@ async function checkNoticeLayout(page: Page, info: TestInfo, { label, locale, la
       }
       expect.soft(measured.pageOverflow, `${at} sideways overflow`).toBe(false);
       expect.soft(shown, `${at} words on screen`).toEqual(pending ? [] : [copy.failed, copy.retry]);
+      const { parts } = measured;
+      if (parts && parts.close.top < parts.line.top) {
+        // Stacked, Try again's filled part lines up with the icon and the line, and keeps the same 12 px
+        // (at the usual text size) from the bottom edge as they keep from the left.
+        expect.soft(Math.abs(parts.retryFill.left - parts.icon.left), `${at} Try again lines up with the icon`).toBeLessThanOrEqual(1);
+        expect.soft(box.bottom - parts.borderBottom - parts.retryFill.bottom, `${at} Try again's gap to the bottom edge`)
+          .toBeGreaterThanOrEqual(parts.icon.left - box.left - parts.borderBottom - 0.5);
+      }
       for (const button of buttons) {
         expect.soft(button.height, `${at} button height`).toBeGreaterThanOrEqual(44);
         expect.soft(button.width, `${at} button width`).toBeGreaterThanOrEqual(44);
