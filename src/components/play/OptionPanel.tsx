@@ -290,24 +290,21 @@ export function OptionPanel({
                   </svg>
                 )}
               </button>
-              <button
-                className="flex items-center justify-between w-full px-6 py-2.5 hover:bg-panel-ink/[0.04] transition-colors disabled:opacity-50 disabled:hover:bg-transparent"
-                onClick={onRestoreAutoPlay}
-                disabled={!autoPlayBackupAvailable || autoMappingActive || autoPlayRestoring}
-                aria-describedby={autoPlayBackupAvailable ? undefined : 'restore-auto-play-no-backup'}
-              >
-                <span className="flex flex-col items-start text-left">
-                  <span className="text-sm text-panel-ink">
+              {/* Only a pack with a backup (after an auto mapping) has something to restore. */}
+              {autoPlayBackupAvailable && (
+                <button
+                  className="flex items-center justify-between w-full px-6 py-2.5 hover:bg-panel-ink/[0.04] transition-colors disabled:opacity-50 disabled:hover:bg-transparent"
+                  onClick={onRestoreAutoPlay}
+                  disabled={autoMappingActive || autoPlayRestoring}
+                >
+                  <span className="text-sm text-panel-ink text-left">
                     {autoPlayRestoring ? t('autoPlayRestoring') : t('restoreAutoPlay')}
                   </span>
-                  {!autoPlayBackupAvailable && (
-                    <span id="restore-auto-play-no-backup" className="text-xs text-panel-ink-secondary">{t('restoreAutoPlayNoBackup')}</span>
-                  )}
-                </span>
-                <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" style={{ color: panelColors.accent }}>
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a5 5 0 010 10H9M3 10l4-4M3 10l4 4" />
-                </svg>
-              </button>
+                  <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" style={{ color: panelColors.accent }}>
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a5 5 0 010 10H9M3 10l4-4M3 10l4 4" />
+                  </svg>
+                </button>
+              )}
             </>
           )}
         </Section>

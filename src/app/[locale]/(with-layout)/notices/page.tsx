@@ -20,8 +20,7 @@ export default async function NoticesPage({
 
   return (
     <div className="max-w-4xl mx-auto px-4 md:px-6 py-16">
-      <h1 className="text-3xl md:text-4xl font-bold mb-4">{t('title')}</h1>
-      <p className="text-muted-foreground mb-12 max-w-2xl">{t('subtitle')}</p>
+      <h1 className="text-3xl md:text-4xl font-bold mb-12">{t('title')}</h1>
 
       {posts.length === 0 ? (
         <p className="text-muted-foreground">{t('noPosts')}</p>
