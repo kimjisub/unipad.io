@@ -474,9 +474,9 @@ test('mapping preserves consecutive explicit tail selections after saving and re
   await info.attach('explicit-tail-replayed', { body: await page.screenshot(), contentType: 'image/png' });
 });
 
-// Each length runs two tests, each on a fresh pack: one maps a saved mapping again, the other restores
-// the original and maps that again. As one test they needed three mappings and four reopenings, more
-// than one test's time limit holds on a busy machine.
+// Each length runs two tests, each on a fresh pack: one maps a saved mapping again and plays it, the
+// other restores the original and maps that again. As one test they needed three mappings, four
+// reopenings and a playback, more than one test's time limit holds on a busy machine.
 for (const length of [300, 500]) {
   const importRemapPack = async (page: Page) => {
     const zip = await JSZip.loadAsync(await readFile(resolve('e2e/fixtures/basic.uni')));
@@ -503,13 +503,23 @@ for (const length of [300, 500]) {
     return (await storedPack(page))[0];
   };
 
-  test(`a saved mapping keeps its authored selections on remapping a ${length} ms sound after reopening`, async ({ page }, info) => {
+  test(`a saved mapping keeps its authored selections on remapping a ${length} ms sound after reopening and plays them`, async ({ page }, info) => {
     await importRemapPack(page);
     const first = await map(page);
     await page.reload(); await expectPads(page);
     const second = await map(page);
     await info.attach('reopened-remapping-arrays', { body: JSON.stringify({ first, second }, null, 2), contentType: 'application/json' });
     expect(second).toEqual({ zipSha256: first.zipSha256, autoPlay: { current: first.autoPlay!.current, backup: first.autoPlay!.current, timingVersion: 1 } });
+    // AutoPlay plays only the current mapping, the same one a restored original maps to again below.
+    await page.reload(); await expectPads(page);
+    const before = await page.evaluate(() => window.browserProbe.audio.starts.length);
+    await page.getByRole('button', { name: 'Play mode: Auto', exact: true }).click();
+    await expect.poll(() => page.evaluate(before => window.browserProbe.audio.starts.length - before, before)).toBeGreaterThan(0);
+    await expect(page.getByRole('button', { name: 'Play mode: Auto', exact: true })).toHaveAttribute('aria-pressed', 'false');
+    const audio = await page.evaluate(before => window.browserProbe.audio.starts.slice(before), before);
+    await info.attach('remapped-playback', { body: JSON.stringify({ second, audio }, null, 2), contentType: 'application/json' });
+    await info.attach('remapped-screen', { body: await page.screenshot(), contentType: 'image/png' });
+    expect(audio.map(s => s.duration)).toEqual([length / 1000, 0.3]);
   });
 
   test(`saved and restored authored selections stay stable on remapping a ${length} ms sound`, async ({ page }, info) => {
@@ -521,16 +531,9 @@ for (const length of [300, 500]) {
     expect((await storedPack(page))[0]).toEqual({ zipSha256: first.zipSha256, autoPlay: { current: first.autoPlay!.backup, backup: first.autoPlay!.current, timingVersion: 1 } });
     await page.reload(); await expectPads(page);
     const restored = await map(page);
-    expect(restored).toEqual(first);
-    await page.reload(); await expectPads(page);
-    const before = await page.evaluate(() => window.browserProbe.audio.starts.length);
-    await page.getByRole('button', { name: 'Play mode: Auto', exact: true }).click();
-    await expect.poll(() => page.evaluate(before => window.browserProbe.audio.starts.length - before, before)).toBeGreaterThan(0);
-    await expect(page.getByRole('button', { name: 'Play mode: Auto', exact: true })).toHaveAttribute('aria-pressed', 'false');
-    const audio = await page.evaluate(before => window.browserProbe.audio.starts.slice(before), before);
-    await info.attach('restored-remapping-playback', { body: JSON.stringify({ restored, audio }, null, 2), contentType: 'application/json' });
+    await info.attach('restored-remapping-arrays', { body: JSON.stringify({ first, restored }, null, 2), contentType: 'application/json' });
     await info.attach('restored-remapping-screen', { body: await page.screenshot(), contentType: 'image/png' });
-    expect(audio.map(s => s.duration)).toEqual([length / 1000, 0.3]);
+    expect(restored).toEqual(first);
   });
 }
 
