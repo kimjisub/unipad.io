@@ -208,6 +208,48 @@ test('closing the menu takes the Undo notice with it, and the menu row still res
   expect(await storedPack(page)).toEqual([{ zipSha256: imported.zipSha256, autoPlay: { current: ORIGINAL, backup: MAPPED, timingVersion: 1 } }]);
 });
 
+test('a fit that finishes after the menu closed is reported without Undo', async ({ page }, testInfo) => {
+  const imported = await importBasicPack(page);
+  // Keep the autoPlay write open until released, as a big pack or slow storage would.
+  await page.evaluate(() => {
+    const held = window as unknown as { holdAutoPlaySave: boolean };
+    held.holdAutoPlaySave = true;
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      const request = put.call(this, value, key);
+      if ((value as { autoPlay?: unknown }).autoPlay) {
+        const spin = () => { if (held.holdAutoPlaySave) this.count().onsuccess = spin; };
+        request.addEventListener('success', spin);
+      }
+      return request;
+    };
+  });
+  await openMenu(page);
+  await autoMapping(page).click();
+  const dialog = page.getByRole('alertdialog', { name: 'Confirm auto mapping', exact: true });
+  await dialog.getByRole('button', { name: 'Fit', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await menu(page).getByRole('button', { name: 'Close menu', exact: true }).click();
+  await expect(menu(page)).toHaveCount(0);
+  await page.evaluate(() => { (window as unknown as { holdAutoPlaySave: boolean }).holdAutoPlaySave = false; });
+  // Pads play once the menu is closed, so no button may come up over them.
+  await expect(page.getByText('Autoplay fitted', { exact: true })).toBeVisible();
+  await testInfo.attach('fitted-after-close', { body: await page.screenshot(), contentType: 'image/png' });
+  await expect(undo(page)).toHaveCount(0);
+  expect(await storedPack(page)).toEqual([{ zipSha256: imported.zipSha256, autoPlay: { current: MAPPED, backup: ORIGINAL, timingVersion: 1 } }]);
+});
+
+test('Undo leaves while a confirmation is open over the menu', async ({ page }) => {
+  const imported = await importBasicPack(page);
+  await openMenu(page);
+  await mapAndSave(page, imported);
+  await expect(undo(page)).toBeVisible();
+  await restore(page).click();
+  await expect(page.getByRole('alertdialog', { name: 'Confirm restoring the AutoPlay', exact: true })).toBeVisible();
+  // The question asks about the autoPlay as it is; nothing may change it underneath.
+  await expect(undo(page)).toHaveCount(0);
+});
+
 test('an Undo that cannot be saved reports it in one line and keeps both autoPlays', async ({ page }, testInfo) => {
   const imported = await importBasicPack(page);
   await openMenu(page);

@@ -198,6 +198,10 @@ export function PlayPage() {
   const storeUnsubscribeRef = useRef<(() => void) | null>(null);
   const storeItemsRef = useRef<StoreItem[]>([]);
   const toastTimerRef = useRef<number | null>(null);
+  /** Whether the notice on screen carries a button (Undo). */
+  const undoToastShownRef = useRef(false);
+  /** Whether a finished autoPlay edit may offer Undo now: see `runAutoPlayEdit`. */
+  const undoAllowedRef = useRef(false);
   const storeDownloadAbortRef = useRef<AbortController | null>(null);
   const triedUrlPackRestoreRef = useRef(false);
   const packOpenRevisionRef = useRef(0);
@@ -251,6 +255,7 @@ export function PlayPage() {
 
   const hideToast = useCallback(() => {
     setToast(null);
+    undoToastShownRef.current = false;
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
       toastTimerRef.current = null;
@@ -259,11 +264,13 @@ export function PlayPage() {
 
   const showToast = useCallback((message: string, action?: PlayToastAction) => {
     setToast({ message, action });
+    undoToastShownRef.current = Boolean(action);
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
+      undoToastShownRef.current = false;
       toastTimerRef.current = null;
     }, toastDurationMs(message, Boolean(action)));
   }, []);
@@ -1133,26 +1140,43 @@ export function PlayPage() {
     return id ? saveUniPackAutoPlay(id, autoPlay) : Promise.reject(new Error('The pack is not saved in this browser.'));
   }, []);
 
-  // Undo is raised from the menu, and pads take no presses while the menu is open. Closing the
-  // menu takes the button away with it, so it never sits over a pad that plays; the menu's
-  // restore row still swaps back.
+  // Undo is raised from the menu, and pads take no presses while the menu is open. The button is
+  // offered only while the menu is open with nothing over it, and goes away as soon as that ends or
+  // another pack opens, so it never sits over a pad that plays, never acts behind a dialog asking
+  // about the same autoPlay, and never swaps another pack's. The menu's restore row still swaps back.
+  const undoAllowed = optionPanelOpen && !dialogOpen;
   useEffect(() => {
-    if (!optionPanelOpen) setToast((current) => (current?.action ? null : current));
-  }, [optionPanelOpen]);
+    undoAllowedRef.current = undoAllowed;
+    if (!undoAllowed && undoToastShownRef.current) hideToast();
+  }, [undoAllowed, hideToast]);
+  useEffect(() => {
+    if (undoToastShownRef.current) hideToast();
+  }, [state.unipack, hideToast]);
 
   /**
    * Runs a confirmed auto mapping or restore and reports it in one line. A finished one offers
    * Undo, which swaps the autoPlay with its backup again right away: it takes back what was just
-   * done, so it is not asked a second time.
+   * done, so it is not asked a second time. An edit can finish after the menu closed (a big pack,
+   * slow storage); it is then reported without the button.
    */
   const runAutoPlayEdit = useCallback(async (edit: 'map' | 'restore') => {
+    const packId = currentPackIdRef.current;
     const result = await (edit === 'map' ? startAutoMapping : restoreAutoPlay)(persistAutoPlay);
     if (result === 'saved') {
-      showToast(tToast(edit === 'map' ? 'autoPlayFitted' : 'autoPlayRestored'), {
+      const message = tToast(edit === 'map' ? 'autoPlayFitted' : 'autoPlayRestored');
+      if (!undoAllowedRef.current || currentPackIdRef.current !== packId) {
+        showToast(message);
+        return;
+      }
+      // The button stays pressable while the notice fades out; it acts once.
+      let pressed = false;
+      showToast(message, {
         label: tToast('undo'),
         onPress: () => {
+          if (pressed) return;
+          pressed = true;
           hideToast();
-          void runAutoPlayEdit('restore');
+          if (undoAllowedRef.current && currentPackIdRef.current === packId) void runAutoPlayEdit('restore');
         },
       });
     } else if (result === 'failed') showToast(tToast(edit === 'map' ? 'autoPlayFitFailed' : 'autoPlayRestoreFailed'));
