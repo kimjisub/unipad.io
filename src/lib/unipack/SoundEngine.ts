@@ -446,6 +446,11 @@ export class SoundEngine {
     else presses.delete(input);
   }
 
+  /** Whether the pad's next press in the current chain plays a decoded sound; a press plays the first of its sounds. */
+  nextSoundReady(x: number, y: number): boolean {
+    return Boolean(this.soundGet(this.chainValue(), x, y)?.audioBuffer);
+  }
+
   private soundGet(c: number, x: number, y: number): Sound | null {
     const sounds = this.unipack.soundTable[c]?.[x]?.[y];
     if (!sounds || sounds.length === 0) return null;

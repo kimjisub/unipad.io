@@ -79,6 +79,10 @@ interface OptionPanelProps {
   onVolumeChange: (level: number) => void;
   onConnectMidi: () => void;
   onOpenLaunchpadSettings: () => void;
+  /** Shows the first-play guide again, or ends it when it is showing; changes no pack, chain or theme. */
+  onShowFirstPlayGuide?: () => void;
+  /** The first-play guide is showing its outline, so the button ends it. */
+  firstPlayGuideOn?: boolean;
   onClose: () => void;
   onQuit: () => void;
 }
@@ -124,6 +128,8 @@ export function OptionPanel({
   onVolumeChange,
   onConnectMidi,
   onOpenLaunchpadSettings,
+  onShowFirstPlayGuide,
+  firstPlayGuideOn = false,
   onClose,
   onQuit,
 }: OptionPanelProps) {
@@ -247,6 +253,18 @@ export function OptionPanel({
 
         {/* Performance Section */}
         <Section title={t('sectionPerformance')}>
+          {onShowFirstPlayGuide && (
+            // First in the menu, so it is reached without scrolling even with large text. No "Open"
+            // hint: nothing opens, the guide starts over the pads, and the label keeps the full width.
+            // Pressed again while the outline is up, it ends the guide.
+            <button
+              className="w-full min-h-12 flex items-center px-6 py-2.5 text-left hover:bg-panel-ink/[0.04] transition-colors"
+              aria-pressed={firstPlayGuideOn}
+              onClick={onShowFirstPlayGuide}
+            >
+              <span className="text-sm text-panel-ink">{t('firstPlayGuide')}</span>
+            </button>
+          )}
           {showFeedback && (
             <OptionSwitch label={t('feedbackLight')} checked={feedbackLight} colors={panelColors.accentSwitch} offColors={panelColors.switchOff} onChange={onToggleFeedbackLight} />
           )}

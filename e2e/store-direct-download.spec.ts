@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { test, expect } from './browser';
 import { connectStore } from './database';
-import { expectSavedPackCount, savedRecords } from './saved-packs';
+import { expectSavedPackCount, markFirstPlayDone, savedRecords } from './saved-packs';
 
 const STORE_CODE = 'browser-test';
 const PACK_URL = 'https://unipack.unipad.io/store/browser-test.zip';
@@ -33,9 +33,9 @@ test('a store pack downloads straight from the file host', async ({ page }, test
     body: pack,
     headers: { 'content-type': 'application/zip', 'content-length': String(pack.length), 'access-control-allow-origin': '*' },
   }));
-  await page.goto('/play');
+  await markFirstPlayDone(page);
   await database.publish(1);
-  await page.getByRole('button', { name: /^Store/ }).first().click();
+  await page.getByRole('button', { name: 'Get a pack', exact: true }).click();
   const row = page.locator(`[data-store-code="${STORE_CODE}"]`);
   await row.getByRole('button', { name: 'Download', exact: true }).click();
 

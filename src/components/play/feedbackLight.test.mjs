@@ -27,7 +27,7 @@ stub('../../lib/unipack/index.ts', { ...real,
     context = { state: 'running' };
     async setSuspended(suspended) { this.context.state = suspended ? 'suspended' : 'running'; }
     async load() { return { usedFiles: 0, loadedFiles: 0, failures: [], reservedCost: 0n }; }
-    setVolume() {} soundPushToNum() {} soundOn() {} soundOff() {} stopAll() {} destroy() {} resume() {}
+    setVolume() {} soundPushToNum() {} nextSoundReady() { return false; } soundOn() {} soundOff() {} stopAll() {} destroy() {} resume() {}
   },
   MidiConnection: class {
     async connect() { return false; }

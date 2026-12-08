@@ -13,8 +13,8 @@ const widths = [
 ];
 
 const locales = [
-  { locale: 'en-US', sort: ['Title', 'Producer', 'Date added'], import: '+ Import', search: 'Search unipacks', ascending: 'Sort ascending', descending: 'Sort descending', theme: 'Theme', store: 'Store', play: 'Play' },
-  { locale: 'ko-KR', sort: ['제목', '제작자', '추가한 날짜'], import: '+ 가져오기', search: '유니팩 검색', ascending: '오름차순 정렬', descending: '내림차순 정렬', theme: '테마', store: '스토어', play: '재생' },
+  { locale: 'en-US', sort: ['Title', 'Producer', 'Date added'], import: '+ Import', search: 'Search unipacks', ascending: 'Sort ascending', descending: 'Sort descending', theme: 'Theme', store: 'Store', play: 'Play', getPack: 'Get a pack', importFile: 'Import file', guide: 'Getting started guide' },
+  { locale: 'ko-KR', sort: ['제목', '제작자', '추가한 날짜'], import: '+ 가져오기', search: '유니팩 검색', ascending: '오름차순 정렬', descending: '내림차순 정렬', theme: '테마', store: '스토어', play: '재생', getPack: '팩 받기', importFile: '파일 가져오기', guide: '시작 안내' },
 ] as const;
 
 const packTitle = 'Browser Test Pack';
@@ -62,7 +62,7 @@ function expectReachable(names: string[], measurements: Measurement[]) {
 }
 
 /** Measured once fonts and the CSS size transitions they start have settled. */
-async function expectAllReachable(controls: Partial<ReturnType<typeof bar>>) {
+async function expectAllReachable(controls: Record<string, Locator>) {
   const named = Object.entries(controls);
   expectReachable(named.map(([name]) => name), await measureReachability(named.map(([, control]) => control), { transitions: true }));
 }
@@ -117,7 +117,7 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
       });
       await page.goto('/play');
       await database.publish(0);
-      await page.getByRole('button', { name: /^Store/ }).first().click();
+      await page.getByRole('button', { name: 'Get a pack', exact: true }).click();
       const dialog = page.getByRole('dialog');
       await expect(dialog).toBeVisible();
       // Move focus to a button so Escape means close, even when the search loads.
@@ -279,9 +279,7 @@ for (const text of locales) {
         await resize(page, viewport);
         await page.goto('/play');
         const korean = text.locale === 'ko-KR';
-        const hint = page.getByText(korean
-          ? '런치패드가 없어도 키보드나 화면의 패드를 눌러 연주할 수 있어요.'
-          : 'No Launchpad? Play with your keyboard or click the pads.', { exact: true });
+        const hint = page.getByRole('heading', { name: korean ? '설치된 유니팩이 없습니다' : 'No UniPacks installed', exact: true });
         await expect(hint).toBeVisible();
         await testInfo.attach('empty-screen', { body: await page.screenshot(), contentType: 'image/png' });
         const wordBreak = await hint.evaluate(el => getComputedStyle(el).wordBreak);
@@ -386,32 +384,31 @@ for (const text of locales) {
       expect(bounds.clips.every(clip => bounds.top >= clip.top && bounds.bottom <= clip.bottom), JSON.stringify(bounds)).toBe(true);
     });
 
-    test('empty actions stay within the list at 320px with 200% text', async ({ page }, testInfo) => {
+    test('first-pack actions stay on screen at 320px with 200% text', async ({ page }, testInfo) => {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await resize(page, { width: 320, height: 800 });
       await page.goto('/play');
-      const korean = text.locale === 'ko-KR';
-      const importButton = page.getByRole('button', { name: korean ? '유니팩 가져오기' : 'Import UniPack', exact: true });
-      const browseButton = page.getByRole('button', { name: korean ? '스토어 열기' : 'Browse Store', exact: true });
-      await expect(importButton).toBeVisible();
+      const getPack = page.getByRole('button', { name: text.getPack, exact: true });
+      const importFile = page.getByRole('button', { name: text.importFile, exact: true });
+      const guide = page.getByRole('link', { name: text.guide, exact: true });
+      await expect(getPack).toBeVisible();
       await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
-      const measurements = await importButton.evaluate(el => {
-        const list = el.closest('[role="listbox"]') ?? el.parentElement!.parentElement!.parentElement!;
-        const bounds = list.getBoundingClientRect();
-        return [...el.parentElement!.querySelectorAll('button')].map(button => {
-          const rect = button.getBoundingClientRect();
-          return { text: button.textContent, left: rect.left, right: rect.right,
-            inside: rect.left >= bounds.left && rect.right <= bounds.right };
-        });
-      });
-      // The empty screen is taller than this viewport at 200%; scroll before capturing.
-      await importButton.scrollIntoViewIfNeeded();
-      await testInfo.attach('empty-actions', { body: await page.screenshot(), contentType: 'image/png' });
-      await testInfo.attach('empty-action-bounds', { body: JSON.stringify(measurements), contentType: 'application/json' });
-      expect(measurements).toHaveLength(2);
-      expect(measurements.every(button => button.inside), JSON.stringify(measurements)).toBe(true);
-      await expectFileChooser(page, importButton);
-      await expectStoreOpens(page, browseButton);
+      const measurements = await Promise.all([getPack, importFile, guide].map(control => control.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return { text: el.textContent, left: rect.left, right: rect.right, height: rect.height,
+          inside: rect.left >= 0 && rect.right <= document.documentElement.clientWidth };
+      })));
+      // The screen is taller than this viewport at 200%; scroll before capturing.
+      await guide.scrollIntoViewIfNeeded();
+      await testInfo.attach('first-pack-actions', { body: await page.screenshot(), contentType: 'image/png' });
+      await testInfo.attach('first-pack-action-bounds', { body: JSON.stringify(measurements), contentType: 'application/json' });
+      expect(measurements.every(control => control.inside), JSON.stringify(measurements)).toBe(true);
+      expect(measurements[0].height, 'the primary action is at least 48 px tall').toBeGreaterThanOrEqual(48);
+      expect(Math.min(measurements[1].height, measurements[2].height), 'secondary actions are at least 44 px tall').toBeGreaterThanOrEqual(44);
+      await expect(guide).toHaveAttribute('href', '/docs/get-started');
+      await expect(guide).toHaveAttribute('target', '_blank');
+      await expectFileChooser(page, importFile);
+      await expectStoreOpens(page, getPack);
     });
 
     // One test per screen size, with the same checks. All three sizes in one test made about 25 browser
@@ -420,13 +417,22 @@ for (const text of locales) {
       test(`every control works on a phone-width screen with no saved packs at ${viewport.width}x${viewport.height}`, async ({ page, context }) => {
         // Check controls independently of decorative motion; set this before the app mounts.
         await page.emulateMedia({ reducedMotion: 'reduce' });
-        await showStoreCount(page, context, text, async () => { await page.goto('/play'); });
-        const { theme, store, import: importButton } = bar(page, text);
+        const database = await connectStore(context, storeCount);
+        await page.goto('/play');
+        await database.publish(storeCount);
+        const theme = page.getByRole('button', { name: text.theme, exact: true });
+        const getPack = page.getByRole('button', { name: text.getPack, exact: true });
+        const importFile = page.getByRole('button', { name: text.importFile, exact: true });
+        const guide = page.getByRole('link', { name: text.guide, exact: true });
         await resize(page, viewport);
-        await expectAllReachable({ theme, store, import: importButton });
+        await expectAllReachable({ theme, getPack, importFile, guide });
+        // One way into the store and one import, with no count of packs, plays or store items.
+        await expect(page.getByRole('button', { name: text.import, exact: true })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: new RegExp(`^${text.store}`) })).toHaveCount(0);
+        await expect(page.getByText(String(storeCount))).toHaveCount(0);
         await expectFileChooser(page, theme);
-        await expectStoreOpens(page, store);
-        await expectFileChooser(page, importButton);
+        await expectStoreOpens(page, getPack);
+        await expectFileChooser(page, importFile);
       });
     }
 

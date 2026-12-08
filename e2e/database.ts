@@ -1,4 +1,4 @@
-import { type BrowserContext } from '@playwright/test';
+import { type BrowserContext, type Page } from '@playwright/test';
 import { expect } from './browser';
 
 // Keep the real SDK and browser storage; replace only its network peer.
@@ -60,4 +60,22 @@ export async function startEachPageOnSocket(context: BrowserContext) {
   await context.addInitScript(() => {
     try { localStorage.removeItem('firebase:previous_websocket_failure'); } catch { /* no storage on this page */ }
   });
+}
+
+const STORE_COUNT_CACHE_KEY = 'store_count_cache_v1';
+
+/**
+ * Waits for the store count the page received from the database. The app keeps the last count for
+ * the next visit, which is also what an empty pack list leaves to look at now that it shows no Store
+ * button: call `forgetStoreCount` before the visit to prove the count came from that visit.
+ */
+export async function expectReceivedStoreCount(page: Page, count: number, timeout = 15000) {
+  await expect.poll(() => page.evaluate(key => localStorage.getItem(key), STORE_COUNT_CACHE_KEY), {
+    message: 'the store count from the database',
+    timeout,
+  }).toBe(String(count));
+}
+
+export async function forgetStoreCount(page: Page) {
+  await page.evaluate(key => localStorage.removeItem(key), STORE_COUNT_CACHE_KEY);
 }

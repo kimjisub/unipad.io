@@ -4,7 +4,8 @@ import { undecodablePack } from './basic-pack';
 import { test, expect, expectPads } from './browser';
 import { recordStoreTransitions } from './store-transition-probe';
 import { corruptSoundArchive } from '../src/lib/unipack/corruptArchive.testUtils.mjs';
-import { seedSavedPacks, storedPackRecords } from './saved-packs';
+import { markFirstPlayDone, seedSavedPacks, storedPackRecords } from './saved-packs';
+import { expectReceivedStoreCount, forgetStoreCount } from './database';
 import { expectClosingConfirmationReleasesPointer, expectConfirmationKeyboard, holdConfirmationExits, observeConfirmationKeys, waitForConfirmationEntrance } from './confirm-dialog';
 import { attachSharedLinkState, expectSharedLinkReady, expectSharedLinkRestored, observeSharedLink, sharedLinkState, type SharedLinkProbe } from './shared-link-probe';
 
@@ -466,17 +467,23 @@ async function openOverlappingConfirmations(page: Page, context: BrowserContext,
   return { opener, deletion, lowerCancel, installation };
 }
 
+/**
+ * Opens /play twice, as someone who has played before (so the store opens without the first-play
+ * guide), and waits for the store count from the database.
+ */
 async function verifyDatabase(page: Page) {
-  await page.goto('/play');
-  await expect(page.getByRole('button', { name: /^Store/ })).toContainText('42', {
-    timeout: 15000,
-  });
+  await markFirstPlayDone(page);
+  await expectReceivedStoreCount(page, 42);
 }
+
+/** With no saved pack, the store opens from Get a pack. */
+const openStore = (page: Page) => page.getByRole('button', { name: 'Get a pack', exact: true }).click();
 
 async function openNewSharedLink(page: Page) {
   // Route registration alone does not put the SDK online. Warm it before the
   // link's bounded lookup so a slow first connection is not an outage test.
   await verifyDatabase(page);
+  await forgetStoreCount(page);
   await page.goto('/play?code=browser-pack');
   await expectSharedLinkReady(page);
 }
@@ -495,7 +502,7 @@ test('shows store results even if the outgoing loading animation cannot finish',
   const database = await connectStore(context);
   await verifyDatabase(page);
   database.holdReplies();
-  await page.getByRole('button', { name: /^Store/ }).click();
+  await openStore(page);
   const dialog = page.getByRole('dialog', { name: 'Store', exact: true });
   await expect.poll(() => dialog.getByText('Loading store...').evaluate(message => {
     const view = message.parentElement!;
@@ -515,12 +522,12 @@ for (const cached of [false, true]) {
     const database = await connectStore(context);
     await verifyDatabase(page);
     if (cached) {
-      await page.getByRole('button', { name: /^Store/ }).click();
+      await openStore(page);
       await expect(page.getByRole('option', { name: /Browser Test Pack/ })).toBeVisible();
     }
     database.block();
     await page.reload();
-    await page.getByRole('button', { name: /^Store/ }).click();
+    await openStore(page);
     const dialog = page.getByRole('dialog', { name: 'Store', exact: true });
     // Start the deadline check only after the SDK has sent the stalled request.
     await database.waitForBlockedStoreRequest();
@@ -546,7 +553,7 @@ test('offers a retry for a shared link when Firebase is blocked', async ({ page,
   database.block();
   await page.goto('/play?code=browser-pack');
   // Shared lookup starts after local storage restoration, when the list appears.
-  await expect(page.getByRole('button', { name: /^Store/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Get a pack', exact: true })).toBeVisible();
   try {
     await expect(page.getByText(/Can't reach the store/)).toBeVisible({ timeout: 6500 });
     await expect(page.getByText('Shared pack not found in store.')).toHaveCount(0);
@@ -564,7 +571,7 @@ for (const firstHandshakeDelayMs of [0, 6000]) {
     await context.route(STORE_PACK_DOWNLOAD, route => route.fulfill({ body: readFileSync('e2e/fixtures/basic.uni'), contentType: 'application/octet-stream' }));
     await openNewSharedLink(page);
     // Observe the late database reply before checking which view the link chose.
-    await expect(page.getByRole('button', { name: /^Store/ })).toContainText('42', { timeout: 15000 });
+    await expectReceivedStoreCount(page, 42);
     const confirmation = page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true });
     await expect(confirmation).toBeVisible();
     await expect(page.locator('[data-pad]')).toHaveCount(0);
@@ -581,7 +588,7 @@ test('a store download with damaged compressed audio stays unsaved and offers a 
     body: broken ? damaged : readFileSync('e2e/fixtures/basic.uni'), contentType: 'application/octet-stream',
   }));
   await verifyDatabase(page);
-  await page.getByRole('button', { name: /^Store/ }).click();
+  await openStore(page);
   const dialog = page.getByRole('dialog', { name: 'Store', exact: true });
   const row = dialog.locator('[data-store-code="browser-pack"]');
   await row.getByRole('button', { name: 'Download', exact: true }).click();
@@ -669,7 +676,7 @@ test('ends a stalled shared pack download and retries it', async ({ page, contex
   await page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
   const row = page.getByRole('dialog', { name: 'Store', exact: true }).locator('[data-store-code="browser-pack"]');
   try {
-    await expect(page.getByText(/Couldn't connect/)).toBeVisible({ timeout: 6500 });
+    await expect(row.getByText("Couldn't connect", { exact: true })).toBeVisible({ timeout: 6500 });
     await expect(row.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
   } finally {
     await testInfo.attach('stalled-shared-download', { body: await page.screenshot(), contentType: 'image/png' });
@@ -677,6 +684,22 @@ test('ends a stalled shared pack download and retries it', async ({ page, contex
   stalled = false;
   await row.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(page.getByRole('button', { name: /Play Downloaded Pack/ })).toBeVisible();
+});
+
+for (const [status, reason] of [[404, 'Pack not found on server.'], [503, 'Store server error']] as const) test(`a shared install that fails takes down its Downloading notice (HTTP ${status})`, async ({ page, context }, testInfo) => {
+  await connectStore(context);
+  await context.route(STORE_PACK_DOWNLOAD, route => route.fulfill({ status, body: 'Unavailable' }));
+  await openNewSharedLink(page);
+  await page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
+  const row = page.getByRole('dialog', { name: 'Store', exact: true }).locator('[data-store-code="browser-pack"]');
+  try {
+    await expect(row.getByText(reason, { exact: true })).toBeVisible({ timeout: 6500 });
+    // Left alone the notice stays for its own display time (about 3 s), saying the opposite of the row.
+    await expect(page.getByText('Downloading “Browser Test Pack”', { exact: true })).toHaveCount(0, { timeout: 1000 });
+    await expect(page.getByText(reason, { exact: true })).toHaveCount(1);
+  } finally {
+    await testInfo.attach('failed-shared-install', { body: await page.screenshot(), contentType: 'image/png' });
+  }
 });
 
 
@@ -694,7 +717,7 @@ test('ends store loading while Firebase initialization is blocked', async ({ pag
     return route.fulfill({ json: { entries: {}, state: 'NO_CHANGE' } });
   });
   await page.goto('/play');
-  await page.getByRole('button', { name: /^Store/ }).click();
+  await openStore(page);
   const dialog = page.getByRole('dialog', { name: 'Store', exact: true });
   await expect(dialog.getByText(/Can't reach the store/)).toBeVisible({ timeout: 6500 });
   await expect(dialog.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
@@ -709,7 +732,7 @@ test('ends store loading when Firebase HTTP and WebSockets are refused', async (
   await context.route('**/*', route => new URL(route.request().url()).origin === baseURL
     ? route.continue() : route.abort('blockedbyclient'));
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: /^Store/ }).click();
+  await openStore(page);
   const dialog = page.getByRole('dialog', { name: 'Store', exact: true });
   try {
     await expect(dialog.getByText(/Can't reach the store/)).toBeVisible({ timeout: 6500 });
