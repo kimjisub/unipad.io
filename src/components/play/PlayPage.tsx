@@ -297,6 +297,11 @@ export function PlayPage() {
     }, toastDurationMs(message));
   }, []);
 
+  /** Take down a notice that no longer holds, unless another one has replaced it already. */
+  const dismissToast = useCallback((message: string) => {
+    setToast((current) => (current === message ? null : current));
+  }, []);
+
   const trackStoreEvent = useCallback((name: string, params?: Record<string, string | number | boolean>) => {
     logAnalyticsEvent(name, params);
   }, []);
@@ -995,8 +1000,9 @@ export function PlayPage() {
     };
   }, []);
 
-  const handleDownloadStoreItem = useCallback(async (item: StoreItem) => {
-    if (downloadingStoreCode) return;
+  /** Downloads and saves a store pack; resolves true only when the pack was saved. */
+  const handleDownloadStoreItem = useCallback(async (item: StoreItem): Promise<boolean> => {
+    if (downloadingStoreCode) return false;
 
     setDownloadingStoreCode(item.code);
     setPreferredStoreCode(item.code);
@@ -1042,6 +1048,7 @@ export function PlayPage() {
       // The guide is read as the save ends: one closed while the file arrived leaves the plain row.
       const rowShowsIt = firstRunRef.current && Boolean(lists?.packs.some((pack) => pack.storeCode === item.code));
       if (!rowShowsIt) showToast(tToast('downloaded', { title: item.title }));
+      return true;
     } catch (error) {
       const { message, toastKey } = describeStoreError(error, controller.signal.aborted);
       setStoreOpen(true);
@@ -1057,6 +1064,7 @@ export function PlayPage() {
         setFailedStoreCode(item.code);
         setFailedStoreReason(toastKey ? tToast(toastKey) : null);
       }
+      return false;
     } finally {
       storeDownloadAbortRef.current = null;
       setStoreDownloadCancellable(false);
@@ -1073,8 +1081,13 @@ export function PlayPage() {
   const installSharedPack = useCallback(
     async (item: StoreItem) => {
       try {
-        showToast(tToast('downloadingPack', { title: item.title }));
-        await handleDownloadStoreItem(item);
+        const downloading = tToast('downloadingPack', { title: item.title });
+        showToast(downloading);
+        if (!(await handleDownloadStoreItem(item))) {
+          // The store row now shows the failure or the cancel; "Downloading" beside it would contradict it.
+          dismissToast(downloading);
+          return;
+        }
         const updatedPacks = await listUniPacks();
         const newPack = updatedPacks.find((pk) => pk.storeCode === item.code);
         if (newPack) {
@@ -1084,7 +1097,7 @@ export function PlayPage() {
         showToast(tToast('installFailed'));
       }
     },
-    [handleDownloadStoreItem, handlePlay, showToast, tToast],
+    [dismissToast, handleDownloadStoreItem, handlePlay, showToast, tToast],
   );
 
   const handleCancelStoreDownload = useCallback(() => {
@@ -1095,7 +1108,7 @@ export function PlayPage() {
   }, [trackStoreEvent]);
 
   const handleRetryStoreItem = useCallback((item: StoreItem) => {
-    handleDownloadStoreItem(item);
+    void handleDownloadStoreItem(item);
   }, [handleDownloadStoreItem]);
 
   const handleStoreYoutube = useCallback((item: StoreItem) => {

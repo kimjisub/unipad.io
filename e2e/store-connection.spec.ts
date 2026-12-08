@@ -686,6 +686,22 @@ test('ends a stalled shared pack download and retries it', async ({ page, contex
   await expect(page.getByRole('button', { name: /Play Downloaded Pack/ })).toBeVisible();
 });
 
+for (const [status, reason] of [[404, 'Pack not found on server.'], [503, 'Store server error']] as const) test(`a shared install that fails takes down its Downloading notice (HTTP ${status})`, async ({ page, context }, testInfo) => {
+  await connectStore(context);
+  await context.route(STORE_PACK_DOWNLOAD, route => route.fulfill({ status, body: 'Unavailable' }));
+  await openNewSharedLink(page);
+  await page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
+  const row = page.getByRole('dialog', { name: 'Store', exact: true }).locator('[data-store-code="browser-pack"]');
+  try {
+    await expect(row.getByText(reason, { exact: true })).toBeVisible({ timeout: 6500 });
+    // Left alone the notice stays for its own display time (about 3 s), saying the opposite of the row.
+    await expect(page.getByText('Downloading “Browser Test Pack”', { exact: true })).toHaveCount(0, { timeout: 1000 });
+    await expect(page.getByText(reason, { exact: true })).toHaveCount(1);
+  } finally {
+    await testInfo.attach('failed-shared-install', { body: await page.screenshot(), contentType: 'image/png' });
+  }
+});
+
 
 test('ends store loading while Firebase initialization is blocked', async ({ page, context }) => {
   const database = await connectStore(context);
