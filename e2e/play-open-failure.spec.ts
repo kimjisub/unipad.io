@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './browser';
 import { seedSavedPacks } from './saved-packs';
+import { withoutDynamicViewportUnits } from './dynamic-viewport';
 
 const APP_SCRIPTS = '**/_next/static/**/*.js';
 
@@ -129,21 +130,15 @@ test.describe('player that cannot open, in a browser without dynamic viewport un
   test.use({ locale: 'ko-KR', viewport: { width: 390, height: 844 } });
 
   test('keeps the failure state in the middle of the screen', async ({ page }, info) => {
-    // As in viewport-units.spec.ts: Chrome before 108 drops `height: 100dvh` and fails
-    // `@supports (height: 100dvh)`; renaming the unit makes this browser do the same.
-    let renamed = 0;
-    await page.route(/\.css(\?|$)/, async route => {
-      const response = await route.fetch();
-      const css = await response.text();
-      renamed += css.split('dvh').length - 1;
-      await route.fulfill({ response, body: css.replaceAll('dvh', 'unknown-dvh') });
-    });
+    // Only the head script runs here, so the page never sets a fallback height: the frame has to
+    // fall back to the window's height by itself, or the state sits at the top of the screen.
+    const rewritten = await withoutDynamicViewportUnits(page);
     await page.route(APP_SCRIPTS, route => route.abort());
     await page.goto('/play', { waitUntil: 'commit' });
     const failure = page.locator('#play-open-failed');
     await expect(page.getByText(locales[0].failed, { exact: true })).toBeVisible({ timeout: 8_000 });
     try {
-      expect(renamed).toBeGreaterThan(0);
+      expect(rewritten(), 'style sheets carried dvh values to remove').toBeGreaterThan(0);
       const box = await failure.boundingBox();
       expect(box).not.toBeNull();
       const middle = box!.y + box!.height / 2;
