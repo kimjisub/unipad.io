@@ -233,6 +233,8 @@ export function PlayPage() {
   const storeUnsubscribeRef = useRef<(() => void) | null>(null);
   const storeItemsRef = useRef<StoreItem[]>([]);
   const toastTimerRef = useRef<number | null>(null);
+  /** The message on screen, so a caller can take down only the notice it put up. */
+  const toastMessageRef = useRef<string | null>(null);
   /** Whether the notice on screen carries a button (Undo). */
   const undoToastShownRef = useRef(false);
   /** Whether a finished autoPlay edit may offer Undo now: see `runAutoPlayEdit`. */
@@ -292,6 +294,7 @@ export function PlayPage() {
 
   const hideToast = useCallback(() => {
     setToast(null);
+    toastMessageRef.current = null;
     undoToastShownRef.current = false;
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
@@ -301,21 +304,26 @@ export function PlayPage() {
 
   const showToast = useCallback((message: string, action?: PlayToastAction) => {
     setToast({ message, action });
+    toastMessageRef.current = message;
     undoToastShownRef.current = Boolean(action);
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
+      toastMessageRef.current = null;
       undoToastShownRef.current = false;
       toastTimerRef.current = null;
     }, toastDurationMs(message, Boolean(action)));
   }, []);
 
   /** Take down a notice that no longer holds, unless another one has replaced it already. */
-  const dismissToast = useCallback((message: string) => {
-    setToast((current) => (current === message ? null : current));
-  }, []);
+  const dismissToast = useCallback(
+    (message: string) => {
+      if (toastMessageRef.current === message) hideToast();
+    },
+    [hideToast],
+  );
 
   const trackStoreEvent = useCallback((name: string, params?: Record<string, string | number | boolean>) => {
     logAnalyticsEvent(name, params);
