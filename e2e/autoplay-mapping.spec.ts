@@ -246,8 +246,9 @@ test('Undo leaves while a confirmation is open over the menu', async ({ page }) 
   await expect(undo(page)).toBeVisible();
   await restore(page).click();
   await expect(page.getByRole('alertdialog', { name: 'Confirm restoring the AutoPlay', exact: true })).toBeVisible();
-  // The question asks about the autoPlay as it is; nothing may change it underneath.
-  await expect(undo(page)).toHaveCount(0);
+  // The question asks about the autoPlay as it is; nothing may change it underneath. Judged well
+  // inside the notice's own 5 s minimum, so a notice that merely times out does not pass.
+  await expect(undo(page)).toHaveCount(0, { timeout: 1000 });
 });
 
 test('an Undo that cannot be saved reports it in one line and keeps both autoPlays', async ({ page }, testInfo) => {
