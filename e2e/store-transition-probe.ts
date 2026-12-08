@@ -34,7 +34,7 @@ export async function recordStoreTransitions(page: Page, pauseLoadingExit = fals
       const reload = Array.from(dialog.querySelectorAll('button')).find(button => button.textContent === 'Reload');
       const state = {
         loading: dialog.textContent?.includes('Loading store...'),
-        error: dialog.textContent?.includes('Cannot connect to the store'),
+        error: dialog.textContent?.includes("Can't reach the store"),
         reloadDisabled: reload?.disabled,
         options: Array.from(dialog.querySelectorAll('[role="option"]')).map(option => option.textContent?.slice(0, 80)),
         animations: dialog.getAnimations({ subtree: true }).filter(a => (a.effect as KeyframeEffect | null)?.getKeyframes().some(k => 'opacity' in k)).map(a => ({

@@ -65,7 +65,7 @@ test('keeps the downloaded copy when saving the store pack again fails', async (
   });
   const row = page.locator(`[data-store-code="${STORE_CODE}"]`);
   await row.getByRole('button', { name: 'Download', exact: true }).click();
-  await expect(page.getByText(/^(Download canceled\.|Downloaded: Browser Test Pack)$/)).toBeVisible();
+  await expect(page.getByText(/^(Download failed|Downloaded: Browser Test Pack)$/)).toBeVisible();
   await testInfo.attach('failed-save', { body: await page.screenshot({ path: testInfo.outputPath('failed-save.png') }), contentType: 'image/png' });
   expect(await savedRecords(page)).toEqual([copy]);
   await expect(row.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();

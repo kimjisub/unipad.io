@@ -353,7 +353,7 @@ test('lost completion response persists through closing the tab and retries the 
 test('opening a shared link and importing an external file do not request a receipt', async ({ page }) => {
   const f = await setup(page);
   await page.goto(`/play?code=${CODE}`);
-  await expect(page.getByRole('alertdialog', { name: 'Confirm install' })).toBeVisible();
+  await expect(page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”' })).toBeVisible();
   expect(f.calls).toEqual([]);
   await page.goto('/play');
   await page.locator('input[data-unipack-import]').setInputFiles(resolve('e2e/fixtures/basic.uni'));
