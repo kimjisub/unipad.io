@@ -71,7 +71,7 @@ export async function expectConfirmationKeyboard(page: Page, dialog: Locator, in
   expect(escaped).toEqual([]);
   // Clicking non-focusable dialog text can leave the next event targeted at the body.
   // Synthetic events measure cancellation without actually refreshing, printing or zooming.
-  await dialog.locator('p').click();
+  await dialog.locator('p').first().click();
   await expect(page.locator('body')).toBeFocused();
   const browserDefaults = await page.evaluate(() => {
     const received: string[] = [];

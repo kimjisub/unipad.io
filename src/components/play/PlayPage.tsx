@@ -383,7 +383,7 @@ export function PlayPage() {
       await loadTheme(theme.zipData, isCurrent);
     } catch {
       if (!isCurrent()) return;
-      showToast(tToast('skinFailed'));
+      showToast(tToast('themeFailed'));
       setActiveThemeId(null);
       await setSetting('lastThemeId', '');
     }
@@ -489,7 +489,7 @@ export function PlayPage() {
         await setSetting('lastThemeId', id);
         await refreshLists();
       } catch {
-        showToast(tToast('skinFailed'));
+        showToast(tToast('themeFailed'));
         setActiveThemeId(null);
         await setSetting('lastThemeId', '').catch(() => {});
       }
@@ -589,7 +589,7 @@ export function PlayPage() {
           try {
             await loadTheme(theme.zipData);
           } catch {
-            showToast(tToast('skinFailed'));
+            showToast(tToast('themeFailed'));
             setActiveThemeId(null);
             await setSetting('lastThemeId', '');
           }
@@ -840,10 +840,10 @@ export function PlayPage() {
         if (items.length) setStoreWarning(tStore('connectionFailed'));
         else setStoreError(tStore('connectionFailed'));
       } else if (items.length === 0) {
-        setStoreWarning('Store list is empty or unavailable.');
+        setStoreWarning(tStore('connectionFailed'));
       }
-    } catch (error) {
-      setStoreError(error instanceof Error ? error.message : 'Failed to load store');
+    } catch {
+      setStoreError(tStore('connectionFailed'));
     } finally {
       setStoreLoading(false);
     }
@@ -877,11 +877,12 @@ export function PlayPage() {
         setStoreError(current => current === tStore('connectionFailed') ? null : current);
         setStoreLoading(false);
       },
-      (message) => {
+      () => {
         if (cancelled) return;
-        setStoreWarning(message);
+        // The failure's own English wording is not for people; the store says it cannot connect.
+        setStoreWarning(tStore('connectionFailed'));
         if (storeItemsRef.current.length === 0) {
-          setStoreError(message);
+          setStoreError(tStore('connectionFailed'));
         }
         setStoreLoading(false);
       },
@@ -891,9 +892,9 @@ export function PlayPage() {
         return;
       }
       storeUnsubscribeRef.current = unsub;
-    }).catch((error) => {
+    }).catch(() => {
       if (cancelled) return;
-      setStoreError(error instanceof Error ? error.message : 'Failed to subscribe store');
+      setStoreError(tStore('connectionFailed'));
       setStoreLoading(false);
     });
 
@@ -957,15 +958,15 @@ export function PlayPage() {
       trackStoreEvent('store_download_success', { code: item.code });
       showToast(tToast('downloaded', { title: item.title }));
     } catch (error) {
-      const { message, toastKey } = describeStoreError(error);
-      const shownMessage = toastKey ? tToast(toastKey) : message;
+      const { message, toastKey } = describeStoreError(error, controller.signal.aborted);
       setFailedStoreCode(item.code);
       setStoreOpen(true);
       const failParams = storeDownloadFailParams(error, controller.signal.aborted);
       if (failParams) {
         trackStoreEvent('store_download_fail', { code: item.code, message, ...failParams });
       }
-      showToast(shownMessage);
+      // A cancel is the person's own doing; the failed row's retry button is the next step either way.
+      if (toastKey) showToast(tToast(toastKey));
     } finally {
       storeDownloadAbortRef.current = null;
       setStoreDownloadCancellable(false);
@@ -1015,13 +1016,15 @@ export function PlayPage() {
   const handlePlayDownloadedStoreItem = useCallback((item: StoreItem) => {
     const pack = savedPacks.find((p) => p.storeCode === item.code);
     if (!pack) {
+      // The row was drawn from a list that is out of date; reread it so the row offers the download again.
       showToast(tToast('downloadedPackMissing'));
+      void refreshLists();
       return;
     }
     trackStoreEvent('store_play_downloaded', { code: item.code });
     setStoreOpen(false);
     handlePlay(pack.id, true);
-  }, [savedPacks, showToast, tToast, trackStoreEvent, handlePlay]);
+  }, [savedPacks, showToast, tToast, trackStoreEvent, handlePlay, refreshLists]);
 
   const downloadedStoreCodes = useMemo(
     () => new Set(savedPacks.map((p) => p.storeCode).filter((code): code is string => Boolean(code))),
@@ -1151,17 +1154,11 @@ export function PlayPage() {
 
   const shareInstallDialog = pendingShareItem && (
     <ConfirmDialog
-      label={t('confirmInstallAriaLabel')}
+      label={t('confirmInstall', { title: pendingShareItem.title })}
       confirmText={tCommon('install')}
       tone="primary"
-      message={
-        pendingShareItem.producerName
-          ? t('confirmInstallByProducer', {
-              title: pendingShareItem.title,
-              producer: pendingShareItem.producerName,
-            })
-          : t('confirmInstall', { title: pendingShareItem.title })
-      }
+      message={t('confirmInstall', { title: pendingShareItem.title })}
+      detail={pendingShareItem.producerName || undefined}
       onConfirm={() => {
         const item = pendingShareItem;
         setPendingShareItem(null);
