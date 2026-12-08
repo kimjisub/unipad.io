@@ -27,7 +27,7 @@ const SMALLEST_WIDTH = 92;
 /** Narrower than this at 16 px text, a failure stacks its line and Try again under the icon and close button. */
 const WIDE_FAILURE_WIDTH = 200;
 /** That stacked form's height at 16 px text. */
-const STACKED_FAILURE_HEIGHT = 128;
+const STACKED_FAILURE_HEIGHT = 132;
 /** How long a state must hold before it is announced: a Try again refused at once passes through preparing in an instant. */
 const STATE_SETTLE_MS = 250;
 
@@ -103,7 +103,7 @@ export function AudioStartNotice({ notice, onRetry, onCancel, returnFocusTarget,
   return (
     <div ref={rootRef} data-audio-start-notice={notice.phase} onKeyDown={ignoreRepeats}
       style={{ ...grid, maxWidth: cramped && !narrow ? Math.max(width, padsWidth) : width, width: narrow ? width : undefined, minWidth: 'min-content' }}
-      className={`pointer-events-auto grid ${narrow ? '' : 'w-max'} items-center rounded-[22px] border border-white/15 bg-black/75 text-[0.8125rem] leading-tight text-white backdrop-blur-md`}>
+      className={`pointer-events-auto grid ${narrow ? '' : 'w-max'} items-center ${pending ? 'rounded-[22px]' : 'rounded-2xl'} border border-white/15 bg-black/75 text-[0.8125rem] leading-tight text-white backdrop-blur-md`}>
       <svg aria-hidden="true" style={{ gridArea: 'icon' }} className={`ml-3 h-4 w-4 ${pending ? 'text-white/70' : `text-[#ff8f00] ${narrow ? '' : 'mt-3'}`}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
         <path d="M11 5 6 9H3v6h3l5 4V5Z" />
         {pending ? <path d="M15.5 8.5a5 5 0 0 1 0 7" /> : <path d="m16 9 5 6m0-6-5 6" />}
@@ -116,14 +116,15 @@ export function AudioStartNotice({ notice, onRetry, onCancel, returnFocusTarget,
         <span aria-hidden="true" style={{ gridArea: 'line' }} className={`min-w-0 [overflow-wrap:anywhere] [word-break:keep-all] ${narrow ? 'px-3' : 'ml-2 mt-3 pr-4'}`}>{words}</span>
       )}
       {!pending && (
-        // 44 px tall to press; the filled part is drawn smaller inside.
+        // 44 px tall to press; the filled part is drawn smaller inside. Stacked, its filled part starts 12 px
+        // in, as the icon and the line do, and ends 12 px above the bottom edge.
         <button ref={retryRef} type="button" style={{ gridArea: 'retry' }}
           onClick={() => {
             // Try again gives way to preparing: focus moves to the close button, which stays.
             closeRef.current?.focus({ preventScroll: true });
             onRetry();
           }}
-          className={`group flex min-h-11 min-w-11 items-center rounded-full px-1 outline-none ${narrow ? 'mb-0.5 justify-self-start' : 'justify-self-end'}`}>
+          className={`group flex min-h-11 min-w-11 items-center rounded-full px-1 outline-none ${narrow ? 'mb-1.5 ml-2 justify-self-start' : 'justify-self-end'}`}>
           {/* Its words wrap only where large text leaves no wider column. */}
           <span className="flex min-h-8 items-center rounded-full bg-[#ff8f00] px-3 py-1 text-center font-semibold text-[#17120b] group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-white">
             {t('retry')}
