@@ -52,7 +52,7 @@ stub('../../lib/unipack/index.ts', { ...real,
     context = { state: 'running' };
     async setSuspended(suspended) { this.context.state = suspended ? 'suspended' : 'running'; }
     load() { return step('decode', () => soundReport ?? { usedFiles: 2, loadedFiles: 2, failures: [], reservedCost: 0n }); }
-    setVolume() {} soundPushToNum() {} soundOn() {} soundOff() {} stopAll() {} destroy() {} resume() {} cancelPendingChainChanges() {}
+    setVolume() {} soundPushToNum() {} nextSoundReady() { return false; } soundOn() {} soundOff() {} stopAll() {} destroy() {} resume() {} cancelPendingChainChanges() {}
   },
   MidiConnection: class {
     async connect() { started.midi++; return false; }

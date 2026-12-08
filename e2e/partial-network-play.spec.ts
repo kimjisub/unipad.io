@@ -74,11 +74,13 @@ test('plays a saved pack and quits to the list when only the store database fail
 test('plays a saved pack and quits to the list when only analytics fails', async ({ page, context }, testInfo) => {
   await startEachPageOnSocket(context);
   const database = await connectStore(context);
-  await page.goto('/play');
+  // The Store button and its count show on the pack list once a pack is saved.
+  await importSavedPack(page, '/play');
   await database.publish(42);
   const store = page.getByRole('button', { name: /^Store/ });
   await expect(store).toContainText('42');
-  await prepareSavedPack(page);
+  await page.goto('about:blank');
+  expect(page.url(), 'network observation starts after the previous document is gone').toBe('about:blank');
 
   const observed = new Set<Request>();
   const failed: string[] = [];

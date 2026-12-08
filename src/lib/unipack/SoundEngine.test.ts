@@ -197,6 +197,16 @@ describe('SoundEngine', () => {
     assert.equal(sound.sources.length, 1, 'the third press is the silent first sound again');
   });
 
+  test('nextSoundReady says whether the next press plays a decoded sound', async t => {
+    const sound = await engineFor(t, '1 1 1 bad.wav\n1 1 1 a.wav');
+    assert.equal(sound.engine.nextSoundReady(0, 0), false, 'the first press plays the sound that failed');
+    sound.engine.soundOn(0, 0);
+    assert.equal(sound.engine.nextSoundReady(0, 0), true);
+    sound.engine.soundOn(0, 0);
+    assert.deepEqual(sound.played(), ['sounds/a.wav']);
+    assert.equal(sound.engine.nextSoundReady(1, 1), false, 'a pad without sounds');
+  });
+
   test('a sound that cannot be decoded still follows its wormhole', async t => {
     const sound = await engineFor(t, '1 1 1 bad.wav 1 2\n2 1 1 b.wav');
     sound.engine.soundOn(0, 0);

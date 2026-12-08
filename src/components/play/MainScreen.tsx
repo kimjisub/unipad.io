@@ -22,6 +22,8 @@ interface MainScreenProps {
   keyboardDisabled?: boolean;
   onPlay: (id: string) => void;
   onOpenStore: () => void;
+  /** The empty screen's one action; opens the store as the start of a first play. Defaults to onOpenStore. */
+  onGetPack?: () => void;
   storeCount?: number;
   hasStoreUpdate?: boolean;
   onImport: () => void;
@@ -49,6 +51,7 @@ export function MainScreen({
   keyboardDisabled = false,
   onPlay,
   onOpenStore,
+  onGetPack,
   storeCount = 0,
   hasStoreUpdate = false,
   onImport,
@@ -261,6 +264,39 @@ export function MainScreen({
     date: t('sortDateAdded'),
   };
 
+  const deletionDialog = (
+    <AnimatePresence>
+      {pendingDeletion && (
+        <ConfirmDialog
+          key={`${pendingDeletion.kind}:${pendingDeletion.id}`}
+          message={deletionMessage(pendingDeletion)}
+          onConfirm={confirmDeletion}
+          onCancel={() => setPendingDeletion(null)}
+        />
+      )}
+    </AnimatePresence>
+  );
+
+  // No saved pack: the state in one line and one action, nothing counting zero. The store opens from
+  // "Get a pack"; importing a file and the getting started guide stay as quieter choices, and
+  // saved themes can still be applied, reset or deleted.
+  if (savedPacks.length === 0) {
+    return (
+      <>
+        <FirstPackScreen onGetPack={onGetPack ?? onOpenStore} onImport={onImport} onImportTheme={onImportTheme}>
+          <SavedThemeList
+            themes={savedThemes}
+            activeThemeId={activeThemeId}
+            onRequestDeleteTheme={handleDeleteTheme}
+            onApplyTheme={onApplyTheme}
+            onClearTheme={onClearTheme}
+          />
+        </FirstPackScreen>
+        {deletionDialog}
+      </>
+    );
+  }
+
   return (
     <div className={`${FULL_SCREEN_HEIGHT} flex flex-col md:flex-row bg-[var(--background)] text-white overflow-hidden relative`}>
       {/* Ambient radial glows (brand style). Clipped here, not only by the screen below: glows past
@@ -418,11 +454,7 @@ export function MainScreen({
             button row takes its height from the details and not from the first pack. */}
         <div className="grow basis-0 overflow-y-auto overflow-x-hidden min-h-[72px] md:min-h-0 rounded-xl">
           {!sortReady ? null : filteredAndSortedPacks.length === 0 ? (
-            searchQuery.trim() ? (
-              <NoResults query={searchQuery.trim()} onClear={() => setSearchQuery('')} />
-            ) : (
-              <EmptyState onImport={onImport} onOpenStore={onOpenStore} />
-            )
+            <NoResults query={searchQuery.trim()} onClear={() => setSearchQuery('')} />
           ) : (
             <div
               ref={packListRef}
@@ -458,16 +490,7 @@ export function MainScreen({
         )}
       </div>
 
-      <AnimatePresence>
-        {pendingDeletion && (
-          <ConfirmDialog
-            key={`${pendingDeletion.kind}:${pendingDeletion.id}`}
-            message={deletionMessage(pendingDeletion)}
-            onConfirm={confirmDeletion}
-            onCancel={() => setPendingDeletion(null)}
-          />
-        )}
-      </AnimatePresence>
+      {deletionDialog}
     </div>
   );
 }
@@ -488,7 +511,6 @@ function TotalPanel({
   onClearTheme: () => void;
 }) {
   const t = useTranslations('play.main');
-  const tCommon = useTranslations('play.common');
   const tBadge = useTranslations('play.badge');
   const ledCount = packs.filter((p) => p.keyLedExist).length;
   const apCount = packs.filter((p) => p.autoPlayExist).length;
@@ -525,63 +547,13 @@ function TotalPanel({
         )}
       </div>
 
-      {(themes.length > 0 || activeThemeId) && (
-        <div className="mt-4 w-full space-y-1.5">
-          <div className="flex items-center justify-between px-1">
-            <div className="text-[10px] text-white/30 uppercase tracking-wider">{t('themes')}</div>
-            {activeThemeId && (
-              <button
-                className="text-[10px] text-white/30 hover:text-white/60 transition-colors"
-                onClick={onClearTheme}
-              >
-                {tCommon('reset')}
-              </button>
-            )}
-          </div>
-          {themes.map((theme) => {
-            const isActive = theme.id === activeThemeId;
-            return (
-              <div
-                key={theme.id}
-                className={`flex items-center gap-2 rounded-lg border px-3 py-2 transition-colors ${
-                  isActive
-                    ? 'bg-accent/10 border-accent/30'
-                    : 'bg-white/[0.04] border-white/[0.06] hover:border-accent/15'
-                }`}
-              >
-                {isActive && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
-                )}
-                <div className="flex-1 min-w-0">
-                  <div className="text-xs text-white/70 truncate">{theme.name || theme.id}</div>
-                  {theme.author && (
-                    <div className="text-[10px] text-white/30 truncate">{theme.author}</div>
-                  )}
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  {!isActive && (
-                    <button
-                      className="px-2 py-0.5 text-[10px] text-accent/80 hover:text-accent bg-accent/10 hover:bg-accent/20 rounded transition-colors"
-                      onClick={() => onApplyTheme(theme.id)}
-                    >
-                      {tCommon('apply')}
-                    </button>
-                  )}
-                  <button
-                    className="p-1 text-white/30 hover:text-red-400 transition-colors"
-                    onClick={() => onRequestDeleteTheme(theme.id)}
-                    aria-label={t('deleteTheme')}
-                  >
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <SavedThemeList
+        themes={themes}
+        activeThemeId={activeThemeId}
+        onRequestDeleteTheme={onRequestDeleteTheme}
+        onApplyTheme={onApplyTheme}
+        onClearTheme={onClearTheme}
+      />
 
       {/* Community links */}
       <div className="mt-4 pt-3 border-t border-white/[0.06] w-full flex items-center justify-center gap-3">
@@ -591,6 +563,82 @@ function TotalPanel({
         <span className="text-white/10">·</span>
         <a href={EXTERNAL_LINKS.github} target="_blank" rel="noopener noreferrer" className="text-[10px] text-white/25 hover:text-white/60 transition-colors">{t('github')}</a>
       </div>
+    </div>
+  );
+}
+
+/** Saved themes with apply, reset and delete; nothing when there is no theme to show. */
+function SavedThemeList({
+  themes,
+  activeThemeId,
+  onRequestDeleteTheme,
+  onApplyTheme,
+  onClearTheme,
+}: {
+  themes: StoredTheme[];
+  activeThemeId?: string | null;
+  onRequestDeleteTheme: (id: string) => void;
+  onApplyTheme: (id: string) => void;
+  onClearTheme: () => void;
+}) {
+  const t = useTranslations('play.main');
+  const tCommon = useTranslations('play.common');
+  if (themes.length === 0 && !activeThemeId) return null;
+  return (
+    <div className="mt-4 w-full space-y-1.5">
+      <div className="flex items-center justify-between px-1">
+        <div className="text-[10px] text-white/30 uppercase tracking-wider">{t('themes')}</div>
+        {activeThemeId && (
+          <button
+            className="text-[10px] text-white/30 hover:text-white/60 transition-colors"
+            onClick={onClearTheme}
+          >
+            {tCommon('reset')}
+          </button>
+        )}
+      </div>
+      {themes.map((theme) => {
+        const isActive = theme.id === activeThemeId;
+        return (
+          <div
+            key={theme.id}
+            className={`flex items-center gap-2 rounded-lg border px-3 py-2 transition-colors ${
+              isActive
+                ? 'bg-accent/10 border-accent/30'
+                : 'bg-white/[0.04] border-white/[0.06] hover:border-accent/15'
+            }`}
+          >
+            {isActive && (
+              <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
+            )}
+            <div className="flex-1 min-w-0">
+              <div className="text-xs text-white/70 truncate">{theme.name || theme.id}</div>
+              {theme.author && (
+                <div className="text-[10px] text-white/30 truncate">{theme.author}</div>
+              )}
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              {!isActive && (
+                <button
+                  className="px-2 py-0.5 text-[10px] text-accent/80 hover:text-accent bg-accent/10 hover:bg-accent/20 rounded transition-colors"
+                  onClick={() => onApplyTheme(theme.id)}
+                >
+                  {tCommon('apply')}
+                </button>
+              )}
+              <button
+                className="p-1 text-white/30 hover:text-red-400 transition-colors"
+                onClick={() => onRequestDeleteTheme(theme.id)}
+                aria-label={t('deleteTheme')}
+              >
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -906,60 +954,68 @@ function NoResults({ query, onClear }: { query: string; onClear: () => void }) {
   );
 }
 
-function EmptyState({ onImport, onOpenStore }: { onImport: () => void; onOpenStore?: () => void }) {
+function FirstPackScreen({ onGetPack, onImport, onImportTheme, children }: {
+  onGetPack: () => void;
+  onImport: () => void;
+  onImportTheme: () => void;
+  /** Below the actions: the saved themes, when there are any. */
+  children?: React.ReactNode;
+}) {
   const t = useTranslations('play.main');
-
   return (
-    <div className="flex-1 flex flex-col items-center justify-center gap-5 py-16">
-      {/* Pad grid icon */}
-      <div className="w-16 h-16 rounded-2xl bg-white/[0.03] backdrop-blur-md border border-white/[0.08] flex items-center justify-center relative">
-        <div className="grid grid-cols-3 gap-1">
-          {Array.from({ length: 9 }).map((_, i) => (
-            <div
-              key={i}
-              className="w-3 h-3 rounded-sm"
-              style={{
-                backgroundColor: i % 3 === 1 ? 'rgba(255,143,0,0.2)' : 'rgba(0,184,212,0.1)',
-                animation: `pad-pulse ${2 + i * 0.3}s ease-in-out ${i * 0.2}s infinite`,
-                ['--pad-glow' as string]: i % 3 === 1 ? 'rgba(255,143,0,0.3)' : 'rgba(0,184,212,0.15)',
-              }}
-            />
-          ))}
-        </div>
-      </div>
-      <div className="text-center space-y-1">
-        <p className="text-white/40 text-sm font-medium [&:lang(ko)]:break-keep">{t('emptyTitle')}</p>
-        <p className="text-white/25 text-xs [&:lang(ko)]:break-keep">{t('emptyHint')}</p>
-      </div>
-      <div className="flex flex-wrap justify-center gap-2 w-full">
+    <div className="h-screen supports-[height:100dvh]:h-dvh flex flex-col bg-[var(--background)] text-white overflow-y-auto">
+      <div className="shrink-0 flex justify-end px-4 pt-3 sm:px-6">
         <button
-          className="relative px-5 py-2.5 rounded-xl text-xs font-semibold text-white transition-all hover:scale-[1.02] active:scale-[0.97] group"
-          style={{ background: 'var(--accent)' }}
-          onClick={onImport}
+          className="min-h-11 px-3 rounded-lg text-sm text-[#A6B4C9] hover:text-white hover:bg-white/[0.06] transition-colors"
+          onClick={onImportTheme}
         >
-          <span className="absolute -inset-[1px] rounded-xl bg-gradient-to-r from-accent via-secondary to-accent opacity-40 blur-sm -z-10 group-hover:opacity-60 transition-opacity" />
-          {t('importUniPack')}
+          {t('theme')}
         </button>
-        {onOpenStore && (
-          <button
-            className="px-5 py-2.5 rounded-xl text-xs font-medium bg-white/[0.03] text-white/50 hover:bg-white/[0.06] border border-white/[0.06] hover:border-secondary/20 backdrop-blur-md transition-all"
-            onClick={onOpenStore}
-          >
-            {t('browseStore')}
-          </button>
-        )}
       </div>
-      <div className="text-center space-y-1.5 max-w-xs px-4">
-        <p className="text-white/30 text-xs [&:lang(ko)]:break-keep">{t('emptyNoLaunchpad')}</p>
-        <a
-          href={GET_STARTED_PATH}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-block text-xs text-accent/70 hover:text-accent underline underline-offset-4 transition-colors"
+      <main className="flex-1 flex flex-col items-center justify-center px-4 pb-4 sm:px-6 text-center">
+        <Image
+          src="/logo-text.svg"
+          alt={t('logoAlt')}
+          width={160}
+          height={40}
+          unoptimized
+          className="h-[28px] w-auto mb-4"
+          draggable={false}
+        />
+        <h1 className="text-xl font-bold leading-snug text-white [&:lang(ko)]:break-keep">{t('emptyTitle')}</h1>
+        <button
+          className="mt-5 min-h-12 px-7 rounded-lg inline-flex items-center gap-2 text-base font-bold text-[#1B1103] bg-[#FF8F00] hover:brightness-110 active:brightness-95 transition-[filter]"
+          onClick={onGetPack}
         >
-          {t('gettingStartedGuide')}
-        </a>
-      </div>
+          <svg aria-hidden className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14" />
+          </svg>
+          {t('getPack')}
+        </button>
+        <div className="mt-3 flex flex-wrap justify-center gap-2">
+          <button
+            className="min-h-11 px-4 rounded-lg inline-flex items-center gap-2 text-sm text-white bg-[#283446] hover:bg-[#414F66] transition-colors"
+            onClick={onImport}
+          >
+            <svg aria-hidden className="w-4 h-4 shrink-0 text-[#A6B4C9]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+            </svg>
+            {t('importFile')}
+          </button>
+          <a
+            href={GET_STARTED_PATH}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-11 px-4 rounded-lg inline-flex items-center gap-2 text-sm text-white bg-[#283446] hover:bg-[#414F66] transition-colors"
+          >
+            <svg aria-hidden className="w-4 h-4 shrink-0 text-[#A6B4C9]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.5C10.5 5.5 8.5 5 6 5H4v13h2c2.5 0 4.5.5 6 1.5m0-13c1.5-1 3.5-1.5 6-1.5h2v13h-2c-2.5 0-4.5.5-6 1.5m0-13v13" />
+            </svg>
+            {t('gettingStartedGuide')}
+          </a>
+        </div>
+        <div className="w-full max-w-xs text-left">{children}</div>
+      </main>
     </div>
   );
 }

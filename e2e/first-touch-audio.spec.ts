@@ -142,7 +142,7 @@ test.describe('Firefox: a first touch while a pack starts its audio', () => {
     // out however slow the steps below; timers keep running.
     await page.clock.setFixedTime(await page.evaluate(() => Date.now()));
     const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: '+ Import', exact: true }).click();
+    await page.getByRole('button', { name: 'Import file', exact: true }).click();
     await (await chooser).setFiles(resolve('e2e/fixtures/multi-touch.uni'));
     await expectPads(page);
     await expect.poll(() => page.evaluate(() => window.browserProbe.audio.decoded.length)).toBe(1);

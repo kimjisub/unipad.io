@@ -59,6 +59,8 @@ import { isLaunchpadProfile, type LaunchpadProfile } from '@/lib/unipack/MidiPro
 import type { MidiConnectResult } from '@/lib/unipack/MidiConnection';
 import { hasZipEndRecord } from '@/lib/unipack/zipPreflight';
 import { logAnalyticsEvent } from '@/lib/analytics/logAnalyticsEvent';
+import { FirstPadGuide } from './FirstPadGuide';
+import { firstPadWithSound } from './firstPadTarget';
 import { sendHeldPress, tabStorage } from '@/lib/analytics/homeStartClicks';
 import { useVisibleHeightFallback } from '@/hooks/useVisibleHeightFallback';
 import { FULL_SCREEN_HEIGHT } from './screenHeight';
@@ -89,6 +91,8 @@ const CIRCLE_ARRAY_SIZE = 32;
 // to preserve the existing web layout where the option panel slides in from the right.
 // This is the minimum; the strip grows to the panel's rendered width (labels vary by locale).
 const CHROME_STRIP_WIDTH = 96;
+/** Set once the first-play guide ended or was closed; after that it starts only from the menu. */
+const FIRST_PLAY_GUIDE_SETTING_KEY = 'firstPlayGuide';
 
 const stopPress = (e: { stopPropagation: () => void }) => e.stopPropagation();
 // The pads and chains of the player screen (the chains themselves hold their choices; see
@@ -137,6 +141,7 @@ export function PlayPage() {
     prepareAudio,
     startAutoMapping,
     restoreAutoPlay,
+    setPlayerPadListener,
   } = useUniPadEngine();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -148,6 +153,30 @@ export function PlayPage() {
   const [restoringFromStorage, setRestoringFromStorage] = useState(true);
   const [optionPanelOpen, setOptionPanelOpen] = useState(false);
   const [storeOpen, setStoreOpen] = useState(false);
+  /**
+   * The first-play guide: "Play now" in the downloaded pack's row, then one outlined pad. It starts
+   * from the empty screen's Get a pack for someone new, ends at the first pad that sounds, at autoplay
+   * or when the menu's First-play guide is pressed again, and is then remembered so it does not come
+   * back on its own.
+   */
+  const [firstRun, setFirstRun] = useState(false);
+  /** The guide as it stands now, for a download that started before it was closed. */
+  const firstRunRef = useRef(firstRun);
+  useEffect(() => { firstRunRef.current = firstRun; }, [firstRun]);
+  /** The pad part of the guide shown again from the menu, over the pack already open. */
+  const [padGuideReplay, setPadGuideReplay] = useState(false);
+  /**
+   * True only when storage was read and holds no pack and no sign of earlier play: a pack ever
+   * opened leaves lastUniPackId (emptied, not removed, when it is deleted). Unknown counts as earlier.
+   */
+  const [guideForNewcomer, setGuideForNewcomer] = useState(false);
+  const endFirstRun = useCallback(() => {
+    setFirstRun(false);
+    setPadGuideReplay(false);
+    setGuideForNewcomer(false);
+    // Playing never waits for this: a failed write only means the guide may be offered again.
+    setSetting(FIRST_PLAY_GUIDE_SETTING_KEY, 'done').catch(() => {});
+  }, []);
   const [storeLoading, setStoreLoading] = useState(false);
   const [storeError, setStoreError] = useState<string | null>(null);
   const [storeWarning, setStoreWarning] = useState<string | null>(null);
@@ -155,6 +184,8 @@ export function PlayPage() {
   const [downloadingStoreCode, setDownloadingStoreCode] = useState<string | null>(null);
   const [storeDownloadCancellable, setStoreDownloadCancellable] = useState(false);
   const [failedStoreCode, setFailedStoreCode] = useState<string | null>(null);
+  const [failedStoreReason, setFailedStoreReason] = useState<string | null>(null);
+  const [canceledStoreCode, setCanceledStoreCode] = useState<string | null>(null);
   const [preferredStoreCode, setPreferredStoreCode] = useState<string | null>(null);
   const [storeProgress, setStoreProgress] = useState(0);
   const [storeCount, setStoreCount] = useState(0);
@@ -216,6 +247,8 @@ export function PlayPage() {
   const storeUnsubscribeRef = useRef<(() => void) | null>(null);
   const storeItemsRef = useRef<StoreItem[]>([]);
   const toastTimerRef = useRef<number | null>(null);
+  /** The message on screen, so a caller can take down only the notice it put up. */
+  const toastMessageRef = useRef<string | null>(null);
   /** Whether the notice on screen carries a button (Undo). */
   const undoToastShownRef = useRef(false);
   /** Whether a finished autoPlay edit may offer Undo now: see `runAutoPlayEdit`. */
@@ -275,6 +308,7 @@ export function PlayPage() {
 
   const hideToast = useCallback(() => {
     setToast(null);
+    toastMessageRef.current = null;
     undoToastShownRef.current = false;
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
@@ -284,30 +318,41 @@ export function PlayPage() {
 
   const showToast = useCallback((message: string, action?: PlayToastAction) => {
     setToast({ message, action });
+    toastMessageRef.current = message;
     undoToastShownRef.current = Boolean(action);
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
+      toastMessageRef.current = null;
       undoToastShownRef.current = false;
       toastTimerRef.current = null;
     }, toastDurationMs(message, Boolean(action)));
   }, []);
 
+  /** Take down a notice that no longer holds, unless another one has replaced it already. */
+  const dismissToast = useCallback(
+    (message: string) => {
+      if (toastMessageRef.current === message) hideToast();
+    },
+    [hideToast],
+  );
+
   const trackStoreEvent = useCallback((name: string, params?: Record<string, string | number | boolean>) => {
     logAnalyticsEvent(name, params);
   }, []);
 
+  /** Reads the saved packs and themes; null when storage could not be read. */
   const refreshLists = useCallback(async () => {
     try {
       const [packs, themes] = await Promise.all([listUniPacks(), listThemes()]);
       setSavedPacks(packs);
       setSavedThemes(themes);
-      return themes;
+      return { packs, themes };
     } catch {
       /* IndexedDB unavailable */
-      return [];
+      return null;
     }
   }, []);
 
@@ -321,7 +366,8 @@ export function PlayPage() {
     let cancelled = false;
     (async () => {
       try {
-        const themes = await refreshLists();
+        const lists = await refreshLists();
+        const themes = lists?.themes ?? [];
         // The list marks the saved theme a pack opens with; a deleted theme leaves only its setting.
         const savedThemeId = await getSetting('lastThemeId');
         if (!cancelled && savedThemeId && themes.some((theme) => theme.id === savedThemeId)) {
@@ -333,6 +379,10 @@ export function PlayPage() {
         }
         const savedLastPackId = await getSetting('lastUniPackId');
         if (!cancelled && savedLastPackId) setLastPlayedPackId(savedLastPackId);
+        const guideRecord = await getSetting(FIRST_PLAY_GUIDE_SETTING_KEY);
+        if (!cancelled) {
+          setGuideForNewcomer(lists?.packs.length === 0 && savedLastPackId === null && guideRecord === null);
+        }
       } catch {
         /* storage unavailable */
       }
@@ -695,6 +745,8 @@ export function PlayPage() {
   const handleQuit = useCallback(() => {
     packOpenRevisionRef.current++;
     setOptionPanelOpen(false);
+    // A guide asked for again from the menu belongs to the pack that was open.
+    setPadGuideReplay(false);
     if (currentPackIdRef.current) setLastPlayedPackId(currentPackIdRef.current);
     setLoadingPackTitle(null);
     unload();
@@ -737,6 +789,39 @@ export function PlayPage() {
   // The audio start indicator holds the player's shortcuts without the interruption dialogs cause,
   // which would cancel its own preparation; see useUniPadEngine's requestAudioStart.
   const audioStartShown = audioStart?.visible ?? false;
+
+  // The pad the guide outlines: the one nearest the centre that sounds in this chain. A chain without
+  // one shows no outline until the player switches to a chain that has one.
+  const firstPadTarget = (firstRun || padGuideReplay) && state.loaded && state.unipack
+    ? firstPadWithSound(state.unipack.soundTable, state.chain, state.unipack.info.buttonX, state.unipack.info.buttonY)
+    : null;
+  /** The guide has an outline to show; the menu's First-play guide then ends it instead. */
+  const firstPadGuideActive = firstPadTarget !== null;
+  // The outline never shows over a sound problem, a dialog or a start that is still preparing: the
+  // sound notice and the audio start notice come first, and the outline waits for them. It stands over
+  // the pads and takes no room of its own, so the pads never move when it comes or goes.
+  const firstPadGuideShown = firstPadGuideActive && !state.loading && !optionPanelOpen
+    && !state.hideUI && !dialogOpen && !soundNoticeShown && !audioStartShown && !soundLoadFailed;
+  const firstPad = firstPadGuideShown ? firstPadTarget : null;
+  const firstPadGuideRef = useRef({ shown: false });
+  useEffect(() => {
+    firstPadGuideRef.current = { shown: firstPadGuideShown };
+  }, [firstPadGuideShown]);
+  // Every pad the player presses — screen, keyboard or Launchpad — ends the guide if it sounds.
+  useEffect(() => {
+    setPlayerPadListener((x, y, source, sounded) => {
+      if (firstPadGuideRef.current.shown && sounded) endFirstRun();
+    });
+    return () => setPlayerPadListener(null);
+  }, [setPlayerPadListener, endFirstRun]);
+  // Autoplay shows how the pack goes on its own, so the guide has nothing left to show.
+  // It ends the guide as it starts; asking for the guide again from the menu while it plays shows it.
+  const autoPlayWasPlayingRef = useRef(state.autoPlayPlaying);
+  useEffect(() => {
+    const started = state.autoPlayPlaying && !autoPlayWasPlayingRef.current;
+    autoPlayWasPlayingRef.current = state.autoPlayPlaying;
+    if (started && (firstRun || padGuideReplay) && state.loaded) endFirstRun();
+  }, [state.autoPlayPlaying, firstRun, padGuideReplay, state.loaded, endFirstRun]);
   // The start or Play button that asked for the audio, for focus to return to.
   const audioStartOpenerRef = useRef<HTMLElement | null>(null);
   // WebKit does not focus a clicked button, so the click itself names it while its handlers run.
@@ -946,12 +1031,15 @@ export function PlayPage() {
     };
   }, []);
 
-  const handleDownloadStoreItem = useCallback(async (item: StoreItem) => {
-    if (downloadingStoreCode) return;
+  /** Downloads and saves a store pack; resolves true only when the pack was saved. */
+  const handleDownloadStoreItem = useCallback(async (item: StoreItem): Promise<boolean> => {
+    if (downloadingStoreCode) return false;
 
     setDownloadingStoreCode(item.code);
     setPreferredStoreCode(item.code);
     setFailedStoreCode(null);
+    setFailedStoreReason(null);
+    setCanceledStoreCode(null);
     setStoreProgress(0);
     setStoreError(null);
     const controller = new AbortController();
@@ -980,22 +1068,34 @@ export function PlayPage() {
       }));
       reportSaved();
 
-      await refreshLists();
+      const lists = await refreshLists();
       await loadStoreItems();
       setStoreProgress(100);
       setPreferredStoreCode(item.code);
       trackStoreEvent('store_download_success', { code: item.code });
-      showToast(tToast('downloaded', { title: item.title }));
+      // On the first-play path "Play now" appearing in the row shows it is done; a notice on top
+      // would cover that button on a small screen, so it is left out there, but only when the row
+      // can show it: a saved list that could not be read back leaves the notice as the only sign.
+      // The guide is read as the save ends: one closed while the file arrived leaves the plain row.
+      const rowShowsIt = firstRunRef.current && Boolean(lists?.packs.some((pack) => pack.storeCode === item.code));
+      if (!rowShowsIt) showToast(tToast('downloaded', { title: item.title }));
+      return true;
     } catch (error) {
       const { message, toastKey } = describeStoreError(error, controller.signal.aborted);
-      setFailedStoreCode(item.code);
       setStoreOpen(true);
       const failParams = storeDownloadFailParams(error, controller.signal.aborted);
       if (failParams) {
         trackStoreEvent('store_download_fail', { code: item.code, message, ...failParams });
       }
-      // A cancel is the person's own doing; the failed row's retry button is the next step either way.
-      if (toastKey) showToast(tToast(toastKey));
+      if (controller.signal.aborted) {
+        // A cancel returns the row to Download, which shows it; only a failure offers Retry.
+        setCanceledStoreCode(item.code);
+      } else {
+        // The translated reason stays in the failed row, apart from Retry, instead of a notice over the list.
+        setFailedStoreCode(item.code);
+        setFailedStoreReason(toastKey ? tToast(toastKey) : null);
+      }
+      return false;
     } finally {
       storeDownloadAbortRef.current = null;
       setStoreDownloadCancellable(false);
@@ -1012,8 +1112,13 @@ export function PlayPage() {
   const installSharedPack = useCallback(
     async (item: StoreItem) => {
       try {
-        showToast(tToast('downloadingPack', { title: item.title }));
-        await handleDownloadStoreItem(item);
+        const downloading = tToast('downloadingPack', { title: item.title });
+        showToast(downloading);
+        if (!(await handleDownloadStoreItem(item))) {
+          // The store row now shows the failure or the cancel; "Downloading" beside it would contradict it.
+          dismissToast(downloading);
+          return;
+        }
         const updatedPacks = await listUniPacks();
         const newPack = updatedPacks.find((pk) => pk.storeCode === item.code);
         if (newPack) {
@@ -1023,7 +1128,7 @@ export function PlayPage() {
         showToast(tToast('installFailed'));
       }
     },
-    [handleDownloadStoreItem, handlePlay, showToast, tToast],
+    [dismissToast, handleDownloadStoreItem, handlePlay, showToast, tToast],
   );
 
   const handleCancelStoreDownload = useCallback(() => {
@@ -1034,7 +1139,7 @@ export function PlayPage() {
   }, [trackStoreEvent]);
 
   const handleRetryStoreItem = useCallback((item: StoreItem) => {
-    handleDownloadStoreItem(item);
+    void handleDownloadStoreItem(item);
   }, [handleDownloadStoreItem]);
 
   const handleStoreYoutube = useCallback((item: StoreItem) => {
@@ -1317,7 +1422,15 @@ export function PlayPage() {
           lastPlayedPackId={lastPlayedPackId}
           keyboardDisabled={storeOpen || dialogOpen}
           onPlay={(id) => handlePlay(id, true)}
-          onOpenStore={handleOpenStore}
+          onOpenStore={() => {
+            // Only Get a pack on the empty screen starts the guide; the list's Store is a plain visit.
+            setFirstRun(false);
+            handleOpenStore();
+          }}
+          onGetPack={() => {
+            setFirstRun(guideForNewcomer);
+            handleOpenStore();
+          }}
           storeCount={storeCount}
           hasStoreUpdate={hasStoreUpdate}
           onImport={() => {
@@ -1342,8 +1455,11 @@ export function PlayPage() {
           downloadedPackIdByCode={downloadedPackIdByCode}
           downloadingCode={downloadingStoreCode}
           failedCode={failedStoreCode}
+          failedReason={failedStoreReason}
+          canceledCode={canceledStoreCode}
           downloadProgress={storeProgress}
           preferredCode={preferredStoreCode}
+          firstRun={firstRun}
           onClose={() => {
             if (!downloadingStoreCode) {
               setStoreOpen(false);
@@ -1975,6 +2091,13 @@ export function PlayPage() {
         onVolumeChange={setVolumeLevel}
         onConnectMidi={handleConnectMidi}
         onOpenLaunchpadSettings={() => { setOptionPanelOpen(false); setLaunchpadSettingsOpen(true); }}
+        firstPlayGuideOn={firstPadGuideActive}
+        onShowFirstPlayGuide={() => {
+          setOptionPanelOpen(false);
+          // Pressed again while the outline is up, it ends the guide; otherwise it shows the outline.
+          if (firstPadGuideActive) endFirstRun();
+          else setPadGuideReplay(true);
+        }}
         onClose={() => { setOptionPanelOpen(false); (document.activeElement as HTMLElement)?.blur?.(); }}
         onQuit={handleQuit}
       />
@@ -2002,6 +2125,7 @@ export function PlayPage() {
 
       {errorDialog}
       {soundNotice}
+      {firstPad && <FirstPadGuide target={firstPad} />}
 
       <AnimatePresence>{autoPlayEditDialog}</AnimatePresence>
       <AnimatePresence>{shareInstallDialog}</AnimatePresence>

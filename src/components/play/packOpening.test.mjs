@@ -106,7 +106,7 @@ function useTestEngine() {
   }, []);
   const prepareAudio = React.useCallback(() => { audioPreparations++; return step('resume', noop); }, []);
   engine = { state, unload, onQuit: engine?.onQuit };
-  return { state, loadUniPack, unload, loadTheme, prepareAudio, setMidiProfile: noop, setKeyboardBlocked: noop,
+  return { state, loadUniPack, unload, loadTheme, prepareAudio, setMidiProfile: noop, setKeyboardBlocked: noop, setPlayerPadListener: noop,
     setMidiUiContext: context => { engine.onQuit = context.onQuit; } };
 }
 stub('./useUniPadEngine.ts', { useUniPadEngine: useTestEngine });
@@ -446,7 +446,8 @@ test('a damaged store archive is rejected before replacing a saved copy or recor
   assert.equal(store.downloadingCode, null);
   assert.equal(analytics.some(event => event.name === 'store_download_success'), false);
   assert.ok(analytics.some(event => event.name === 'store_download_fail' && event.params.error_type === 'invalid_pack'));
-  assert.ok(view.queryByText('notPackFile'), 'the failure is one translated line');
+  assert.equal(store.failedReason, 'notPackFile', 'the failure is one translated line in the failed row');
+  assert.equal(view.queryByText('notPackFile'), null, 'no notice repeats it over the list');
 });
 
 const basicArchive = () => Uint8Array.from(readFileSync(new URL('../../../e2e/fixtures/basic.uni', import.meta.url))).buffer;

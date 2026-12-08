@@ -160,6 +160,9 @@ export type AutoPlayEditResult = 'saved' | 'failed' | 'cancelled';
 /** How the trace is drawn: the tap order as numbers on each pad, or a line through dots. */
 export type TraceLogStyle = 'numbers' | 'lines';
 
+/** A pad the player pressed, and whether the press played a decoded sound. */
+export type PlayerPadListener = (x: number, y: number, source: PadInputSource, sounded: boolean) => void;
+
 const MAX_VOLUME_LEVEL = 7;
 
 /** Saved playing choices. Only a choice the player makes is written; a missing one keeps its default. */
@@ -672,6 +675,13 @@ export function useUniPadEngine() {
     scheduleFlush();
   }, [refreshPad, scheduleFlush]);
 
+  /** Told of every pad the player presses, by screen, keyboard or Launchpad, and whether that press
+   *  played a decoded sound; never of autoplay. */
+  const playerPadListenerRef = useRef<PlayerPadListener | null>(null);
+  const setPlayerPadListener = useCallback((listener: PlayerPadListener | null) => {
+    playerPadListenerRef.current = listener;
+  }, []);
+
   /** A pad pressed by the player; autoplay presses pads through `padTouchOn` directly. While the audio
    *  start indicator shows, the press lights at once but plays no sound, then or later: the output is
    *  not running, and a sound started now would play when it does. Once the audio runs, a new press plays. */
@@ -681,7 +691,12 @@ export function useUniPadEngine() {
     if (stateRef.current.ledEnabled) ledRunnerRef.current?.launch();
     usageTracker.padPressed(source);
     playerHoldsRef.current.press(x, y);
-    padTouchOn(x, y, input, undefined, !audioStartShown());
+    const sounds = !audioStartShown();
+    // Read before the press moves the pad on to its next sound; a press beside the indicator plays none.
+    const sounded = sounds && (soundEngineRef.current?.nextSoundReady(x, y) ?? false);
+    padTouchOn(x, y, input, undefined, sounds);
+    // After the sound has started, so a listener never delays it.
+    playerPadListenerRef.current?.(x, y, source, sounded);
   }, [usageTracker, padTouchOn, audioStartShown]);
 
   /** Ends the first touch's hold once its pointers are done and its preparation is no longer waited on. */
@@ -2105,5 +2120,6 @@ export function useUniPadEngine() {
     },
     startAutoMapping,
     restoreAutoPlay,
+    setPlayerPadListener,
   };
 }

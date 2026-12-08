@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import JSZip from 'jszip';
 import { type JSHandle, type Locator, type Page } from '@playwright/test';
 import { expect, expectPads, stateTimeout } from './browser';
+import { startEachPageOnSocket } from './database';
 
 export interface SavedRecord { id: string; storeCode?: string; zipBytes: number }
 
@@ -47,8 +48,12 @@ export async function expectSavedPackCount(page: Page, count: number) {
   await expect.poll(async () => (await savedRecords(page)).length, { timeout: stateTimeout }).toBe(count);
 }
 
-/** Imports the fixture pack through the normal file input, waits until it is saved and opens `landing`. */
+/**
+ * Imports the fixture pack through the normal file input, waits until it is saved and opens `landing`.
+ * That opens a second page, so every page starts on the socket the fake database answers.
+ */
 export async function importSavedPack(page: Page, landing = '/') {
+  await startEachPageOnSocket(page.context());
   await page.goto('/play');
   await page.locator('input[data-unipack-import]').setInputFiles(resolve('e2e/fixtures/basic.uni'));
   await expectPads(page);
@@ -176,6 +181,56 @@ export async function seedSavedPacks(page: Page, packs: readonly SeededPack[], {
       transaction.onabort = () => reject(transaction.error);
     });
   }, { archive, packs, infoOnly })), { timeout: stateTimeout }).toBe(true);
+}
+
+/**
+ * Writes one app setting the way the app stores it, then opens `landing`. Opens /play first for the
+ * app to create its database.
+ */
+export async function writeSetting(page: Page, key: string, value: string, landing = '/play') {
+  // This extra visit can leave while its database socket still waits; without this the next page
+  // would start on long polling, which the fake database never answers.
+  await startEachPageOnSocket(page.context());
+  await page.goto('/play');
+  await expect.poll(() => withExistingPackDatabase(page, ['settings'], database => database.evaluate((db, { key, value }) => {
+    if (!db) return false;
+    return new Promise<boolean>((resolve, reject) => {
+      const transaction = db.transaction('settings', 'readwrite');
+      transaction.objectStore('settings').put({ key, value });
+      transaction.oncomplete = () => resolve(true);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  }, { key, value })), { timeout: stateTimeout }).toBe(true);
+  await page.goto(landing);
+}
+
+/** Reads one app setting; null when it was never written. */
+export async function readSetting(page: Page, key: string): Promise<string | null> {
+  return withExistingPackDatabase(page, ['settings'], database => database.evaluate((db, key) => {
+    if (!db) return null;
+    return new Promise<string | null>((resolve, reject) => {
+      const request = db.transaction('settings').objectStore('settings').get(key);
+      request.onsuccess = () => resolve((request.result as { value: string } | undefined)?.value ?? null);
+      request.onerror = () => reject(request.error);
+    });
+  }, key));
+}
+
+/**
+ * Leaves what a browser that already played keeps: the first-play guide recorded as ended. An empty
+ * pack list's Get a pack then opens the plain store, as for anyone who has played before.
+ */
+export const markFirstPlayDone = (page: Page, landing = '/play') => writeSetting(page, 'firstPlayGuide', 'done', landing);
+
+/** One saved pack that only makes /play show the pack list, with its Store button and count, instead of the empty screen. */
+export const LIST_PACK: SeededPack = { id: 'list-pack', title: 'Saved Pack', producerName: 'Tests', addedAt: 1 };
+
+/** Saves `LIST_PACK` (info only) and opens `landing`, so the pack list and its Store button show. */
+export async function openPackListWithSavedPack(page: Page, landing = '/play') {
+  await startEachPageOnSocket(page.context());
+  await page.goto('/play');
+  await seedSavedPacks(page, [LIST_PACK], { infoOnly: true });
+  await page.goto(landing);
 }
 
 /** A saved theme as the list shows it; its archive is left empty, which the list never reads. */
