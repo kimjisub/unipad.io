@@ -12,11 +12,17 @@ export const LEAVING_HOLD_MS = 60_000;
 
 type PageWindow = Pick<Window, 'addEventListener' | 'fetch' | 'setTimeout' | 'location'>;
 
-// Next marks every request for page data, prefetches included, with this header.
+// Next marks every request for page data, prefetches included, with this header. Arguments the check
+// cannot read (a header value fetch itself refuses, an address that does not parse) are not page data, so
+// the caller gets the real fetch's answer, rejection included, exactly as without this file.
 function isPageData(input: RequestInfo | URL, init: RequestInit | undefined, origin: string): boolean {
-  const request = typeof Request !== 'undefined' && input instanceof Request ? input : undefined;
-  if (new Headers(init?.headers ?? request?.headers).get('rsc') !== '1') return false;
-  return new URL(request ? request.url : String(input), origin).origin === origin;
+  try {
+    const request = typeof Request !== 'undefined' && input instanceof Request ? input : undefined;
+    if (new Headers(init?.headers ?? request?.headers).get('rsc') !== '1') return false;
+    return new URL(request ? request.url : String(input), origin).origin === origin;
+  } catch {
+    return false;
+  }
 }
 
 // The script and style files Next loads for a page it opens: same origin, under /_next/.
@@ -66,12 +72,19 @@ export function holdLoadFailuresWhileLeaving(win: PageWindow = window): void {
     check();
   });
 
-  win.addEventListener('beforeunload', () => { leftAt = Date.now(); });
-  // A page shown again from the back-forward cache is here: what it held goes through now.
-  win.addEventListener('pageshow', () => {
+  const stayed = () => {
     leftAt = -Infinity;
     for (const check of [...waiting]) check();
-  });
+  };
+  win.addEventListener('beforeunload', () => { leftAt = Date.now(); });
+  // A page shown again from the back-forward cache is here: what it held goes through now.
+  win.addEventListener('pageshow', stayed);
+  // beforeunload also comes when nothing leaves: a "leave this page?" prompt answered with stay, or a
+  // mailto: link in some browsers. A person pressing or typing on the page again shows it stayed, so its
+  // next link fails or falls back to a full load as before instead of waiting out the hold. A leave the
+  // person starts from the page (a link, a reload key) presses before beforeunload, so it is still held.
+  win.addEventListener('pointerdown', stayed, true);
+  win.addEventListener('keydown', stayed, true);
 
   // Only a network failure (TypeError) is held; an abort goes through at once.
   const settle = (error: unknown): Promise<never> => error instanceof TypeError && leaving()

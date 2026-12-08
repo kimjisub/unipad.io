@@ -139,6 +139,45 @@ test('a page shown again from the back-forward cache stops holding', async () =>
   await failure(next);
 });
 
+for (const type of ['pointerdown', 'keydown']) {
+  test(`pressing the page after a leave that did not happen (${type}) stops holding`, async () => {
+    const { response, fail } = failingBody(cutOff());
+    const page = fakeWindow(async () => response);
+    const reader = (await page.fetch(`${ORIGIN}/docs?_rsc=a`, PAGE_DATA)).body!.getReader();
+    await reader.read();
+    page.fire('beforeunload');
+    const held = reader.read();
+    fail();
+    await pending(held, 'held while leaving');
+    page.fire(type);
+    assert.match(await failure(held), /Load failed/, 'what was held goes through at once');
+    const refused = fakeWindow(() => Promise.reject(cutOff()));
+    refused.fire('beforeunload');
+    refused.fire(type);
+    await failure(refused.fetch(`${ORIGIN}/docs?_rsc=b`, PAGE_DATA));
+  });
+}
+
+test('a page file held by a leave that did not happen goes through when the page is pressed', async () => {
+  const page = fakeWindow();
+  const script = asset('SCRIPT', `${ORIGIN}/_next/static/chunks/guide.js`);
+  page.fire('beforeunload');
+  script.loadFails(page);
+  assert.equal(script.handled.length, 0);
+  page.fire('pointerdown');
+  await state(Promise.resolve());
+  assert.equal(script.handled.length, 1);
+});
+
+test('arguments the check cannot read get the real fetch\'s answer, as without the hold', async () => {
+  const refused = Promise.reject(new TypeError('Failed to fetch'));
+  refused.catch(() => {});
+  const page = fakeWindow(() => refused);
+  // A header value that is not a byte string makes Headers throw; the real fetch's rejection is returned.
+  assert.equal(page.fetch(`${ORIGIN}/docs?_rsc=a`, { headers: { RSC: '1', 'x-name': '한글' } }), refused);
+  assert.equal(page.fetch('http://[bad', PAGE_DATA), refused);
+});
+
 test('only network failures are held: an abort goes through while leaving', async () => {
   const { response, fail } = failingBody(new DOMException('aborted', 'AbortError'));
   const page = fakeWindow(async () => response);
