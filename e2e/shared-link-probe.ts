@@ -84,7 +84,7 @@ export async function observeSharedLink(page: Page) {
       for (const [name, selector] of Object.entries({
         'saved-row': '[data-pack-id="saved-before-link"]',
         pads: '[data-pad]', help: '[role="dialog"][aria-label="Connection and light help"]',
-        confirmation: '[role="alertdialog"][aria-label="Confirm install"]',
+        confirmation: '[role="alertdialog"][aria-label="Install “Browser Test Pack”"]',
       })) {
         if (!seen.has(name) && document.querySelector(selector)) {
           seen.add(name);

@@ -18,7 +18,7 @@ test('shared install confirmation contains keyboard focus and restores its opene
   await observeConfirmationKeys(page);
   await connectStore(context);
   await openNewSharedLink(page);
-  const dialog = page.getByRole('alertdialog', { name: 'Confirm install', exact: true });
+  const dialog = page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true });
   // This confirmation opens from navigation, so its previous focus is the document body.
   await expectConfirmationKeyboard(page, dialog, info);
   await expect(page.locator('body')).toBeFocused();
@@ -29,12 +29,15 @@ test('shared install confirmation contains keyboard focus and restores its opene
 test('a closed shared install releases the covered deletion even when its fade-out is held', async ({ page, context }, info) => {
   const { deletion, lowerCancel } = await openOverlappingConfirmations(page, context, { holdExits: true });
   await page.keyboard.press('Escape');
-  await expectClosingConfirmationReleasesPointer(page, 'Confirm install', lowerCancel, info);
+  await expectClosingConfirmationReleasesPointer(page, 'Install “Browser Test Pack”', lowerCancel, info);
   await expect(deletion).toHaveCount(0);
   expect((await storedPackRecords(page)).map(pack => pack.id)).toEqual(['saved-before-link']);
 });
 
 test('a fresh click on a visible stalled install never deletes the saved pack underneath', async ({ page, context }, info) => {
+  // Two page loads, a quiet window past the 500 ms closing pointer guard and two click phases:
+  // about 10 s alone, and over 30 s on a busy machine while other store tests run beside it.
+  test.slow();
   await page.addInitScript(() => {
     const clicks: { trusted: boolean; detail: number; button: string | null; closedLayer: boolean }[] = [];
     Object.assign(window, { freshInstallClicks: clicks });
@@ -51,18 +54,21 @@ test('a fresh click on a visible stalled install never deletes the saved pack un
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'heldConfirmationExits'))).toBeGreaterThan(0);
   await page.waitForTimeout(750);
   const before = await page.evaluate(() => {
-    const installation = document.querySelector('[role="alertdialog"][aria-label="Confirm install"]')!;
+    const installation = document.querySelector('[role="alertdialog"][aria-label="Install “Browser Test Pack”"]')!;
     const deletion = document.querySelector('[role="alertdialog"][aria-label="Confirm deletion"]')!;
     const button = (dialog: Element, label: string) => Array.from(dialog.querySelectorAll('button')).find(button => button.textContent === label)!;
     const install = button(installation, 'Install').getBoundingClientRect();
     const remove = button(deletion, 'Delete').getBoundingClientRect();
     const overlap = { left: Math.max(install.left, remove.left), right: Math.min(install.right, remove.right),
       top: Math.max(install.top, remove.top), bottom: Math.min(install.bottom, remove.bottom) };
+    const shown = [installation.getBoundingClientRect(), deletion.getBoundingClientRect()];
+    const x = Math.min(...shown.map(rect => rect.left)), y = Math.min(...shown.map(rect => rect.top));
+    const dialogs = { x, y, width: Math.max(...shown.map(rect => rect.right)) - x, height: Math.max(...shown.map(rect => rect.bottom)) - y };
     const point = { x: (overlap.left + overlap.right) / 2, y: (overlap.top + overlap.bottom) / 2 };
     const layer = installation.parentElement!;
     const hit = document.elementFromPoint(point.x, point.y);
     (Reflect.get(window, 'freshInstallClicks') as unknown[]).length = 0;
-    return { overlap, point, opacity: getComputedStyle(layer).opacity, pointerEvents: getComputedStyle(layer).pointerEvents,
+    return { overlap, point, dialogs, opacity: getComputedStyle(layer).opacity, pointerEvents: getComputedStyle(layer).pointerEvents,
       hit: hit?.outerHTML.slice(0, 400), held: Reflect.get(window, 'heldConfirmationExits') };
   });
   expect(before.overlap.right).toBeGreaterThan(before.overlap.left);
@@ -70,21 +76,22 @@ test('a fresh click on a visible stalled install never deletes the saved pack un
   expect(Number(before.opacity)).toBeGreaterThan(0);
   expect(before.held).toBeGreaterThan(0);
   await info.attach('visible-install-before-click', { body: JSON.stringify(before), contentType: 'application/json' });
-  await info.attach('visible-install-before-screen', { body: await page.screenshot(), contentType: 'image/png' });
+  // Only the two dialogs: a full-page capture costs about a second more on a busy machine.
+  await info.attach('visible-install-before-screen', { body: await page.screenshot({ clip: before.dialogs }), contentType: 'image/png' });
   await page.mouse.click(before.point.x, before.point.y);
   const clicks = await page.evaluate(() => Reflect.get(window, 'freshInstallClicks') as { trusted: boolean; detail: number; button: string | null; closedLayer: boolean }[]);
   // If the wrong button fired, wait for its deletion to settle so the failure records actual data loss.
   if (clicks.some(click => click.button === 'Delete')) await expect.poll(async () => (await storedPackRecords(page)).length).toBe(0);
   const saved = await storedPackRecords(page);
+  // A failing assertion below gets the automatic failure screenshot of this same screen.
   await info.attach('visible-install-after-click', { body: JSON.stringify({ clicks, savedIds: saved.map(pack => pack.id) }), contentType: 'application/json' });
-  await info.attach('visible-install-after-screen', { body: await page.screenshot(), contentType: 'image/png' });
   expect(saved.map(pack => pack.id)).toEqual(['saved-before-link']);
   expect(clicks).toEqual([{ trusted: true, detail: 1, button: null, closedLayer: true }]);
   await expect(deletion).toBeVisible();
 
   // The first click was swallowed, not a new sequence in the deletion. Let the same native exit
   // become transparent, then send only the second press at the same overlapping Install/Delete point.
-  const closedLayer = page.locator('[role="alertdialog"][aria-label="Confirm install"]').locator('..');
+  const closedLayer = page.locator('[role="alertdialog"][aria-label="Install “Browser Test Pack”"]').locator('..');
   await closedLayer.evaluate(layer => {
     for (const animation of layer.getAnimations()) {
       (animation.effect as KeyframeEffect).setKeyframes([{ opacity: 0 }, { opacity: 0 }]);
@@ -105,7 +112,6 @@ test('a fresh click on a visible stalled install never deletes the saved pack un
     savedIds: (await storedPackRecords(page)).map(pack => pack.id),
   };
   await info.attach('visible-install-after-second-click', { body: JSON.stringify(afterSecond), contentType: 'application/json' });
-  await info.attach('visible-install-after-second-screen', { body: await page.screenshot(), contentType: 'image/png' });
   expect(afterSecond.clicks).toEqual([
     { trusted: true, detail: 1, button: null, closedLayer: true },
     { trusted: true, detail: 2, button: 'Delete', closedLayer: false },
@@ -135,7 +141,7 @@ for (const answer of ['Enter', 'Escape']) test(`overlapping confirmations give o
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'heldConfirmationExits')), {
       message: 'no fade-out was held: holdConfirmationExits only sees exits run through Element.animate',
     }).toBeGreaterThan(0);
-    await expect(page.locator('[role="alertdialog"][aria-label="Confirm install"]')).toHaveCount(1);
+    await expect(page.locator('[role="alertdialog"][aria-label="Install “Browser Test Pack”"]')).toHaveCount(1);
     // While its exit is still mounted, Enter must reach the deletion's Cancel, not the closed dialog.
     await expect(installation).toHaveCount(0);
     await expect(lowerCancel).toBeFocused();
@@ -192,11 +198,11 @@ for (const holdExits of [false, true]) test(`a slow second click after the closi
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'heldConfirmationExits')), {
       message: 'the native confirmation fade-out must actually be held',
     }).toBeGreaterThan(0);
-    const layer = page.locator('[role="alertdialog"][aria-label="Confirm install"]').locator('..');
+    const layer = page.locator('[role="alertdialog"][aria-label="Install “Browser Test Pack”"]').locator('..');
     await expect(layer).toHaveCSS('opacity', '0');
     await expect(layer).toHaveCSS('pointer-events', 'none');
   } else {
-    await expect(page.locator('[role="alertdialog"][aria-label="Confirm install"]')).toHaveCount(0);
+    await expect(page.locator('[role="alertdialog"][aria-label="Install “Browser Test Pack”"]')).toHaveCount(0);
   }
   const target = await deletion.getByRole('button', { name: 'Delete', exact: true }).evaluate(button => {
     const rect = button.getBoundingClientRect();
@@ -292,7 +298,7 @@ for (const answer of ['Enter', 'Escape']) test(`connection help and shared confi
   await expectSharedLinkReady(page);
   const help = page.getByRole('dialog', { name: 'Connection and light help', exact: true });
   const previous = help.getByRole('region');
-  const confirmation = page.getByRole('alertdialog', { name: 'Confirm install', exact: true });
+  const confirmation = page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true });
   await expect(confirmation).toBeVisible();
   // Record errors and focus before assertions so the old implementation's focus loop is preserved.
   await page.keyboard.press('Tab');
@@ -453,7 +459,7 @@ async function openOverlappingConfirmations(page: Page, context: BrowserContext,
   const deletion = page.getByRole('alertdialog', { name: 'Confirm deletion', exact: true });
   const lowerCancel = deletion.getByRole('button', { name: 'Cancel', exact: true });
   await expect(deletion).toBeVisible();
-  const installation = page.getByRole('alertdialog', { name: 'Confirm install', exact: true });
+  const installation = page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true });
   await expectSharedLinkReady(page);
   await expect(installation).toBeVisible();
   if (holdExits) await waitForConfirmationEntrance(installation);
@@ -518,7 +524,7 @@ for (const cached of [false, true]) {
     const dialog = page.getByRole('dialog', { name: 'Store', exact: true });
     // Start the deadline check only after the SDK has sent the stalled request.
     await database.waitForBlockedStoreRequest();
-    await expect.poll(() => dialog.getByText(/Cannot connect to the store/).evaluateAll(messages =>
+    await expect.poll(() => dialog.getByText(/Can't reach the store/).evaluateAll(messages =>
       messages.some(message => message.checkVisibility({ opacityProperty: true, visibilityProperty: true }))),
     { timeout: 6500, intervals: [100], message: 'store connection message is painted' }).toBe(true);
     await expect(dialog.getByText('Loading store...')).toHaveCount(0);
@@ -529,7 +535,7 @@ for (const cached of [false, true]) {
     await Promise.all([
       expect(dialog.getByRole('button', { name: 'Reload', exact: true })).toBeEnabled({ timeout: 6500 }),
       expect(dialog.getByRole('option', { name: /Reconnected Test Pack/ })).toBeVisible({ timeout: 6500 }),
-      expect(dialog.getByText(/Cannot connect to the store/)).toHaveCount(0, { timeout: 6500 }),
+      expect(dialog.getByText(/Can't reach the store/)).toHaveCount(0, { timeout: 6500 }),
     ]);
   });
 }
@@ -542,7 +548,7 @@ test('offers a retry for a shared link when Firebase is blocked', async ({ page,
   // Shared lookup starts after local storage restoration, when the list appears.
   await expect(page.getByRole('button', { name: /^Store/ })).toBeVisible();
   try {
-    await expect(page.getByText(/Cannot connect to the store/)).toBeVisible({ timeout: 6500 });
+    await expect(page.getByText(/Can't reach the store/)).toBeVisible({ timeout: 6500 });
     await expect(page.getByText('Shared pack not found in store.')).toHaveCount(0);
   } finally {
     await testInfo.attach('blocked-shared-link', { body: await page.screenshot(), contentType: 'image/png' });
@@ -559,7 +565,7 @@ for (const firstHandshakeDelayMs of [0, 6000]) {
     await openNewSharedLink(page);
     // Observe the late database reply before checking which view the link chose.
     await expect(page.getByRole('button', { name: /^Store/ })).toContainText('42', { timeout: 15000 });
-    const confirmation = page.getByRole('alertdialog', { name: 'Confirm install', exact: true });
+    const confirmation = page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true });
     await expect(confirmation).toBeVisible();
     await expect(page.locator('[data-pad]')).toHaveCount(0);
     await confirmation.getByRole('button', { name: 'Install', exact: true }).click();
@@ -616,7 +622,7 @@ test('a shared pack that cannot open leaves the link out of the address', async 
   };
 
   await openNewSharedLink(page);
-  await page.getByRole('alertdialog', { name: 'Confirm install', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
+  await page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
   try {
     await expect(error).toContainText('1 sound file cannot be read');
   } finally {
@@ -628,7 +634,7 @@ test('a shared pack that cannot open leaves the link out of the address', async 
   await page.goto('/play?code=browser-pack');
   await expectSharedLinkRestored(page);
   await expect(error).toContainText('1 sound file cannot be read');
-  await expect(page.getByRole('alertdialog', { name: 'Confirm install', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true })).toHaveCount(0);
   expect((await sharedLinkState(page)).requests).toEqual([]);
   await expectNoReopen(2);
 });
@@ -641,7 +647,7 @@ test('Enter on the shared link confirmation\'s Cancel button installs nothing', 
     return route.fulfill({ body: readFileSync('e2e/fixtures/basic.uni'), contentType: 'application/octet-stream' });
   });
   await openNewSharedLink(page);
-  const confirmation = page.getByRole('alertdialog', { name: 'Confirm install', exact: true });
+  const confirmation = page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true });
   await expect(confirmation.getByRole('button', { name: 'Install', exact: true })).toBeFocused();
   await confirmation.getByRole('button', { name: 'Cancel', exact: true }).focus();
   await page.keyboard.press('Enter');
@@ -660,10 +666,10 @@ test('ends a stalled shared pack download and retries it', async ({ page, contex
     return route.fulfill({ body: readFileSync('e2e/fixtures/basic.uni'), contentType: 'application/octet-stream' });
   });
   await openNewSharedLink(page);
-  await page.getByRole('alertdialog', { name: 'Confirm install', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
+  await page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
   const row = page.getByRole('dialog', { name: 'Store', exact: true }).locator('[data-store-code="browser-pack"]');
   try {
-    await expect(page.getByText(/Cannot connect to the download/)).toBeVisible({ timeout: 6500 });
+    await expect(page.getByText(/Couldn't connect/)).toBeVisible({ timeout: 6500 });
     await expect(row.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
   } finally {
     await testInfo.attach('stalled-shared-download', { body: await page.screenshot(), contentType: 'image/png' });
@@ -690,7 +696,7 @@ test('ends store loading while Firebase initialization is blocked', async ({ pag
   await page.goto('/play');
   await page.getByRole('button', { name: /^Store/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Store', exact: true });
-  await expect(dialog.getByText(/Cannot connect to the store/)).toBeVisible({ timeout: 6500 });
+  await expect(dialog.getByText(/Can't reach the store/)).toBeVisible({ timeout: 6500 });
   await expect(dialog.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
   expect(pendingConfigurationRequests).toBeGreaterThan(0);
 });
@@ -706,7 +712,7 @@ test('ends store loading when Firebase HTTP and WebSockets are refused', async (
   await page.getByRole('button', { name: /^Store/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Store', exact: true });
   try {
-    await expect(dialog.getByText(/Cannot connect to the store/)).toBeVisible({ timeout: 6500 });
+    await expect(dialog.getByText(/Can't reach the store/)).toBeVisible({ timeout: 6500 });
     await expect(dialog.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
   } finally {
     await testInfo.attach('refused-firebase', { body: await page.screenshot(), contentType: 'image/png' });
