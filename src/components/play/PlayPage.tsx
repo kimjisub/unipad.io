@@ -1213,7 +1213,7 @@ export function PlayPage() {
   // Loading spinner
   if (restoringFromStorage) {
     return (
-      <div className="h-dvh flex flex-col items-center justify-center gap-4 bg-black text-white">
+      <div className="h-screen supports-[height:100dvh]:h-dvh flex flex-col items-center justify-center gap-4 bg-black text-white">
         <div className="w-8 h-8 border-2 border-white/20 border-t-white/60 rounded-full animate-spin" />
         <p className="text-white/40 text-sm">{tCommon('loading')}</p>
       </div>
@@ -1298,7 +1298,7 @@ export function PlayPage() {
   // Loading screen (Android style: semi-transparent overlay with cyan progress)
   if (state.loading) {
     return (
-      <div className="h-dvh flex items-center justify-center bg-black text-white">
+      <div className="h-screen supports-[height:100dvh]:h-dvh flex items-center justify-center bg-black text-white">
         <div className="bg-black/60 rounded-2xl px-6 py-5 w-[280px] flex flex-col items-center gap-3">
           {loadingPackTitle && (
             <p className="text-xs text-white/50 truncate max-w-full">{loadingPackTitle}</p>
@@ -1417,7 +1417,7 @@ export function PlayPage() {
       <>
       <div
         inert={audioStartShown}
-        className="h-dvh flex items-center justify-center overflow-hidden"
+        className="h-screen supports-[height:100dvh]:h-dvh flex items-center justify-center overflow-hidden"
         style={{
           backgroundColor: '#000000',
           backgroundImage: theme.playbg ? `url(${theme.playbg})` : undefined,
@@ -1552,7 +1552,7 @@ export function PlayPage() {
       inert={audioStartShown}
       onClickCapture={(e) => { clickedButtonRef.current = (e.target as Element).closest('button'); }}
       onClick={() => { clickedButtonRef.current = null; }}
-      className="relative h-dvh text-white overflow-hidden animate-[fadeIn_300ms_ease-out]"
+      className="relative h-screen supports-[height:100dvh]:h-dvh text-white overflow-hidden animate-[fadeIn_300ms_ease-out]"
       style={{
         backgroundColor: '#000000',
         backgroundImage: theme.playbg ? `url(${theme.playbg})` : undefined,
