@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { holdLoadFailuresWhileLeaving, LEAVING_HOLD_MS } from './leavingPageLoads';
+import { holdLoadFailuresWhileLeaving, LEAVING_HOLD_MS, SETTLE_MS } from './leavingPageLoads';
 
 const ORIGIN = 'https://unipad.test';
 const PAGE_DATA = { headers: { RSC: '1', 'Next-Router-Prefetch': '1' } };
@@ -12,13 +12,17 @@ afterEach(() => mock.timers.reset());
 type Listener = (event: Event) => void;
 
 /** A window whose fetch answers with the given result; `fire` dispatches one of its events to the window's listeners. */
-function fakeWindow(answer: () => Promise<Response> = () => Promise.resolve(new Response())) {
+function fakeWindow(answer: () => Promise<Response> = () => Promise.resolve(new Response()), vendor = 'Apple Computer, Inc.') {
   const listeners: { type: string; listener: Listener; capture: boolean }[] = [];
   const calls: unknown[][] = [];
   const win = {
     location: { origin: ORIGIN },
+    navigator: { vendor },
     setTimeout: (callback: () => void, delay: number) => setTimeout(callback, delay),
     addEventListener: (type: string, listener: Listener, capture?: boolean) => listeners.push({ type, listener, capture: capture === true }),
+    navigation: {
+      addEventListener: (type: string, listener: Listener) => listeners.push({ type: `navigation:${type}`, listener, capture: false }),
+    },
     fetch: function (this: unknown, ...args: unknown[]) {
       calls.push([this, ...args]);
       return answer();
@@ -31,6 +35,10 @@ function fakeWindow(answer: () => Promise<Response> = () => Promise.resolve(new 
   };
   return { fetch: win.fetch as typeof fetch, calls, win, fire, listeners };
 }
+
+/** A Navigation API navigate event to another document, or with the given destination and download. */
+const navigateEvent = (sameDocument = false, downloadRequest: string | null = null) =>
+  Object.assign(new Event('navigate'), { destination: { sameDocument }, downloadRequest });
 
 /** A body that sends one chunk, then fails with `error` when the test says so. */
 function failingBody(error: Error) {
@@ -86,14 +94,53 @@ test('delivers page data unchanged', async () => {
   assert.deepEqual(await readAll(response), [1, 2, 3]);
 });
 
-test('a page-data body failure goes through at once while the page stays', async () => {
+test('a page-data body failure with no leave announced (iPhone Safari) is held a moment, then goes through', async () => {
   const { response, fail } = failingBody(cutOff());
   const page = fakeWindow(async () => response);
   const reader = (await page.fetch(`${ORIGIN}/docs/guide?_rsc=a`, PAGE_DATA)).body!.getReader();
   assert.deepEqual((await reader.read()).value, new Uint8Array([1]));
   const next = reader.read();
   fail();
+  await pending(next, 'a page that is leaving is replaced within the moment');
+  mock.timers.tick(SETTLE_MS - 1);
+  await pending(next);
+  mock.timers.tick(1);
   assert.match(await failure(next), /Load failed/);
+});
+
+test('outside WebKit a failure goes through at once unless a leave was announced', async () => {
+  const page = fakeWindow(() => Promise.reject(cutOff()), 'Google Inc.');
+  await failure(page.fetch(`${ORIGIN}/docs?_rsc=a`, PAGE_DATA));
+  const script = asset('SCRIPT', `${ORIGIN}/_next/static/chunks/guide.js`);
+  script.loadFails(page);
+  assert.equal(script.handled.length, 1);
+  page.fire('beforeunload');
+  const answer = page.fetch(`${ORIGIN}/docs?_rsc=b`, PAGE_DATA);
+  await pending(answer);
+  mock.timers.tick(LEAVING_HOLD_MS);
+  await failure(answer);
+});
+
+test('a navigate event to another document holds like beforeunload', async () => {
+  const page = fakeWindow(() => Promise.reject(cutOff()));
+  page.fire('navigation:navigate', navigateEvent());
+  const answer = page.fetch(`${ORIGIN}/docs?_rsc=a`, PAGE_DATA);
+  await pending(answer);
+  mock.timers.tick(LEAVING_HOLD_MS - 1);
+  await pending(answer);
+  mock.timers.tick(1);
+  await failure(answer);
+});
+
+test('an in-page navigate event or a download does not count as leaving', async () => {
+  for (const event of [navigateEvent(true), navigateEvent(false, 'pack.zip')]) {
+    const page = fakeWindow(() => Promise.reject(cutOff()));
+    page.fire('navigation:navigate', event);
+    const answer = page.fetch(`${ORIGIN}/docs?_rsc=a`, PAGE_DATA);
+    await pending(answer);
+    mock.timers.tick(SETTLE_MS);
+    await failure(answer);
+  }
 });
 
 test('a page-data body failure is held while the page leaves, then goes through if it is still here', async () => {
@@ -133,9 +180,10 @@ test('a page shown again from the back-forward cache stops holding', async () =>
   const reader = (await page.fetch(`${ORIGIN}/docs?_rsc=a`, PAGE_DATA)).body!.getReader();
   await reader.read();
   page.fire('beforeunload');
-  page.fire('pageshow');
   const next = reader.read();
   fail();
+  await pending(next);
+  page.fire('pageshow');
   await failure(next);
 });
 
@@ -153,8 +201,10 @@ for (const type of ['pointerdown', 'keydown']) {
     assert.match(await failure(held), /Load failed/, 'what was held goes through at once');
     const refused = fakeWindow(() => Promise.reject(cutOff()));
     refused.fire('beforeunload');
+    const answer = refused.fetch(`${ORIGIN}/docs?_rsc=b`, PAGE_DATA);
+    await pending(answer);
     refused.fire(type);
-    await failure(refused.fetch(`${ORIGIN}/docs?_rsc=b`, PAGE_DATA));
+    await failure(answer);
   });
 }
 
@@ -198,9 +248,12 @@ test('a page-data request refused while leaving is held too', async () => {
   await failure(answer);
 });
 
-test('a page-data request refused while the page stays fails at once', async () => {
+test('a page-data request refused while the page stays fails after the moment', async () => {
   const page = fakeWindow(() => Promise.reject(cutOff()));
-  await failure(page.fetch(`${ORIGIN}/docs?_rsc=a`, PAGE_DATA));
+  const answer = page.fetch(`${ORIGIN}/docs?_rsc=a`, PAGE_DATA);
+  await pending(answer);
+  mock.timers.tick(SETTLE_MS);
+  await failure(answer);
 });
 
 test('cancelling the held body cancels the real one', async () => {
@@ -230,10 +283,13 @@ function asset(tagName: string, address: string) {
   return { element, handled, loadFails };
 }
 
-test('a page file that fails while the page stays reaches its handler at once', () => {
+test('a page file that fails while the page stays reaches its handler after the moment', async () => {
   const page = fakeWindow();
   const script = asset('SCRIPT', `${ORIGIN}/_next/static/chunks/guide.js`);
   script.loadFails(page);
+  assert.equal(script.handled.length, 0);
+  mock.timers.tick(SETTLE_MS);
+  await state(Promise.resolve());
   assert.equal(script.handled.length, 1);
 });
 

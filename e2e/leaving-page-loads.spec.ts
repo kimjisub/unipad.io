@@ -135,10 +135,19 @@ const leaves = {
     checkedPage.navigate(() => page.evaluate(() => { location.href = '/docs/terms'; }), { waitForDocument: true }),
 } satisfies Record<string, (page: Page, checkedPage: PageErrors) => Promise<unknown>>;
 
+// iPhone Safari sends no beforeunload, so the page learns of a reload or a typed address only when the
+// next page replaces it. Desktop WebKit sends it; these tests also run with it kept from the page.
+const hidesBeforeunload = {
+  'with beforeunload': false,
+  'without beforeunload, as iPhone Safari': true,
+};
+
 for (const loading of ['data', 'code'] as const) {
-  for (const [leave, start] of Object.entries(leaves)) {
-    test(`the page stays as it was when it is left by a ${leave} while an in-app link loads its ${loading}`, async ({ page, checkedPage, pageLoads, browserName }) => {
+  for (const [leave, start] of Object.entries(leaves)) for (const [announce, silent] of Object.entries(hidesBeforeunload)) {
+    test(`the page stays as it was when it is left by a ${leave} while an in-app link loads its ${loading}, ${announce}`, async ({ page, checkedPage, pageLoads, browserName }) => {
       test.skip(browserName !== 'webkit', 'only WebKit stops a page’s loads as soon as a full-page navigation starts');
+      // At the window itself capture listeners run first, so this one keeps the event from every other.
+      if (silent) await page.addInitScript(() => addEventListener('beforeunload', event => event.stopImmediatePropagation(), true));
       pageLoads.loading = loading;
       await page.setViewportSize({ width: 390, height: 900 });
       await page.goto('/');
@@ -167,15 +176,17 @@ for (const loading of ['data', 'code'] as const) {
   }
 }
 
-// Not held while the page stays: Next asks for the data again and then opens the guide as a full page.
-// A hold here would keep the link from ever arriving.
-test('a stream that breaks while the page stays still lets the link open its page', async ({ page, checkedPage, pageLoads }) => {
+// Not kept while the page stays: Next asks for the data again and then opens the guide as a full page.
+// WebKit first holds the failure for a moment (iPhone Safari would not say whether the page is leaving),
+// other engines pass it on at once. A hold that never ended would keep the link from ever arriving.
+test('a stream that breaks while the page stays still lets the link open its page', async ({ page, checkedPage, pageLoads, browserName }) => {
   pageLoads.breakStream = true;
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto('/');
   // The full page load replaces the document, cutting off the old page's Firebase requests.
   await checkedPage.navigate(() => page.locator(guideLink).click(), { waitForDocument: true });
   await pageLoads.guideClosed;
-  await expect(page).toHaveURL(/\/docs\/guide#launchpad$/);
+  // The moment WebKit holds a failure (SETTLE_MS, 5 s), plus the expectation's usual 5 s.
+  await expect(page).toHaveURL(/\/docs\/guide#launchpad$/, { timeout: browserName === 'webkit' ? 10_000 : 5_000 });
   await expect(page.locator('#launchpad')).toBeAttached();
 });
