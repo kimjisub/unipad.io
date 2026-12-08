@@ -166,7 +166,6 @@
   },
   "docs": {
     "title": "Documentation",
-    "subtitle": "Browse UniPad documentation.",
     "getStarted": {
       "title": "Get Started",
       "description": "Install UniPad and play your first UniPack."
@@ -182,15 +181,12 @@
     "terms": {
       "title": "Terms of Use",
       "description": "Check the privacy policy and app usage scope.",
-      "intro": "Review the privacy policy and the app usage scope.",
       "privacy": {
         "title": "Privacy Policy",
-        "description": "Review the privacy policy of the UniPad app.",
         "effectiveDate": "Effective date: December 3, 2026"
       },
       "usage": {
-        "title": "App Usage Scope Notice",
-        "description": "Review the commercial and non-commercial usage scope of the UniPad app."
+        "title": "App Usage Scope Notice"
       }
     },
     "guide": {
@@ -207,12 +203,15 @@
   },
   "notices": {
     "title": "Notices",
-    "subtitle": "Latest news and updates from UniPad.",
     "readMore": "Read more",
     "postedOn": "Posted on {date}",
     "by": "by {author}",
     "noPosts": "No notices yet.",
     "backToList": "Back to Notices"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "home": "Go to home"
   },
   "play": {
     "meta": {
@@ -230,7 +229,8 @@
       "reload": "Reload",
       "open": "Open",
       "loading": "Loading...",
-      "install": "Install"
+      "install": "Install",
+      "openFailed": "Couldn't open the player"
     },
     "playMode": {
       "auto": "Auto",

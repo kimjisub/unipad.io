@@ -6,7 +6,6 @@ const locales = [
     lang: 'en',
     terms: 'Terms of Use',
     docs: 'Documentation',
-    intro: 'Review the privacy policy and the app usage scope.',
     privacy: 'Privacy Policy',
     privacyBody: 'In short',
     tableHeaders: ['Data', 'What it is', 'Why'],
@@ -19,10 +18,8 @@ const locales = [
     request: 'this request may be sent even if the download is cancelled or fails.',
     packDownloads: 'Pack downloads',
     download: 'On the website, your browser downloads it directly from the same server.',
-    privacyDescription: 'Review the privacy policy of the UniPad app.',
     effectiveDate: 'Effective date: December 3, 2026',
     usage: 'App Usage Scope Notice',
-    usageDescription: 'Review the commercial and non-commercial usage scope of the UniPad app.',
     usageBody: 'Permitted Usage Examples',
   },
   {
@@ -30,7 +27,6 @@ const locales = [
     lang: 'ko',
     terms: '이용약관',
     docs: '문서',
-    intro: '개인정보 처리방침 및 앱 사용 범위를 확인할 수 있습니다.',
     privacy: '개인정보 처리방침',
     privacyBody: '요약',
     tableHeaders: ['정보', '내용', '쓰는 곳'],
@@ -43,10 +39,8 @@ const locales = [
     request: '받기가 취소되거나 실패해도 이 요청은 나갈 수 있습니다.',
     packDownloads: '팩 받기',
     download: '웹사이트에서 내려받을 때도 브라우저가 같은 서버에서 바로 받습니다.',
-    privacyDescription: 'UniPad 앱의 개인정보 처리방침을 확인하세요.',
     effectiveDate: '시행일: 2026년 12월 3일',
     usage: '앱 사용 범위 고지',
-    usageDescription: 'UniPad 앱의 상업적/비상업적 사용 범위를 확인하세요.',
     usageBody: '허용되는 사용 예시',
   },
 ];
@@ -61,11 +55,15 @@ for (const l of locales) {
       const main = page.locator('main');
       await expect(main.getByRole('link', { name: l.docs })).toBeVisible();
       await expect(main.getByRole('heading', { level: 1, name: l.terms })).toBeVisible();
-      await expect(main.getByText(l.intro)).toBeVisible();
-      await expect(main.getByRole('heading', { level: 2, name: l.privacy })).toBeVisible();
-      await expect(main.getByText(l.privacyDescription)).toBeVisible();
-      await expect(main.getByRole('heading', { level: 2, name: l.usage })).toBeVisible();
-      await expect(main.getByText(l.usageDescription)).toBeVisible();
+      // The title is followed straight by the two documents: a name each, and the privacy
+      // policy's effective date as its only other line.
+      await expect(main.locator('h1 + *')).toHaveClass(/grid/);
+      const cards = main.getByRole('link').filter({ has: page.getByRole('heading', { level: 2 }) });
+      await expect(cards).toHaveCount(2);
+      await expect(cards.nth(0).getByRole('heading', { level: 2, name: l.privacy })).toBeVisible();
+      await expect(cards.nth(0)).toHaveText(l.privacy + l.effectiveDate);
+      await expect(cards.nth(1).getByRole('heading', { level: 2, name: l.usage })).toBeVisible();
+      await expect(cards.nth(1)).toHaveText(l.usage);
 
       await main.getByRole('link', { name: l.usage }).click();
       await expect(page).toHaveURL(/\/docs\/terms\/usage$/);

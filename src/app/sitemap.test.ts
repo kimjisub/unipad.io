@@ -11,11 +11,14 @@ const PAGES_DIR = join(process.cwd(), 'src/app/[locale]');
 
 type Page = { file: string; path: string };
 
-/** Every page.tsx under the locale segment, with the address it is served at (route groups dropped). */
+/**
+ * Every page.tsx under the locale segment, with the address it is served at (route groups dropped).
+ * A catch-all segment is left out: it only answers addresses no page has, with "page not found".
+ */
 function pages(dir = PAGES_DIR): Page[] {
 	return readdirSync(dir, { withFileTypes: true }).flatMap((dirent) => {
 		const full = join(dir, dirent.name);
-		if (dirent.isDirectory()) return pages(full);
+		if (dirent.isDirectory()) return dirent.name.startsWith('[...') ? [] : pages(full);
 		if (dirent.name !== 'page.tsx') return [];
 		const segments = relative(PAGES_DIR, dir).split(sep).filter((s) => s && !s.startsWith('('));
 		return [{ file: full, path: segments.length ? `/${segments.join('/')}` : '' }];
