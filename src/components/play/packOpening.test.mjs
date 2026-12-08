@@ -434,7 +434,7 @@ test('an imported archive with damaged compressed sound bytes is never saved', a
 });
 
 test('a damaged store archive is rejected before replacing a saved copy or recording success', async () => {
-  await mount();
+  const view = await mount();
   downloadedBytes = await corruptSoundArchive();
   const previous = pack('Previous');
   previous.storeCode = 'damaged';
@@ -446,6 +446,7 @@ test('a damaged store archive is rejected before replacing a saved copy or recor
   assert.equal(store.downloadingCode, null);
   assert.equal(analytics.some(event => event.name === 'store_download_success'), false);
   assert.ok(analytics.some(event => event.name === 'store_download_fail' && event.params.error_type === 'invalid_pack'));
+  assert.ok(view.queryByText('notPackFile'), 'the failure is one translated line');
 });
 
 const basicArchive = () => Uint8Array.from(readFileSync(new URL('../../../e2e/fixtures/basic.uni', import.meta.url))).buffer;
@@ -505,8 +506,10 @@ test('a replaced import whose reread fails cannot disturb the replacement', asyn
 test('the tap that installs a shared pack prepares sound before the download starts', async () => {
   const shared = { code: 'shared', title: 'Shared' };
   await mount('/play?code=shared', () => { storeListing = [shared]; });
-  const install = dialogs.findLast(dialog => dialog.label === 'confirmInstallAriaLabel');
+  const install = dialogs.findLast(dialog => dialog.message === 'confirmInstall');
   assert.ok(install, 'the shared link asks before installing');
+  assert.equal(install.label, 'confirmInstall', 'the dialog is named by its title');
+  assert.equal(install.confirmText, 'install', 'the button says what it does');
   install.onConfirm();
   assert.equal(audioPreparations, 1, 'sound is prepared within the tap, not after the download');
   await flush();
