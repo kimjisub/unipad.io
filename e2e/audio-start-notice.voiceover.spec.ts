@@ -22,6 +22,10 @@ import ko from '../src/i18n/messages/ko.json';
  */
 const dry = process.env.VOICEOVER_DRY === '1';
 
+declare global {
+  interface Window { walkStart?: HTMLElement | null }
+}
+
 interface Reader {
   /** Moves the reader into the page. */
   enter(): Promise<void>;
@@ -155,6 +159,9 @@ async function readNotice(page: Page, info: TestInfo, locale: Locale, reader: Re
       const words = stateWords(locale, state);
       Object.assign(entry, sortPhrases(said, words));
       const items: string[] = [];
+      // The indicator is not a dialog, so the walk may leave it, and Chromium moves focus with the
+      // reader's cursor: remember what held focus to put it back.
+      await page.evaluate(() => { window.walkStart = document.activeElement as HTMLElement | null; });
       for (let step = 0; step < walkSteps; step++) items.push(await reader.previous());
       const back = items.length;
       for (let step = 0; step < walkSteps; step++) items.push(await reader.next());
@@ -162,9 +169,8 @@ async function readNotice(page: Page, info: TestInfo, locale: Locale, reader: Re
       // The walk leaves the reader's cursor where it began, on the focused button; a cursor resting on
       // the status line would hide its next change.
       await page.evaluate(() => {
-        const active = document.activeElement as HTMLElement | null;
-        active?.blur();
-        active?.focus();
+        (document.activeElement as HTMLElement | null)?.blur();
+        window.walkStart?.focus();
       });
       await wait(dry ? 0 : 2000);
       // The words are one item for the reader (the status line), not a second copy beside the visible line.
