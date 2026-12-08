@@ -149,3 +149,77 @@ test.describe('player that cannot open, in a browser without dynamic viewport un
     }
   });
 });
+
+test.describe('player page left while its app scripts download', () => {
+  test.use({ locale: 'ko-KR' });
+
+  /**
+   * Opens the player with its app scripts held, then leaves with `leave` while they are still downloading. The
+   * next page is held for `nextPageMs`, so the page being left stays on screen meanwhile. Returns what the page
+   * being left did: how many app scripts failed on it and whether it showed the failure state.
+   */
+  async function leaveWhileScriptsDownload(page: Page, leave: (page: Page) => Promise<unknown>, nextPageMs: number, { announceLeave = true } = {}) {
+    const record = { scriptErrors: 0, failureShown: false };
+    await page.exposeBinding('reportLeftPage', (_source, what: string) => {
+      if (what === 'script error') record.scriptErrors++;
+      else record.failureShown = true;
+    });
+    await page.addInitScript(announce => {
+      const report = (window as unknown as { reportLeftPage: (what: string) => void }).reportLeftPage;
+      if (!announce) {
+        // iPhone Safari sends the page nothing before it leaves: this listener comes before the page's own.
+        const silence = (event: Event) => event.stopImmediatePropagation();
+        addEventListener('beforeunload', silence);
+        (window as unknown as { navigation?: EventTarget }).navigation?.addEventListener('navigate', silence);
+      }
+      addEventListener('error', event => {
+        const target = event.target as HTMLScriptElement | null;
+        if (target?.tagName === 'SCRIPT' && target.src.includes('/_next/static/')) report('script error');
+      }, true);
+      let told = false;
+      new MutationObserver(() => {
+        const failure = document.getElementById('play-open-failed');
+        if (failure && !failure.hidden && !told) { told = true; report('failure shown'); }
+      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+    }, announceLeave);
+    let leaving = false;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route(APP_SCRIPTS, async route => {
+      if (!leaving) await held;
+      await route.continue().catch(() => {});
+    });
+    await page.route(url => url.pathname === '/play' || url.pathname === '/docs', async route => {
+      if (leaving && route.request().isNavigationRequest()) await new Promise(resolve => setTimeout(resolve, nextPageMs));
+      await route.continue().catch(() => {});
+    });
+    try {
+      await page.goto('/play', { waitUntil: 'commit' });
+      await expect(page.getByText(locales[0].loading, { exact: true })).toBeVisible();
+      leaving = true;
+      const started = Date.now();
+      await leave(page);
+      expect(Date.now() - started, 'the next page was held').toBeGreaterThanOrEqual(nextPageMs);
+    } finally {
+      release();
+    }
+    return record;
+  }
+
+  test('a reload never shows the failure state while the next page takes long', async ({ page, browserName }) => {
+    // Longer than the moment WebKit holds a failed script for: here the browser announced the leave.
+    const left = await leaveWhileScriptsDownload(page, p => p.reload({ waitUntil: 'commit' }), 8_000);
+    // Chromium keeps the page's downloads until the next page replaces it; WebKit and Firefox stop them.
+    if (browserName !== 'chromium') expect(left.scriptErrors, 'the leave stopped the app scripts').toBeGreaterThan(0);
+    expect(left.failureShown).toBe(false);
+    await expect(page.getByText(locales[0].loading, { exact: true })).toBeVisible();
+  });
+
+  test('a typed address never shows the failure state when the browser announces nothing, as on iPhone', async ({ page, browserName }) => {
+    test.skip(browserName !== 'webkit', 'only WebKit stops the downloads of a page that announced no leave');
+    const left = await leaveWhileScriptsDownload(page, p => p.goto('/docs', { waitUntil: 'commit' }), 3_000, { announceLeave: false });
+    expect(left.scriptErrors, 'the leave stopped the app scripts').toBeGreaterThan(0);
+    expect(left.failureShown).toBe(false);
+    await expect(page).toHaveURL(/\/docs$/);
+  });
+});
