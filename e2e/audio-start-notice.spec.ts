@@ -5,7 +5,7 @@ import { test, expect, expectAudioOutputRunning, installBrowserProbe, stateTimeo
 import { themeFile, themeSetting } from './saved-packs';
 import { longTone, openBasicWith } from './basic-pack';
 import { freezeClock, installAudioGate, notice, noticeAnnouncedTexts, noticeAnnouncements, openWithStoppedOutput, recordNoticeAnnouncements } from './audio-gate';
-import { lit } from './touch';
+import { chain2, lit } from './touch';
 import en from '../src/i18n/messages/en.json';
 import ko from '../src/i18n/messages/ko.json';
 
@@ -15,8 +15,12 @@ const gateCalls = (page: Page) => page.evaluate(() => window.audioGate.calls);
 const settle = (page: Page, outcome: 'resolve' | 'reject' | 'idle') => page.evaluate(o => window.audioGate.settle(o), outcome);
 
 declare global {
-  interface Window { releaseAudioResume?: () => void; silenceProbeReads: number }
+  interface Window { releaseAudioResume?: () => void; silenceProbeReads: number; recorded?: string[] }
 }
+
+/** basic.uni with a second chain, drawn as circle slots 9 and 10 of the right strip. */
+const TWO_CHAINS = 'title=Browser Test Pack\nproducerName=UniPad Tests\nbuttonX=8\nbuttonY=8\nchain=2\nsquareButton=true\n';
+const selectedChain = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).locator('div[style*="background-color"]');
 
 async function expectFreshOutput(page: Page) {
   await expect.poll(() => page.evaluate(() => window.browserProbe.audio.outputState() === 'running'
@@ -255,7 +259,14 @@ test.describe('audio start notice', () => {
     await openWithStoppedOutput(page, 'hold', async page => {
       // The pressed pad's own light, so a press shows whatever the pack's lights do.
       await page.getByRole('button', { name: 'Feedback', exact: true }).click();
-    });
+      // Recording and the trace keep what was heard, so they keep none of these presses.
+      await page.evaluate(() => {
+        window.recorded = [];
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { window.recorded!.push(text); } } });
+      });
+      await page.getByRole('button', { name: 'Rec', exact: true }).click();
+      await page.getByRole('button', { name: 'Trace', exact: true }).click();
+    }, { info: TWO_CHAINS });
     const before = await starts(page);
     await mode(page, 'Auto').dispatchEvent('click');
     await page.clock.runFor(300);
@@ -283,11 +294,29 @@ test.describe('audio start notice', () => {
     await expect.poll(() => lit(page)).toEqual([]);
     expect(await gateCalls(page), 'presses beside the indicator ask for nothing').toBe(1);
     expect(await starts(page), 'pads beside the indicator').toBe(before);
+    // The chains are held like the controls, from the keyboard, the Launchpad and the screen.
+    await page.keyboard.press('F2');
+    if (browserName === 'chromium') await page.evaluate(() => window.browserProbe.midi.emit([0xb0, 79, 100]));
+    await chain2(page).dispatchEvent('pointerdown');
+    await page.clock.runFor(50);
+    await expect(selectedChain(page, 'Chain 9')).toHaveCount(1);
+    await expect(selectedChain(page, 'Chain 10')).toHaveCount(0);
+    // The controls take no press either: the menu stays closed and recording goes on.
+    await page.getByRole('button', { name: 'Rec', exact: true }).click();
+    await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+    await page.clock.runFor(50);
+    await expectNotice(page, 'preparing');
+    await expect(page.getByRole('button', { name: 'Quit', exact: true })).toHaveCount(0);
+    await expect(page.locator('[data-trace-numbers]')).toHaveCount(0);
     // Once the output runs, none of those presses sounds late.
     await page.keyboard.press('Escape');
     await expect(notice(page)).toHaveCount(0);
     await settle(page, 'resolve');
     await expectNothingStarted(page, before, 2000);
+    await page.getByRole('button', { name: 'Rec', exact: true }).click();
+    const recorded = await page.evaluate(() => window.recorded!);
+    expect(recorded, 'one recording, stopped after the output ran').toHaveLength(1);
+    expect(recorded[0].split('\n').filter(line => !line.startsWith('d ')), 'its presses and chains').toEqual(['c 1']);
   });
 
   test('the status line announces each state once it holds, and is the only copy a reader meets', async ({ page }) => {

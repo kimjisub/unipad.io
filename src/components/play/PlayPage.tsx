@@ -90,6 +90,8 @@ const CIRCLE_ARRAY_SIZE = 32;
 // This is the minimum; the strip grows to the panel's rendered width (labels vary by locale).
 const CHROME_STRIP_WIDTH = 96;
 
+const stopPress = (e: { stopPropagation: () => void }) => e.stopPropagation();
+
 export function PlayPage() {
   const t = useTranslations('play.player');
   const tToast = useTranslations('play.toast');
@@ -1483,6 +1485,10 @@ export function PlayPage() {
       maxWidth={maxWidth} maxHeight={maxHeight} padsWidth={padsWidth} rem={rootFontSize} />
   );
   const audioStartTop = theme.customLogo && !optionPanelOpen ? 16 + 90 + 8 : 16;
+  // Beside the audio start indicator only the pads respond (lit, silent) and the chains are held (see
+  // useUniPadEngine's selectChain): the controls take no press, as their shortcuts take none, but keep
+  // focus, which a failure may move to Try again and closing hands back.
+  const heldBesideAudioStart = audioStartShown ? { onClickCapture: stopPress, onPointerDownCapture: stopPress } : undefined;
 
   // Hide UI mode: hides control panels, keeps pad grid and chain bars
   if (state.hideUI) {
@@ -1505,7 +1511,7 @@ export function PlayPage() {
           backgroundPosition: 'center',
           backgroundRepeat: 'no-repeat',
         }}
-        onClick={toggleHideUI}
+        onClick={audioStartShown ? undefined : toggleHideUI}
       >
         {audioStartShown && (
           // Its presses do not show the controls.
@@ -1521,6 +1527,7 @@ export function PlayPage() {
         )}
         {/* Menu button in hideUI mode */}
         <button
+          {...heldBesideAudioStart}
           className="absolute z-30 p-4 pointer-events-auto"
           style={{ bottom: '16px', right: '16px' }}
           onClick={(e) => { e.stopPropagation(); handleBack(); }}
@@ -1657,7 +1664,7 @@ export function PlayPage() {
       <h1 ref={playerTitleRef} tabIndex={-1} className="sr-only">{playMenuTitle(unipack.info.title)}</h1>
 
       {/* Top-left status indicators (minimal, Android-like) */}
-      <div className="absolute top-0 left-0 z-30 px-3 pt-2 pointer-events-none">
+      <div {...heldBesideAudioStart} className="absolute top-0 left-0 z-30 px-3 pt-2 pointer-events-none">
         <div className="flex items-center gap-2 pointer-events-auto">
           {state.midiConnected && (
             <button
@@ -1701,6 +1708,7 @@ export function PlayPage() {
           left strip so it cannot underlap the pad grid. */}
       {!optionPanelOpen && (
         <div
+          {...heldBesideAudioStart}
           className="absolute left-0 z-20 pointer-events-auto flex items-start justify-center overflow-y-auto"
           ref={observeChromeStrip}
           style={{

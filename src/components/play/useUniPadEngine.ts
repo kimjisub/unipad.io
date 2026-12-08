@@ -573,12 +573,14 @@ export function useUniPadEngine() {
     scheduleFlush();
   }, [refreshChain, scheduleFlush]);
 
+  /** The player's chain choice, from the screen, the keyboard or the Launchpad. While the audio start
+   *  indicator shows, it is held like every control but the pads. */
   const selectChain = useCallback((c: number) => {
     const unipack = unipackRef.current;
-    if (!unipack || !Number.isInteger(c) || c < 0 || c >= unipack.info.chain) return;
+    if (!unipack || !Number.isInteger(c) || c < 0 || c >= unipack.info.chain || audioStartShown()) return;
     soundEngineRef.current?.cancelPendingChainChanges();
     setChain(c);
-  }, [setChain]);
+  }, [setChain, audioStartShown]);
 
   const applyVolumeLevel = useCallback((level: number) => {
     const next = clampVolumeLevel(level);
@@ -631,7 +633,8 @@ export function useUniPadEngine() {
     const lr = ledRunnerRef.current;
     const cm = channelManagerRef.current;
 
-    // A press that plays nothing (beside the audio start indicator) completes no step either.
+    // A press that plays nothing (beside the audio start indicator) only lights: it completes no
+    // step, and it is neither recorded nor traced, so a recording never plays what was not heard.
     if (autoPlayRunnerRef.current?.stepMode && !interrupted && sounds) {
       autoPlayRunnerRef.current.stepPadPressed(x, y);
     }
@@ -640,9 +643,10 @@ export function useUniPadEngine() {
     if (input === AUTO_PLAY_INPUT) autoPlayPadsRef.current.add(`${x},${y}`);
     if (sounds) se?.soundOn(x, y, input);
     lr?.eventOn(x, y, eventAt, input);
-    recorderRef.current.recordOn(x, y);
+    // A recording keeps presses only (see Recorder.exportAsAutoPlay), so a release needs no such care.
+    if (sounds) recorderRef.current.recordOn(x, y);
 
-    if (traceLogRef.current) {
+    if (traceLogRef.current && sounds) {
       const chain = chainRef.current;
       const seq = traceLogSequenceRef.current[chain];
       if (seq) {
@@ -809,6 +813,8 @@ export function useUniPadEngine() {
       // Chain switching
       const chainIdx = getChainKey(e.key);
       if (!optionPanelOpen && chainIdx !== null && chainIdx < (unipackRef.current?.info.chain ?? 0)) {
+        // Held beside the audio start indicator (see selectChain), and the key keeps its browser default.
+        if (audioStartShown()) return;
         e.preventDefault();
         selectChain(chainIdx);
         return;

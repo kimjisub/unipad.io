@@ -84,7 +84,7 @@ export async function installAudioGate(page: Page) {
   });
 }
 
-/** The audio start indicator at the player's top left. */
+/** The audio start indicator in the free column right of the pads, under a theme's logo. */
 export const notice = (page: Page) => page.locator('[data-audio-start-notice]');
 
 /**
