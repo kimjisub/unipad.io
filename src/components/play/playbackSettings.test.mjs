@@ -48,7 +48,7 @@ function useTestEngine() {
     unipack: { keyLedExist: true, info: { buttonX: 8, buttonY: 8, chain: 2, title: 'Test pack', squareButton: true } } })) };
   const setVolumeLevel = React.useCallback(value => update('volumeLevel', value), [update]);
   const setWatermark = React.useCallback(value => update('watermark', value), [update]);
-  return { state, setVolumeLevel, setWatermark, setMidiProfile: noop, setMidiUiContext: noop, setKeyboardBlocked: noop };
+  return { state, setVolumeLevel, setWatermark, setMidiProfile: noop, setMidiUiContext: noop, setKeyboardBlocked: noop, setPlayerPadListener: noop };
 }
 stub('./useUniPadEngine.ts', { useUniPadEngine: useTestEngine });
 const { PlayPage } = require('./PlayPage.tsx');

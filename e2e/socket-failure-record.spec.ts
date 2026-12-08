@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { test, expect } from './browser';
-import { connectStore } from './database';
+import { connectStore, expectReceivedStoreCount } from './database';
 
 const RECORD = 'firebase:previous_websocket_failure';
 
@@ -15,7 +15,7 @@ async function noteRecordAtPageStart(page: Page) {
 
 const socketFailureRecord = (page: Page) => page.evaluate(key => localStorage.getItem(key), RECORD);
 
-const expectStoreCount = (page: Page) => expect(page.getByRole('button', { name: /^Store/ })).toContainText('42', { timeout: 15000 });
+const expectStoreCount = (page: Page) => expectReceivedStoreCount(page, 42);
 
 test('a working socket closed by the page leaving does not slow the next visit', async ({ page, context }) => {
   await connectStore(context);
@@ -26,8 +26,12 @@ test('a working socket closed by the page leaving does not slow the next visit',
 
   // Stands for Firefox closing the socket between beforeunload and pagehide, which makes the SDK
   // reconnect and write the record. This listener runs after the app's, which is already in place.
+  // The kept count goes with it, so the count checked after the reload is that visit's own.
   await page.evaluate(key => {
-    window.addEventListener('beforeunload', () => localStorage.setItem(key, 'true'));
+    window.addEventListener('beforeunload', () => {
+      localStorage.setItem(key, 'true');
+      localStorage.removeItem('store_count_cache_v1');
+    });
   }, RECORD);
   await page.reload();
 

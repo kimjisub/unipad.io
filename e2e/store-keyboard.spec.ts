@@ -1,6 +1,7 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { test, expect, stateTimeout } from './browser';
 import { connectStore } from './database';
+import { markFirstPlayDone } from './saved-packs';
 
 // The store sorts by download count, most first.
 const PACKS = ['First', 'Second', 'Third'].map((title, i) => ({
@@ -19,9 +20,9 @@ const search = (page: Page) => store(page).getByRole('textbox');
 
 async function openStore(page: Page, context: BrowserContext) {
   const database = await connectStore(context, PACKS.length, Object.fromEntries(PACKS.map((pack) => [pack.code, pack])));
-  await page.goto('/play');
+  await markFirstPlayDone(page);
   await database.publish(PACKS.length);
-  await page.getByRole('button', { name: /^Store/ }).first().click();
+  await page.getByRole('button', { name: 'Get a pack', exact: true }).click();
   await expect(store(page).getByRole('option')).toHaveCount(PACKS.length, { timeout: stateTimeout });
   await expect(search(page)).toBeFocused({ timeout: stateTimeout });
 }
