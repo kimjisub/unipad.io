@@ -47,8 +47,7 @@ test('the app guide link opens a readable Korean get-started page', async ({ pag
   const intro = 'UniPad를 설치하고 첫 유니팩을 연주해 보세요.';
   await expect(page.getByRole('heading', { level: 1, name: '시작하기' })).toBeVisible();
   await expect(page.getByText(intro)).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2, name: 'UniPad 받기' })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2, name: '첫 팩 연주하기' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(GET_STARTED_SECTIONS.ko);
 
   const main = page.locator('main');
   expect(await main.innerText(), 'replacement characters in the page text').not.toContain('�');
@@ -58,6 +57,49 @@ test('the app guide link opens a readable Korean get-started page', async ({ pag
   );
   expect(boxes, 'Korean text drawn as missing-glyph boxes').toEqual([]);
 });
+
+// Playing a first pack comes first; getting the app, making packs and updating follow it.
+const GET_STARTED_SECTIONS = {
+  ko: ['첫 팩 연주하기', 'UniPad 받기', '직접 팩을 만들고 싶다면', '버전 확인과 업데이트', '그래도 막히면'],
+  en: ['Play your first pack', 'Get UniPad', 'Want to make your own pack?', 'Check your version and update', 'Still stuck?'],
+};
+
+test.describe('English get-started page', () => {
+  test.use({ locale: 'en-US' });
+
+  test('lists its sections in the same order as the Korean page', async ({ page }) => {
+    await page.goto('/docs/get-started');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(GET_STARTED_SECTIONS.en);
+  });
+});
+
+/** The documentation and notice lists open with their title followed directly by the content. */
+for (const { language, docs, guide, notices } of [
+  { language: 'ko', docs: '문서', guide: '사용 안내', notices: '공지사항' },
+  { language: 'en', docs: 'Documentation', guide: 'User Guide', notices: 'Notices' },
+]) {
+  test.describe(`${language} lists without a subtitle`, () => {
+    test.use({ locale: language === 'ko' ? 'ko-KR' : 'en-US' });
+
+    test('the documentation home goes from its title straight to the cards', async ({ page }) => {
+      await page.goto('/docs');
+      const main = page.locator('main');
+      await expect(main.getByRole('heading', { level: 1, name: docs })).toBeVisible();
+      await expect(main.locator('h1 + *')).toHaveClass(/grid/);
+      const guideCard = main.locator('section').filter({ has: page.getByRole('heading', { level: 2, name: guide }) });
+      await expect(guideCard.locator('p')).toHaveCount(0);
+      await expect(guideCard.getByRole('link')).toHaveCount(6);
+    });
+
+    test('the notice list goes from its title straight to the notices', async ({ page }) => {
+      await page.goto('/notices');
+      const main = page.locator('main');
+      await expect(main.getByRole('heading', { level: 1, name: notices })).toBeVisible();
+      await expect(main.locator('h1 + *').getByRole('link').first()).toBeVisible();
+    });
+  });
+}
 
 const notePages = {
   guide: 5, theme: 8, 'unipack/sounds': 5, 'unipack/info': 5, 'unipack/key-led': 2,

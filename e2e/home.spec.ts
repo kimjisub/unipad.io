@@ -8,8 +8,8 @@ const GOOGLE_PLAY_URL = 'https://play.google.com/store/apps/details?id=com.kimji
 const APP_STORE_URL = 'https://apps.apple.com/app/id6760479102';
 
 const locales = [
-  { locale: 'ko', path: '/', title: '어디서든 켜지는 나만의 Launchpad', play: '웹에서 바로 플레이', guide: '처음이신가요? 시작 안내 보기', menu: '메뉴 열기', closeMenu: '메뉴 닫기', guideHeading: 'UniPad 받기' },
-  { locale: 'en', path: '/en', title: 'Your Launchpad, anywhere.', play: 'Play on Web', guide: 'New here? Read the getting-started guide', menu: 'Open menu', closeMenu: 'Close menu', guideHeading: 'Get UniPad' },
+  { locale: 'ko', path: '/', title: '어디서든 켜지는 나만의 Launchpad', play: '웹에서 바로 플레이', guide: '처음이신가요? 시작 안내 보기', menu: '메뉴 열기', closeMenu: '메뉴 닫기', guideHeading: '첫 팩 연주하기' },
+  { locale: 'en', path: '/en', title: 'Your Launchpad, anywhere.', play: 'Play on Web', guide: 'New here? Read the getting-started guide', menu: 'Open menu', closeMenu: 'Close menu', guideHeading: 'Play your first pack' },
 ] as const;
 
 /** Phone sizes come from the design measurements; 768 and 820 are the common tablet widths. */

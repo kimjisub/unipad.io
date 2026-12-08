@@ -241,7 +241,7 @@ const TopBar: React.FC = () => {
 					animate={{ opacity: 1, y: 0 }}
 					exit={{ opacity: 0, y: -8 }}
 					transition={{ duration: 0.2, ease: 'easeOut' }}
-					className="fixed inset-x-0 top-14 z-40 md:[@media(min-width:28em)]:hidden max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-b border-border bg-background"
+					className="fixed inset-x-0 top-14 z-40 md:[@media(min-width:28em)]:hidden max-h-[calc(100vh-3.5rem)] supports-[height:100dvh]:max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-b border-border bg-background"
 				>
 					<div className="max-w-6xl mx-auto px-5 md:px-8 py-4 flex flex-col gap-3">
 						{links.map((link) => (

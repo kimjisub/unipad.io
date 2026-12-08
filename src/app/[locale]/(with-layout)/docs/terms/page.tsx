@@ -37,10 +37,7 @@ export default async function TermsPage({
         {t('title')}
       </Link>
 
-      <h1 className="text-3xl md:text-4xl font-bold mb-4">{t('terms.title')}</h1>
-      <p className="text-muted-foreground mb-12 max-w-2xl">
-        {t('terms.intro')}
-      </p>
+      <h1 className="text-3xl md:text-4xl font-bold mb-12">{t('terms.title')}</h1>
 
       <div className="grid gap-4">
         {termPages.map((page) => (
@@ -56,7 +53,9 @@ export default async function TermsPage({
               <h2 className="font-semibold text-foreground group-hover:text-accent transition-colors">
                 {t(`terms.${page.key}.title`)}
               </h2>
-              <p className="text-sm text-muted-foreground">{t(`terms.${page.key}.description`)}</p>
+              {page.key === 'privacy' && (
+                <p className="text-sm text-muted-foreground">{t('terms.privacy.effectiveDate')}</p>
+              )}
             </div>
           </Link>
         ))}
