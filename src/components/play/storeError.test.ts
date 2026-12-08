@@ -26,6 +26,9 @@ const failures: Array<[string, unknown, string, string]> = [
   ['another HTTP status', new StoreDownloadError('http_other', 'Store download failed (HTTP 418).'), '받지 못했어요', 'Download failed'],
   ['an untyped server error', new Error('Store download failed (HTTP 502).'), '스토어 서버에 문제가 있어요', 'Store server error'],
   ['an untyped network error', new Error('Network error while downloading store item'), '연결하지 못했어요', "Couldn't connect"],
+  ['a Firefox fetch failure', new TypeError('NetworkError when attempting to fetch resource.'), '연결하지 못했어요', "Couldn't connect"],
+  ['a Safari fetch failure', new TypeError('Load failed'), '연결하지 못했어요', "Couldn't connect"],
+  ['an unreadable JSON reply', new SyntaxError('JSON.parse: unexpected character at line 1 column 1 of the JSON data'), '받지 못했어요', 'Download failed'],
   ['anything else', 'something else', '받지 못했어요', 'Download failed'],
 ];
 

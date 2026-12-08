@@ -41,12 +41,14 @@ function toastKeyFor(error: unknown, raw: string): StoreErrorToastKey {
     case 'storage': return 'downloadFailed';
     case 'other': break;
   }
-  // An error without a type is read from its message.
-  if (/timed out|Network error|Failed to fetch/i.test(raw)) return 'downloadConnectionFailed';
+  // An error without a type is read from its message: Chrome, Firefox and Safari each
+  // word a failed fetch differently.
+  if (/timed out|Network error|Failed to fetch|NetworkError|\bLoad failed/i.test(raw)) return 'downloadConnectionFailed';
   if (/HTTP 403|Host not allowed/i.test(raw)) return 'packBlocked';
   if (/HTTP 404/i.test(raw)) return 'packNotFound';
   if (/HTTP 5\d\d/i.test(raw)) return 'storeServerError';
-  if (/Invalid UniPack|parse/i.test(raw)) return 'notPackFile';
+  // A pack that cannot be read arrives typed; a bare "parse" is more often a JSON reply.
+  if (/Invalid UniPack/i.test(raw)) return 'notPackFile';
   return 'downloadFailed';
 }
 
