@@ -12,6 +12,7 @@ import { useWindowKeyDown } from '@/hooks/useWindowKeyDown';
 import { useModalKeyboard } from '@/hooks/useModalKeyboard';
 import { listboxTargetIndex, targetHandlesOwnKeys } from './listboxNavigation';
 import { isSearchShortcut, isTextEntryTarget } from './keyboardShortcuts';
+import { FULL_SCREEN_HEIGHT } from './screenHeight';
 
 interface MainScreenProps {
   savedPacks: StoredUniPack[];
@@ -261,7 +262,7 @@ export function MainScreen({
   };
 
   return (
-    <div className="h-screen supports-[height:100dvh]:h-dvh flex flex-col md:flex-row bg-[var(--background)] text-white overflow-hidden relative">
+    <div className={`${FULL_SCREEN_HEIGHT} flex flex-col md:flex-row bg-[var(--background)] text-white overflow-hidden relative`}>
       {/* Ambient radial glows (brand style). Clipped here, not only by the screen below: glows past
           the screen's bottom give it scroll room, and Firefox then shifts the whole screen up when
           it brings a selected row into view, leaving the top cut off with no way to scroll back. */}

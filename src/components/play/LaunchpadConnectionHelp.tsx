@@ -86,7 +86,7 @@ export function LaunchpadConnectionHelp({ requestedProfile, modelLabel, returnFo
   return (
     <div ref={layerRef} className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4">
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-model`} onKeyDown={event => event.stopPropagation()}
-        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-white/10 bg-[#151c28] text-white shadow-2xl">
+        className="flex max-h-[calc(var(--visible-height,100vh)-2rem)] supports-[height:100dvh]:max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-white/10 bg-[#151c28] text-white shadow-2xl">
         <div className="shrink-0 border-b border-white/10 p-4">
           <div className="flex items-start justify-between gap-3">
             <h2 id={`${id}-title`} className="min-w-0 text-sm font-semibold">{t('title')}</h2>
