@@ -346,12 +346,21 @@ for (const language of ['ko', 'en']) {
 
     test('a browser without popover support reads the inline fallback', async ({ page }) => {
       let replaced = false;
-      await page.route('**/*.css*', async route => {
-        const response = await route.fetch();
-        const css = await response.text();
-        const fallback = css.replace(/@supports\s*selector\(:popover-open\)/g, '@supports (unknown-popover-capability: yes)');
-        replaced ||= fallback !== css;
-        await route.fulfill({ response, body: fallback });
+      let checked = false;
+      const replacing = new Set<Promise<void>>();
+      await page.route('**/*.css*', route => {
+        // WebKit requests the same stylesheets again when the page prefetches its links. Once the
+        // checks are done, those pass through unchanged, so no fetch outlives the closed context.
+        if (checked) return route.fallback();
+        const replace = (async () => {
+          const response = await route.fetch();
+          const css = await response.text();
+          const fallback = css.replace(/@supports\s*selector\(:popover-open\)/g, '@supports (unknown-popover-capability: yes)');
+          replaced ||= fallback !== css;
+          await route.fulfill({ response, body: fallback });
+        })();
+        replacing.add(replace);
+        return replace;
       });
       await page.goto('/docs/unipack/sounds');
       expect(replaced).toBe(true);
@@ -361,6 +370,9 @@ for (const language of ['ko', 'en']) {
       await expect(panel).toBeVisible();
       await expect(panel).toContainText('4.4.0');
       await expect(page.locator('main button[popovertarget]').first()).toBeHidden();
+      // Removing the handler instead would hand a stylesheet still being replaced to the next handler.
+      checked = true;
+      await Promise.all(replacing);
     });
   });
 }
