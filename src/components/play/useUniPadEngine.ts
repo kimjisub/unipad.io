@@ -634,8 +634,9 @@ export function useUniPadEngine() {
     const cm = channelManagerRef.current;
 
     // A press that plays nothing (beside the audio start indicator) only lights: it completes no
-    // step, its lights change no chain, and it is neither recorded nor traced, so a recording never
-    // plays what was not heard.
+    // step, its lights change no chain, it moves neither the pad's sound nor its light on to the
+    // next (they stay a pair), and it is neither recorded nor traced, so a recording never plays
+    // what was not heard.
     if (autoPlayRunnerRef.current?.stepMode && !interrupted && sounds) {
       autoPlayRunnerRef.current.stepPadPressed(x, y);
     }
