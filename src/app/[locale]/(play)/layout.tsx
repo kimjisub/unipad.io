@@ -58,7 +58,9 @@ export default async function PlayLayout({
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-        {/* Before the app's scripts, so it sees any of them fail to download. */}
+        {/* React places this after the app's script tags in the head. It still sees any of them fail
+            to download: their error events are dispatched only after the parser has read this
+            short head, by which time the listener is in place. */}
         <script dangerouslySetInnerHTML={{ __html: playOpenWatchdogSource() }} />
       </head>
       <body className="font-sans bg-background text-foreground antialiased">

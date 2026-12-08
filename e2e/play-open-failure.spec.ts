@@ -124,3 +124,33 @@ for (const l of locales) {
     });
   });
 }
+
+test.describe('player that cannot open, in a browser without dynamic viewport units', () => {
+  test.use({ locale: 'ko-KR', viewport: { width: 390, height: 844 } });
+
+  test('keeps the failure state in the middle of the screen', async ({ page }, info) => {
+    // As in viewport-units.spec.ts: Chrome before 108 drops `height: 100dvh` and fails
+    // `@supports (height: 100dvh)`; renaming the unit makes this browser do the same.
+    let renamed = 0;
+    await page.route(/\.css(\?|$)/, async route => {
+      const response = await route.fetch();
+      const css = await response.text();
+      renamed += css.split('dvh').length - 1;
+      await route.fulfill({ response, body: css.replaceAll('dvh', 'unknown-dvh') });
+    });
+    await page.route(APP_SCRIPTS, route => route.abort());
+    await page.goto('/play', { waitUntil: 'commit' });
+    const failure = page.locator('#play-open-failed');
+    await expect(page.getByText(locales[0].failed, { exact: true })).toBeVisible({ timeout: 8_000 });
+    try {
+      expect(renamed).toBeGreaterThan(0);
+      const box = await failure.boundingBox();
+      expect(box).not.toBeNull();
+      const middle = box!.y + box!.height / 2;
+      expect(Math.abs(middle - 844 / 2), `failure state middle at ${middle}px`).toBeLessThan(2);
+      expect(Math.abs(box!.x + box!.width / 2 - 390 / 2)).toBeLessThan(2);
+    } finally {
+      await info.attach('player-open-failed-without-dvh', { body: await page.screenshot(), contentType: 'image/png' });
+    }
+  });
+});
