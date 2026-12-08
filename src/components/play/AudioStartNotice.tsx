@@ -116,15 +116,16 @@ export function AudioStartNotice({ notice, onRetry, onCancel, returnFocusTarget,
         <span aria-hidden="true" style={{ gridArea: 'line' }} className={`min-w-0 [overflow-wrap:anywhere] [word-break:keep-all] ${narrow ? 'px-3' : 'ml-2 mt-3 pr-4'}`}>{words}</span>
       )}
       {!pending && (
-        // 44 px tall to press; the filled part is drawn smaller inside. Stacked, its filled part starts 12 px
-        // in, as the icon and the line do, and ends 12 px above the bottom edge.
+        // 44 px tall to press; the filled part is drawn smaller inside, 6 px from the button's top and bottom
+        // even when large text wraps its words. Stacked, it starts 12 px in, as the icon and the line do, and
+        // ends 12 px above the bottom edge.
         <button ref={retryRef} type="button" style={{ gridArea: 'retry' }}
           onClick={() => {
             // Try again gives way to preparing: focus moves to the close button, which stays.
             closeRef.current?.focus({ preventScroll: true });
             onRetry();
           }}
-          className={`group flex min-h-11 min-w-11 items-center rounded-full px-1 outline-none ${narrow ? 'mb-1.5 ml-2 justify-self-start' : 'justify-self-end'}`}>
+          className={`group flex min-h-11 min-w-11 items-center rounded-full px-1 py-1.5 outline-none ${narrow ? 'mb-1.5 ml-2 justify-self-start' : 'justify-self-end'}`}>
           {/* Its words wrap only where large text leaves no wider column. */}
           <span className="flex min-h-8 items-center rounded-full bg-[#ff8f00] px-3 py-1 text-center font-semibold text-[#17120b] group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-white">
             {t('retry')}
