@@ -51,7 +51,7 @@ function LaunchpadSettingsContent({
     <>
       <div className="fixed inset-0 z-[85]" role="dialog" aria-modal="true" aria-label={t('title')} inert={helpOpen} aria-hidden={helpOpen || undefined}>
         <div className="absolute inset-0 bg-black/70" onClick={onClose} />
-        <div className="absolute inset-x-4 top-12 mx-auto max-h-[calc(100dvh-4rem)] max-w-md overflow-y-auto rounded-xl border border-white/10 bg-[#151c28] p-4 shadow-2xl">
+        <div className="absolute inset-x-4 top-12 mx-auto max-h-[calc(var(--visible-height,100vh)-4rem)] supports-[height:100dvh]:max-h-[calc(100dvh-4rem)] max-w-md overflow-y-auto rounded-xl border border-white/10 bg-[#151c28] p-4 shadow-2xl">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-white">{t('title')}</h3>
             <button className="text-xs text-white/60 hover:text-white/80" onClick={onClose}>{tCommon('close')}</button>

@@ -59,6 +59,8 @@ import type { MidiConnectResult } from '@/lib/unipack/MidiConnection';
 import { hasZipEndRecord } from '@/lib/unipack/zipPreflight';
 import { logAnalyticsEvent } from '@/lib/analytics/logAnalyticsEvent';
 import { sendHeldPress, tabStorage } from '@/lib/analytics/homeStartClicks';
+import { useVisibleHeightFallback } from '@/hooks/useVisibleHeightFallback';
+import { FULL_SCREEN_HEIGHT } from './screenHeight';
 
 // A previous page can still have an IndexedDB write in flight after navigation. Keep successful
 // pack records in order across page instances as well as across opens on the same page.
@@ -92,6 +94,7 @@ export function PlayPage() {
   const tToast = useTranslations('play.toast');
   const tCommon = useTranslations('play.common');
   const tStore = useTranslations('play.store');
+  useVisibleHeightFallback();
   const {
     state,
     loadUniPack,
@@ -1210,7 +1213,7 @@ export function PlayPage() {
   // Loading spinner
   if (restoringFromStorage) {
     return (
-      <div className="h-screen supports-[height:100dvh]:h-dvh flex flex-col items-center justify-center gap-4 bg-black text-white">
+      <div className={`${FULL_SCREEN_HEIGHT} flex flex-col items-center justify-center gap-4 bg-black text-white`}>
         <div className="w-8 h-8 border-2 border-white/20 border-t-white/60 rounded-full animate-spin" />
         <p className="text-white/40 text-sm">{tCommon('loading')}</p>
       </div>
@@ -1295,7 +1298,7 @@ export function PlayPage() {
   // Loading screen (Android style: semi-transparent overlay with cyan progress)
   if (state.loading) {
     return (
-      <div className="h-screen supports-[height:100dvh]:h-dvh flex items-center justify-center bg-black text-white">
+      <div className={`${FULL_SCREEN_HEIGHT} flex items-center justify-center bg-black text-white`}>
         <div className="bg-black/60 rounded-2xl px-6 py-5 w-[280px] flex flex-col items-center gap-3">
           {loadingPackTitle && (
             <p className="text-xs text-white/50 truncate max-w-full">{loadingPackTitle}</p>
@@ -1414,7 +1417,7 @@ export function PlayPage() {
       <>
       <div
         inert={audioStartShown}
-        className="h-screen supports-[height:100dvh]:h-dvh flex items-center justify-center overflow-hidden"
+        className={`${FULL_SCREEN_HEIGHT} flex items-center justify-center overflow-hidden`}
         style={{
           backgroundColor: '#000000',
           backgroundImage: theme.playbg ? `url(${theme.playbg})` : undefined,
@@ -1549,7 +1552,7 @@ export function PlayPage() {
       inert={audioStartShown}
       onClickCapture={(e) => { clickedButtonRef.current = (e.target as Element).closest('button'); }}
       onClick={() => { clickedButtonRef.current = null; }}
-      className="relative h-screen supports-[height:100dvh]:h-dvh text-white overflow-hidden animate-[fadeIn_300ms_ease-out]"
+      className={`relative ${FULL_SCREEN_HEIGHT} text-white overflow-hidden animate-[fadeIn_300ms_ease-out]`}
       style={{
         backgroundColor: '#000000',
         backgroundImage: theme.playbg ? `url(${theme.playbg})` : undefined,

@@ -75,7 +75,7 @@ export function AudioStartNotice({ notice, onRetry, onCancel, returnFocusTarget 
     // The backdrop takes presses outside the notice: they neither close it nor reach the player.
     <div ref={layerRef} className="fixed inset-0 flex items-center justify-center bg-black/[0.64]" data-audio-start-notice={notice.phase}>
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-body`}
-        className="flex max-h-[calc(100dvh-32px)] w-[min(420px,calc(100vw-32px))] flex-col overflow-hidden rounded-[20px] border border-[#414147] bg-[#1b1b1f] text-[1rem] text-[#f4f4f5] shadow-[0_24px_80px_#0009] [container-type:inline-size] max-[360px]:rounded-[16px]">
+        className="flex max-h-[calc(var(--visible-height,100vh)-32px)] supports-[height:100dvh]:max-h-[calc(100dvh-32px)] w-[min(420px,calc(100vw-32px))] flex-col overflow-hidden rounded-[20px] border border-[#414147] bg-[#1b1b1f] text-[1rem] text-[#f4f4f5] shadow-[0_24px_80px_#0009] [container-type:inline-size] max-[360px]:rounded-[16px]">
         <div ref={copyRef} className="min-h-0 overflow-auto overscroll-contain px-[28px] pt-[28px] [@container(max-width:20em)]:px-[20px] [@container(max-width:20em)]:pt-[20px] [@media(max-height:420px)]:pt-[20px]">
           <div aria-hidden="true" className="mb-[18px] flex h-[44px] w-[44px] items-center justify-center rounded-[12px] bg-[#ff8f0014] text-[#ff8f00] [@container(max-width:16em)]:hidden [@media(max-height:420px)]:hidden">
             <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
