@@ -20,6 +20,7 @@ import { SoundLoadNotice } from './SoundLoadNotice';
 import { AudioStartNotice } from './AudioStartNotice';
 import { playMenuTitle } from './packTitle';
 import { PlayToast } from './PlayToast';
+import { markPlayStarted, PLAY_OPEN_FAILED_ID, PLAY_OPEN_RETRY_ATTRIBUTE, PLAY_OPENING_ID } from './playOpenWatchdog';
 import { toastDurationMs } from './toastDuration';
 import { allSoundsFailed, type SoundLoadReport } from '@/lib/unipack/soundLoading';
 import { fitPadUnit, padGroupOffsetX } from './padGroupOffset';
@@ -206,6 +207,8 @@ export function PlayPage() {
   const retryPackIdRef = useRef<string | null>(null);
   const [dismissedSoundReport, setDismissedSoundReport] = useState<SoundLoadReport | null>(null);
   const [soundDetailsOpen, setSoundDetailsOpen] = useState(false);
+  // From here on the loading screen never turns into "couldn't open the player".
+  useEffect(() => { markPlayStarted(); }, []);
   useEffect(() => {
     const revisionRef = packOpenRevisionRef;
     return () => { revisionRef.current++; };
@@ -1210,12 +1213,29 @@ export function PlayPage() {
     />
   );
 
-  // Loading spinner
+  // Loading spinner. The failure state beside it is shown by the page's head script
+  // (playOpenWatchdog) when the app's scripts never start; React leaves both as sent.
   if (restoringFromStorage) {
     return (
-      <div className="h-dvh flex flex-col items-center justify-center gap-4 bg-black text-white">
-        <div className="w-8 h-8 border-2 border-white/20 border-t-white/60 rounded-full animate-spin" />
-        <p className="text-white/40 text-sm">{tCommon('loading')}</p>
+      <div className="h-dvh flex flex-col items-center justify-center bg-black text-white">
+        <div id={PLAY_OPENING_ID} suppressHydrationWarning>
+          <div className="flex flex-col items-center gap-4">
+            <div className="w-8 h-8 border-2 border-white/20 border-t-white/60 rounded-full animate-spin" />
+            <p className="text-white/40 text-sm">{tCommon('loading')}</p>
+          </div>
+        </div>
+        <div id={PLAY_OPEN_FAILED_ID} hidden suppressHydrationWarning>
+          <div className="flex flex-col items-center gap-4 px-6 text-center">
+            <p className="text-white/80 text-[0.9375rem]">{tCommon('openFailed')}</p>
+            <button
+              type="button"
+              {...{ [PLAY_OPEN_RETRY_ATTRIBUTE]: '' }}
+              className="min-h-[48px] rounded-[10px] border border-[#ff8f00] bg-[#ff8f00] px-[20px] py-[11px] text-[0.9375rem] font-[650] leading-[1.4] text-[#17120b]"
+            >
+              {tCommon('retry')}
+            </button>
+          </div>
+        </div>
       </div>
     );
   }

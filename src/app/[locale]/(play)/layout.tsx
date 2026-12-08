@@ -8,6 +8,7 @@ import { getMessages, getTranslations, setRequestLocale } from 'next-intl/server
 import '../../globals.css';
 import { Analytics } from '@vercel/analytics/next';
 import { FirebaseAnalytics } from '@/components/FirebaseAnalytics';
+import { playOpenWatchdogSource } from '@/components/play/playOpenWatchdog';
 import { routing } from '@/i18n/routing';
 
 // Must match the latin file declared for Inter in globals.css.
@@ -57,6 +58,8 @@ export default async function PlayLayout({
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+        {/* Before the app's scripts, so it sees any of them fail to download. */}
+        <script dangerouslySetInnerHTML={{ __html: playOpenWatchdogSource() }} />
       </head>
       <body className="font-sans bg-background text-foreground antialiased">
         <NextIntlClientProvider locale={locale} messages={{ play: messages.play }}>

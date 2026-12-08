@@ -1,0 +1,126 @@
+import type { Page } from '@playwright/test';
+import { test, expect } from './browser';
+import { seedSavedPacks } from './saved-packs';
+
+const APP_SCRIPTS = '**/_next/static/**/*.js';
+
+const locales = [
+  { browserLocale: 'ko-KR', lang: 'ko', loading: '불러오는 중...', failed: '연주 화면을 열지 못했어요', retry: '다시 시도' },
+  { browserLocale: 'en-US', lang: 'en', loading: 'Loading...', failed: "Couldn't open the player", retry: 'Retry' },
+];
+
+/** Records, from before the page's first byte, whether the failure state was ever shown. */
+async function watchFailureState(page: Page) {
+  await page.addInitScript(() => {
+    const record = window as unknown as { failureShown?: boolean };
+    record.failureShown = false;
+    const check = () => {
+      const failure = document.getElementById('play-open-failed');
+      if (failure && !failure.hidden) record.failureShown = true;
+    };
+    new MutationObserver(check).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+  });
+  return () => page.evaluate(() => (window as unknown as { failureShown?: boolean }).failureShown);
+}
+
+for (const l of locales) {
+  test.describe(`${l.lang} player that cannot open`, () => {
+    test.use({ locale: l.browserLocale });
+
+    test('shows the failure state within 8 s when the app scripts fail to download, and Retry reloads', async ({ page, browserName }) => {
+      await page.route(APP_SCRIPTS, route => route.abort());
+      const started = Date.now();
+      await page.goto('/play', { waitUntil: 'commit' });
+      const failure = page.getByText(l.failed, { exact: true });
+      await expect(failure).toBeVisible({ timeout: 8_000 });
+      expect(Date.now() - started).toBeLessThan(8_000);
+      await expect(page.getByText(l.loading, { exact: true })).toBeHidden();
+      const retry = page.getByRole('button', { name: l.retry, exact: true });
+      await expect(retry).toBeVisible();
+
+      // Retry is the page's own reload, done by the page's head script alone.
+      await page.unroute(APP_SCRIPTS);
+      await page.evaluate(() => Object.assign(window, { beforeRetry: true }));
+      await Promise.all([page.waitForEvent('framenavigated'), retry.click()]);
+      await expect.poll(() => page.evaluate(() => [
+        (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type,
+        'beforeRetry' in window,
+      ])).toEqual(['reload', false]);
+      // Playwright's WebKit keeps the aborted chunk for later loads in the same tab (a reload
+      // or another address there fails the same way; a new tab opens the player), so only
+      // Chromium and Firefox show the player coming back.
+      if (browserName === 'webkit') return;
+      await expect(page.locator('#play-opening')).toHaveCount(0, { timeout: 20_000 });
+      await expect(failure).toHaveCount(0);
+    });
+
+    test('shows the failure state when the app has not started 30 s after the page arrived', async ({ page }) => {
+      await page.clock.install();
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      await page.route(APP_SCRIPTS, async route => { await held; await route.continue().catch(() => {}); });
+      try {
+        await page.goto('/play', { waitUntil: 'commit' });
+        await expect(page.getByText(l.loading, { exact: true })).toBeVisible();
+        await page.clock.runFor(29_000);
+        await expect(page.getByText(l.loading, { exact: true })).toBeVisible();
+        await page.clock.runFor(1_000);
+        await expect(page.getByText(l.failed, { exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: l.retry, exact: true })).toBeVisible();
+      } finally {
+        release();
+      }
+    });
+
+    test('never shows the failure state while slow app scripts start the player', async ({ page }) => {
+      const failureShown = await watchFailureState(page);
+      await page.route(APP_SCRIPTS, async route => {
+        await new Promise(resolve => setTimeout(resolve, 6_000));
+        await route.continue().catch(() => {});
+      });
+      const started = Date.now();
+      await page.goto('/play', { waitUntil: 'commit' });
+      const loading = page.getByText(l.loading, { exact: true });
+      await expect(loading).toBeVisible();
+      await expect(loading).toBeHidden({ timeout: 30_000 });
+      expect(Date.now() - started, 'the scripts were held').toBeGreaterThanOrEqual(6_000);
+      await expect(page.locator('#play-opening')).toHaveCount(0);
+      expect(await failureShown()).toBe(false);
+    });
+
+    test('never shows the failure state once the player has started, however long reading saved packs takes', async ({ page }) => {
+      await page.goto('/play');
+      await seedSavedPacks(page, [{ id: 'saved', title: 'Browser Test Pack', producerName: 'UniPad Tests', addedAt: 1 }]);
+      const failureShown = await watchFailureState(page);
+      // A write transaction over every pack store, kept open until released, holds the
+      // player's first read of its saved packs, so it stays on "Loading..." after starting.
+      await page.addInitScript(() => {
+        let released = false;
+        Object.assign(window, { releaseStorage: () => { released = true; } });
+        const request = indexedDB.open('unipad');
+        request.onsuccess = () => {
+          const db = request.result;
+          const names = [...db.objectStoreNames];
+          const transaction = db.transaction(names, 'readwrite');
+          const store = transaction.objectStore(names[0]);
+          const spin = () => { if (!released) store.count().onsuccess = spin; };
+          spin();
+          transaction.oncomplete = () => db.close();
+        };
+      });
+      await page.clock.install();
+      await page.reload();
+      const opening = page.locator('#play-opening');
+      // The loading screen has been taken over by the app: React has hydrated it.
+      await expect.poll(() => opening.evaluate(node => Object.keys(node).some(key => key.startsWith('__react')))).toBe(true);
+      // Well past the 30 s limit while the saved packs are still being read.
+      await page.clock.runFor(60_000);
+      await expect(page.getByText(l.loading, { exact: true })).toBeVisible();
+      expect(await failureShown()).toBe(false);
+      await page.evaluate(() => (window as unknown as { releaseStorage: () => void }).releaseStorage());
+      await expect(page.getByRole('option')).toHaveCount(1);
+      await expect(page.getByText(l.failed, { exact: true })).toHaveCount(0);
+      expect(await failureShown()).toBe(false);
+    });
+  });
+}
