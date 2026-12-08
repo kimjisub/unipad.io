@@ -19,7 +19,7 @@ import { PackErrorDialog } from './PackErrorDialog';
 import { SoundLoadNotice } from './SoundLoadNotice';
 import { AudioStartNotice } from './AudioStartNotice';
 import { playMenuTitle } from './packTitle';
-import { PlayToast } from './PlayToast';
+import { PlayToast, type PlayToastAction, type PlayToastNotice } from './PlayToast';
 import { markPlayStarted, PLAY_OPEN_FAILED_ID, PLAY_OPEN_RETRY_ATTRIBUTE, PLAY_OPENING_ID } from './playOpenWatchdog';
 import { toastDurationMs } from './toastDuration';
 import { allSoundsFailed, type SoundLoadReport } from '@/lib/unipack/soundLoading';
@@ -156,7 +156,7 @@ export function PlayPage() {
   const [storeCount, setStoreCount] = useState(0);
   const [hasStoreUpdate, setHasStoreUpdate] = useState(false);
   const storeVisitedRef = useRef(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<PlayToastNotice | null>(null);
   /** The autoPlay change waiting for the user to confirm it. */
   const [pendingAutoPlayEdit, setPendingAutoPlayEdit] = useState<'map' | 'restore' | null>(null);
 
@@ -202,6 +202,10 @@ export function PlayPage() {
   const storeUnsubscribeRef = useRef<(() => void) | null>(null);
   const storeItemsRef = useRef<StoreItem[]>([]);
   const toastTimerRef = useRef<number | null>(null);
+  /** Whether the notice on screen carries a button (Undo). */
+  const undoToastShownRef = useRef(false);
+  /** Whether a finished autoPlay edit may offer Undo now: see `runAutoPlayEdit`. */
+  const undoAllowedRef = useRef(false);
   const storeDownloadAbortRef = useRef<AbortController | null>(null);
   const triedUrlPackRestoreRef = useRef(false);
   const packOpenRevisionRef = useRef(0);
@@ -255,15 +259,26 @@ export function PlayPage() {
     return value?.trim() || null;
   }, []);
 
-  const showToast = useCallback((message: string) => {
-    setToast(message);
+  const hideToast = useCallback(() => {
+    setToast(null);
+    undoToastShownRef.current = false;
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+  }, []);
+
+  const showToast = useCallback((message: string, action?: PlayToastAction) => {
+    setToast({ message, action });
+    undoToastShownRef.current = Boolean(action);
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
+      undoToastShownRef.current = false;
       toastTimerRef.current = null;
-    }, toastDurationMs(message));
+    }, toastDurationMs(message, Boolean(action)));
   }, []);
 
   const trackStoreEvent = useCallback((name: string, params?: Record<string, string | number | boolean>) => {
@@ -682,10 +697,6 @@ export function PlayPage() {
     });
   }, [handleQuit, optionPanelOpen, setMidiUiContext]);
 
-  const handleClearTraceLog = useCallback(() => {
-    clearTraceLog();
-    showToast(tToast('traceLogCleared'));
-  }, [clearTraceLog, showToast, tToast]);
 
   // Android: show "Copied" toast when recording stops
   useEffect(() => {
@@ -1138,14 +1149,53 @@ export function PlayPage() {
     return id ? saveUniPackAutoPlay(id, autoPlay) : Promise.reject(new Error('The pack is not saved in this browser.'));
   }, []);
 
-  const confirmAutoPlayEdit = useCallback(async () => {
+  // Undo is raised from the menu, and pads take no presses while the menu is open. The button is
+  // offered only while the menu is open with nothing over it, and goes away as soon as that ends or
+  // another pack opens, so it never sits over a pad that plays, never acts behind a dialog asking
+  // about the same autoPlay, and never swaps another pack's. The menu's restore row still swaps back.
+  const undoAllowed = optionPanelOpen && !dialogOpen;
+  useEffect(() => {
+    undoAllowedRef.current = undoAllowed;
+    if (!undoAllowed && undoToastShownRef.current) hideToast();
+  }, [undoAllowed, hideToast]);
+  useEffect(() => {
+    if (undoToastShownRef.current) hideToast();
+  }, [state.unipack, hideToast]);
+
+  /**
+   * Runs a confirmed auto mapping or restore and reports it in one line. A finished one offers
+   * Undo, which swaps the autoPlay with its backup again right away: it takes back what was just
+   * done, so it is not asked a second time. An edit can finish after the menu closed (a big pack,
+   * slow storage); it is then reported without the button.
+   */
+  const runAutoPlayEdit = useCallback(async (edit: 'map' | 'restore') => {
+    const packId = currentPackIdRef.current;
+    const result = await (edit === 'map' ? startAutoMapping : restoreAutoPlay)(persistAutoPlay);
+    if (result === 'saved') {
+      const message = tToast(edit === 'map' ? 'autoPlayFitted' : 'autoPlayRestored');
+      if (!undoAllowedRef.current || currentPackIdRef.current !== packId) {
+        showToast(message);
+        return;
+      }
+      // The button stays pressable while the notice fades out; it acts once.
+      let pressed = false;
+      showToast(message, {
+        label: tToast('undo'),
+        onPress: () => {
+          if (pressed) return;
+          pressed = true;
+          hideToast();
+          if (undoAllowedRef.current && currentPackIdRef.current === packId) void runAutoPlayEdit('restore');
+        },
+      });
+    } else if (result === 'failed') showToast(tToast(edit === 'map' ? 'autoPlayFitFailed' : 'autoPlayRestoreFailed'));
+  }, [startAutoMapping, restoreAutoPlay, persistAutoPlay, showToast, hideToast, tToast]);
+
+  const confirmAutoPlayEdit = useCallback(() => {
     const edit = pendingAutoPlayEdit;
     setPendingAutoPlayEdit(null);
-    if (!edit) return;
-    const result = await (edit === 'map' ? startAutoMapping : restoreAutoPlay)(persistAutoPlay);
-    if (result === 'saved') showToast(tToast(edit === 'map' ? 'autoPlaySaved' : 'autoPlayRestored'));
-    else if (result === 'failed') showToast(tToast('autoPlaySaveFailed'));
-  }, [pendingAutoPlayEdit, startAutoMapping, restoreAutoPlay, persistAutoPlay, showToast, tToast]);
+    if (edit) void runAutoPlayEdit(edit);
+  }, [pendingAutoPlayEdit, runAutoPlayEdit]);
 
   const autoPlayEditDialog = pendingAutoPlayEdit && (
     <ConfirmDialog
@@ -1153,7 +1203,7 @@ export function PlayPage() {
       message={t(pendingAutoPlayEdit === 'map' ? 'confirmAutoMapping' : 'confirmRestoreAutoPlay')}
       confirmText={t(pendingAutoPlayEdit === 'map' ? 'confirmAutoMappingAction' : 'confirmRestoreAutoPlayAction')}
       tone="primary"
-      onConfirm={() => void confirmAutoPlayEdit()}
+      onConfirm={confirmAutoPlayEdit}
       onCancel={() => setPendingAutoPlayEdit(null)}
     />
   );
@@ -1300,7 +1350,7 @@ export function PlayPage() {
         {errorDialog}
         {soundNotice}
 
-        <PlayToast message={toast} />
+        <PlayToast notice={toast} />
 
         {dragOver && (
           <div className="fixed inset-0 bg-blue-500/10 border-4 border-dashed border-blue-500/30 flex items-center justify-center z-50 pointer-events-none">
@@ -1665,7 +1715,7 @@ export function PlayPage() {
             onAutoPlayNext={autoPlayNext}
             onToggleRecording={toggleRecording}
             onToggleTraceLog={toggleTraceLog}
-            onClearTraceLog={handleClearTraceLog}
+            onClearTraceLog={clearTraceLog}
           />
         </div>
       )}
@@ -1872,7 +1922,7 @@ export function PlayPage() {
         onToggleSlideMode={() => setSlideMode(!state.slideMode)}
         onToggleTraceLog={toggleTraceLog}
         onTraceLogStyleChange={setTraceLogStyle}
-        onClearTraceLog={handleClearTraceLog}
+        onClearTraceLog={clearTraceLog}
         onToggleProLightMode={toggleProLightMode}
         volumeLevel={state.volumeLevel}
         onVolumeChange={setVolumeLevel}
@@ -1909,7 +1959,7 @@ export function PlayPage() {
       <AnimatePresence>{autoPlayEditDialog}</AnimatePresence>
       <AnimatePresence>{shareInstallDialog}</AnimatePresence>
 
-      <PlayToast message={toast} rightInset={optionPanelOpen ? OPTION_PANEL_WIDTH_PX : 0} />
+      <PlayToast notice={toast} rightInset={optionPanelOpen ? OPTION_PANEL_WIDTH_PX : 0} />
 
       {/* Portrait orientation hint (below 600px, the phone width class; tablets play in portrait) */}
       <div className="fixed inset-0 z-[90] bg-black/90 flex-col items-center justify-center gap-4 text-white hidden max-[599px]:portrait:flex">

@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import type { Page } from '@playwright/test';
 import { test, expect, expectPads } from './browser';
+import { toastDurationMs } from '../src/components/play/toastDuration';
 import { expectClosingConfirmationReleasesPointer, expectConfirmationKeyboard, holdConfirmationExits, observeConfirmationKeys, waitForConfirmationEntrance } from './confirm-dialog';
 
 test('auto mapping confirmation contains keyboard focus and restores its opener', async ({ page }, info) => {
@@ -78,13 +79,13 @@ for (const originalIsCurrent of [false, true]) test(`legacy saved original adopt
   await reopenPack(page);
   expect(await storedPack(page)).toEqual([{ ...imported, autoPlay: saved }]);
   await openMenu(page); await restore(page).click();
-  await confirm(page, 'Confirm restoring the AutoPlay', 'Restore', 'Restored the previous AutoPlay.');
+  await confirm(page, 'Confirm restoring the AutoPlay', 'Restore', 'Previous autoplay restored');
   expect(await storedPack(page)).toEqual([{ ...imported, autoPlay: {
     current: originalIsCurrent ? custom : original, backup: originalIsCurrent ? original : custom, timingVersion: 1,
   } }]);
   await info.attach('legacy-original-restored', { body: await page.screenshot(), contentType: 'image/png' });
   await reopenPack(page); await openMenu(page); await restore(page).click();
-  await confirm(page, 'Confirm restoring the AutoPlay', 'Restore', 'Restored the previous AutoPlay.');
+  await confirm(page, 'Confirm restoring the AutoPlay', 'Restore', 'Previous autoplay restored');
   expect(await storedPack(page)).toEqual([{ ...imported, autoPlay: {
     current: originalIsCurrent ? original : custom, backup: originalIsCurrent ? custom : original, timingVersion: 1,
   } }]);
@@ -112,6 +113,7 @@ async function importBasicPack(page: Page): Promise<StoredPack> {
 const menu = (page: Page) => page.getByRole('dialog', { name: 'Menu', exact: true });
 const autoMapping = (page: Page) => menu(page).getByRole('button', { name: 'Auto Mapping', exact: true });
 const restore = (page: Page) => menu(page).getByRole('button', { name: /^Restore previous AutoPlay/ });
+const undo = (page: Page) => page.getByRole('button', { name: 'Undo', exact: true });
 
 async function openMenu(page: Page) {
   await page.getByRole('button', { name: 'Open menu', exact: true }).click();
@@ -153,7 +155,7 @@ async function confirm(page: Page, dialogName: string, action: string, message: 
 
 async function mapAndSave(page: Page, imported: StoredPack) {
   await autoMapping(page).click();
-  await confirm(page, 'Confirm auto mapping', 'Map', 'Saved the AutoPlay. You can restore the previous one from the menu.');
+  await confirm(page, 'Confirm auto mapping', 'Fit', 'Autoplay fitted');
   expect(await storedPack(page)).toEqual([{ zipSha256: imported.zipSha256, autoPlay: { current: MAPPED, backup: ORIGINAL, timingVersion: 1 } }]);
   await expect(restore(page)).toBeEnabled();
 }
@@ -171,21 +173,154 @@ async function expectMappedTiming(page: Page) {
   await expect.poll(async () => (await page.evaluate(() => window.browserProbe.audio.starts.length)) - before, { timeout: 6500 }).toBe(3);
 }
 
+test('Undo on the finished notice swaps the autoPlay back at once, and Undo again swaps it forward', async ({ page }, testInfo) => {
+  const imported = await importBasicPack(page);
+  await openMenu(page);
+  await mapAndSave(page, imported);
+  await testInfo.attach('fitted-with-undo', { body: await page.screenshot(), contentType: 'image/png' });
+
+  // Undo takes back what was just done, so it does not ask first.
+  await undo(page).click();
+  await expect(page.getByText('Previous autoplay restored', { exact: true })).toBeVisible();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect.poll(() => storedPack(page)).toEqual([{ zipSha256: imported.zipSha256, autoPlay: { current: ORIGINAL, backup: MAPPED, timingVersion: 1 } }]);
+  await testInfo.attach('restored-with-undo', { body: await page.screenshot(), contentType: 'image/png' });
+
+  await undo(page).click();
+  await expect.poll(() => storedPack(page)).toEqual([{ zipSha256: imported.zipSha256, autoPlay: { current: MAPPED, backup: ORIGINAL, timingVersion: 1 } }]);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(restore(page)).toBeEnabled();
+});
+
+test('closing the menu takes the Undo notice with it, and the menu row still restores', async ({ page }) => {
+  const imported = await importBasicPack(page);
+  await openMenu(page);
+  await mapAndSave(page, imported);
+  await expect(undo(page)).toBeVisible();
+  // Pads play again once the menu closes, so the button must not stay over them.
+  await menu(page).getByRole('button', { name: 'Close menu', exact: true }).click();
+  await expect(menu(page)).toHaveCount(0);
+  await expect(undo(page)).toHaveCount(0);
+  await expect(page.getByText('Autoplay fitted', { exact: true })).toHaveCount(0);
+  await openMenu(page);
+  await expect(undo(page)).toHaveCount(0);
+  await restore(page).click();
+  await confirm(page, 'Confirm restoring the AutoPlay', 'Restore', 'Previous autoplay restored');
+  expect(await storedPack(page)).toEqual([{ zipSha256: imported.zipSha256, autoPlay: { current: ORIGINAL, backup: MAPPED, timingVersion: 1 } }]);
+});
+
+test('a fit that finishes after the menu closed is reported without Undo', async ({ page }, testInfo) => {
+  const imported = await importBasicPack(page);
+  // Keep the autoPlay write open until released, as a big pack or slow storage would.
+  await page.evaluate(() => {
+    const held = window as unknown as { holdAutoPlaySave: boolean };
+    held.holdAutoPlaySave = true;
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      const request = put.call(this, value, key);
+      if ((value as { autoPlay?: unknown }).autoPlay) {
+        const spin = () => { if (held.holdAutoPlaySave) this.count().onsuccess = spin; };
+        request.addEventListener('success', spin);
+      }
+      return request;
+    };
+  });
+  await openMenu(page);
+  await autoMapping(page).click();
+  const dialog = page.getByRole('alertdialog', { name: 'Confirm auto mapping', exact: true });
+  await dialog.getByRole('button', { name: 'Fit', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await menu(page).getByRole('button', { name: 'Close menu', exact: true }).click();
+  await expect(menu(page)).toHaveCount(0);
+  await page.evaluate(() => { (window as unknown as { holdAutoPlaySave: boolean }).holdAutoPlaySave = false; });
+  // Pads play once the menu is closed, so no button may come up over them. The notice and its
+  // button are read in one look, as a later look could miss a button that already timed out with it.
+  await expect.poll(() => page.getByRole('status').evaluateAll(regions => regions.map(region => region.textContent))).toContain('Autoplay fitted');
+  await expect(page.getByText('Autoplay fitted', { exact: true })).toBeVisible();
+  await testInfo.attach('fitted-after-close', { body: await page.screenshot(), contentType: 'image/png' });
+  expect(await storedPack(page)).toEqual([{ zipSha256: imported.zipSha256, autoPlay: { current: MAPPED, backup: ORIGINAL, timingVersion: 1 } }]);
+});
+
+test('Undo leaves while a confirmation is open over the menu', async ({ page }) => {
+  const imported = await importBasicPack(page);
+  await openMenu(page);
+  // Note in the page's own time when the Undo button comes and when it goes, so a slow run cannot
+  // pass on the notice simply timing out: only the open question may take the button away early.
+  const undoLife = await page.evaluateHandle(() => {
+    const life = { shownAt: NaN, goneAt: NaN, disconnect: () => observer.disconnect() };
+    const present = () => Array.from(document.querySelectorAll('button')).some(button => button.textContent === 'Undo');
+    const observer = new MutationObserver(() => {
+      const now = performance.now();
+      if (Number.isNaN(life.shownAt)) {
+        if (present()) life.shownAt = now;
+      } else if (!present()) {
+        life.goneAt = now;
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+    return life;
+  });
+  try {
+    await mapAndSave(page, imported);
+    await expect(undo(page)).toBeVisible();
+    await restore(page).click();
+    const question = page.getByRole('alertdialog', { name: 'Confirm restoring the AutoPlay', exact: true });
+    await expect(question).toBeVisible();
+    // The question asks about the autoPlay as it is; nothing may change it underneath.
+    await expect(undo(page)).toHaveCount(0);
+    const { shownAt, goneAt } = await undoLife.evaluate(({ shownAt, goneAt }) => ({ shownAt, goneAt }));
+    // The notice keeps its button for its whole duration; one that left sooner was taken by the
+    // question. The margin covers the render between the notice's timer starting and the button
+    // appearing, so a button that timed out does not count as taken away.
+    expect(goneAt - shownAt, 'Undo left too late to tell the open question took it away').toBeLessThan(toastDurationMs('Autoplay fitted', true) - 500);
+    expect(await storedPack(page)).toEqual([{ zipSha256: imported.zipSha256, autoPlay: { current: MAPPED, backup: ORIGINAL, timingVersion: 1 } }]);
+    await expect(question).toBeVisible();
+  } finally {
+    await undoLife.evaluate(life => life.disconnect()).catch(() => undefined);
+    await undoLife.dispose().catch(() => undefined);
+  }
+});
+
+test('an Undo that cannot be saved reports it in one line and keeps both autoPlays', async ({ page }, testInfo) => {
+  const imported = await importBasicPack(page);
+  await openMenu(page);
+  await mapAndSave(page, imported);
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      const request = put.call(this, value, key);
+      if ((value as { autoPlay?: unknown }).autoPlay) request.addEventListener('success', () => this.transaction.abort());
+      return request;
+    };
+  });
+  await undo(page).click();
+  await expect(page.getByText('Couldn’t restore autoplay', { exact: true })).toBeVisible();
+  await testInfo.attach('restore-failed', { body: await page.screenshot(), contentType: 'image/png' });
+  await expect(undo(page)).toHaveCount(0);
+  expect(await storedPack(page)).toEqual([{ zipSha256: imported.zipSha256, autoPlay: { current: MAPPED, backup: ORIGINAL, timingVersion: 1 } }]);
+  await expect(restore(page)).toBeEnabled();
+});
+
 // Each lifecycle starts with a fresh pack instead of sharing cancellation, playback and restore's budget.
 test('cancelling auto mapping leaves the archive and stored autoPlay untouched', async ({ page }, testInfo) => {
   const imported = await importBasicPack(page);
   await openMenu(page);
-  await expect(restore(page)).toBeDisabled();
-  await expect(restore(page)).toContainText('No saved backup');
+  // With nothing to restore the menu has no restore row at all.
+  await expect(autoMapping(page)).toBeVisible();
+  await expect(restore(page)).toHaveCount(0);
+  await testInfo.attach('menu-without-backup', { body: await page.screenshot(), contentType: 'image/png' });
 
   await autoMapping(page).click();
   const question = page.getByRole('alertdialog', { name: 'Confirm auto mapping', exact: true });
-  await expect(question).toContainText('Map the AutoPlay? Waits become the length of each sound.');
+  // One question and its two buttons, no explanation under it.
+  await expect(question.locator('p')).toHaveText('Fit autoplay to sound lengths?');
+  await expect(question).toHaveText('Fit autoplay to sound lengths?CancelFit');
   await testInfo.attach('confirm-auto-mapping', { body: await page.screenshot(), contentType: 'image/png' });
   await question.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(question).toHaveCount(0);
   expect(await storedPack(page)).toEqual([imported]);
-  await expect(restore(page)).toBeDisabled();
+  await expect(restore(page)).toHaveCount(0);
   // Cancelling must also leave the next mapping usable.
   await mapAndSave(page, imported);
 });
@@ -209,7 +344,9 @@ test('restoring autoPlay after a reload swaps the saved mapping and backup witho
   await openMenu(page);
   await expect(restore(page)).toBeEnabled();
   await restore(page).click();
-  await confirm(page, 'Confirm restoring the AutoPlay', 'Restore', 'Restored the previous AutoPlay.');
+  const question = page.getByRole('alertdialog', { name: 'Confirm restoring the AutoPlay', exact: true });
+  await expect(question).toHaveText('Restore previous autoplay?CancelRestore');
+  await confirm(page, 'Confirm restoring the AutoPlay', 'Restore', 'Previous autoplay restored');
   expect(await storedPack(page)).toEqual([{ zipSha256: imported.zipSha256, autoPlay: { current: ORIGINAL, backup: MAPPED, timingVersion: 1 } }]);
   // Restoring swaps the two, so the mapped autoPlay can be brought back.
   await expect(restore(page)).toBeEnabled();
@@ -228,11 +365,13 @@ test('a failed save keeps the stored autoPlay and does not report success', asyn
   });
   await openMenu(page);
   await autoMapping(page).click();
-  await confirm(page, 'Confirm auto mapping', 'Map', 'Couldn’t save. The AutoPlay is unchanged.');
+  await confirm(page, 'Confirm auto mapping', 'Fit', 'Couldn’t fit autoplay');
   await testInfo.attach('auto-mapping-failed', { body: await page.screenshot(), contentType: 'image/png' });
-  await expect(page.getByText('Saved the AutoPlay. You can restore the previous one from the menu.')).toHaveCount(0);
+  await expect(page.getByText('Autoplay fitted')).toHaveCount(0);
+  // A failure has nothing to undo.
+  await expect(undo(page)).toHaveCount(0);
   expect(await storedPack(page)).toEqual([imported]);
-  await expect(restore(page)).toBeDisabled();
+  await expect(restore(page)).toHaveCount(0);
   await expect(autoMapping(page)).toBeEnabled();
 });
 
@@ -252,7 +391,7 @@ test('auto mapping saves and reopens a wormhole at its press-relative song time'
   await expect.poll(() => page.evaluate(() => window.browserProbe.audio.decoded)).toEqual([0.5]);
   const imported = (await storedPack(page))[0];
   await openMenu(page); await autoMapping(page).click();
-  await confirm(page, 'Confirm auto mapping', 'Map', 'Saved the AutoPlay. You can restore the previous one from the menu.');
+  await confirm(page, 'Confirm auto mapping', 'Fit', 'Autoplay fitted');
   const saved = (await storedPack(page))[0];
   expect(saved.zipSha256).toBe(imported.zipSha256);
   const timeline = (elements: unknown[]) => {
@@ -269,7 +408,7 @@ test('auto mapping saves and reopens a wormhole at its press-relative song time'
   await expect.poll(() => page.evaluate(() => window.browserProbe.audio.decoded)).toEqual([0.5]);
   expect(await storedPack(page)).toEqual([saved]);
   await openMenu(page); await restore(page).click();
-  await confirm(page, 'Confirm restoring the AutoPlay', 'Restore', 'Restored the previous AutoPlay.');
+  await confirm(page, 'Confirm restoring the AutoPlay', 'Restore', 'Previous autoplay restored');
   expect((await storedPack(page))[0].autoPlay).toEqual({ current: saved.autoPlay!.backup, backup: saved.autoPlay!.current, timingVersion: 1 });
 });
 
@@ -294,7 +433,7 @@ for (const length of [50, 800]) test(`mapped wormhole playback uses the actual c
   await expectPads(page); await expectSavedPackCount(page, 1);
   const imported = (await storedPack(page))[0];
   await openMenu(page); await autoMapping(page).click();
-  await confirm(page, 'Confirm auto mapping', 'Map', 'Saved the AutoPlay. You can restore the previous one from the menu.');
+  await confirm(page, 'Confirm auto mapping', 'Fit', 'Autoplay fitted');
   const saved = (await storedPack(page))[0];
   expect(saved.zipSha256).toBe(imported.zipSha256);
   let time = 0;
@@ -328,7 +467,7 @@ test('mapping preserves consecutive explicit tail selections after saving and re
   await expectPads(page); await expectSavedPackCount(page, 1);
   const imported = (await storedPack(page))[0];
   await openMenu(page); await autoMapping(page).click();
-  await confirm(page, 'Confirm auto mapping', 'Map', 'Saved the AutoPlay. You can restore the previous one from the menu.');
+  await confirm(page, 'Confirm auto mapping', 'Fit', 'Autoplay fitted');
   const saved = (await storedPack(page))[0];
   expect(saved.zipSha256).toBe(imported.zipSha256);
   expect(saved.autoPlay!.current.filter(e => (e as { type: string }).type === 'chain')).toEqual([{ type: 'chain', c: 1, fromSound: false }, { type: 'chain', c: 2, fromSound: false }]);
@@ -359,7 +498,7 @@ for (const length of [300, 500]) test(`saved and restored authored selections st
   await expectPads(page); await expectSavedPackCount(page, 1);
   const map = async () => {
     await openMenu(page); await autoMapping(page).click();
-    await confirm(page, 'Confirm auto mapping', 'Map', 'Saved the AutoPlay. You can restore the previous one from the menu.');
+    await confirm(page, 'Confirm auto mapping', 'Fit', 'Autoplay fitted');
     return (await storedPack(page))[0];
   };
   const first = await map();
@@ -378,7 +517,7 @@ for (const length of [300, 500]) test(`saved and restored authored selections st
     };
   }), first);
   await page.reload(); await expectPads(page); await openMenu(page); await restore(page).click();
-  await confirm(page, 'Confirm restoring the AutoPlay', 'Restore', 'Restored the previous AutoPlay.');
+  await confirm(page, 'Confirm restoring the AutoPlay', 'Restore', 'Previous autoplay restored');
   expect((await storedPack(page))[0]).toEqual({ zipSha256: first.zipSha256, autoPlay: { current: first.autoPlay!.backup, backup: first.autoPlay!.current, timingVersion: 1 } });
   await page.reload(); await expectPads(page);
   const restored = await map();
@@ -414,7 +553,7 @@ test('a sound that cannot be read keeps signed waits in order through mapping, s
   };
   expect(await play()).toEqual([0.1]);
   await openMenu(page); await autoMapping(page).click();
-  await confirm(page, 'Confirm auto mapping', 'Map', 'Saved the AutoPlay. You can restore the previous one from the menu.');
+  await confirm(page, 'Confirm auto mapping', 'Fit', 'Autoplay fitted');
   const saved = (await storedPack(page))[0];
   expect(saved.zipSha256).toBe(imported.zipSha256);
   await info.attach('signed-waits-mapped', { body: await page.screenshot(), contentType: 'image/png' });
