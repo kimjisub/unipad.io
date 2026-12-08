@@ -214,11 +214,8 @@ test.describe('audio start notice', () => {
     await expectNothingStarted(page, before);
   });
 
-  test('repeated starts add no request; pads beside the indicator light at once but sound neither then nor later', async ({ page, browserName }) => {
-    await openWithStoppedOutput(page, 'hold', async page => {
-      // The pressed pad's own light, so a press shows whatever the pack's lights do.
-      await page.getByRole('button', { name: 'Feedback', exact: true }).click();
-    });
+  test('repeated starts add no request; the wait still ends 5 s after the first; holding Enter on Try again asks once', async ({ page }) => {
+    await openWithStoppedOutput(page, 'hold');
     const before = await starts(page);
     await mode(page, 'Auto').dispatchEvent('click');
     await page.clock.runFor(100);
@@ -227,6 +224,41 @@ test.describe('audio start notice', () => {
     await page.keyboard.press('Alt+a');
     expect(await gateCalls(page), 'presses before the notice').toBe(1);
     await page.clock.runFor(200);
+    await expectNotice(page, 'preparing');
+    // The wait is not extended: it still expires 5 s after the first press.
+    await page.clock.runFor(4699);
+    await expectNotice(page, 'preparing');
+    const autoBox = (await mode(page, 'Auto').boundingBox())!;
+    await page.mouse.click(autoBox.x + autoBox.width / 2, autoBox.y + autoBox.height / 2);
+    await page.keyboard.press(' ');
+    await page.keyboard.press('Alt+a');
+    expect(await gateCalls(page), 'presses beside the indicator').toBe(1);
+    await page.clock.runFor(1);
+    await expectNotice(page, 'delayed');
+    // Holding Enter on Try again asks once.
+    const retry = notice(page).getByRole('button', { name: 'Try again' });
+    await retry.focus();
+    await page.keyboard.down('Enter');
+    await page.keyboard.down('Enter');
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await expectNotice(page, 'retrying');
+    expect(await gateCalls(page)).toBe(2);
+    await expect(notice(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(notice(page)).toHaveCount(0);
+    await settle(page, 'resolve');
+    await expectNothingStarted(page, before);
+  });
+
+  test('pads beside the indicator light at once but sound neither then nor later', async ({ page, browserName }) => {
+    await openWithStoppedOutput(page, 'hold', async page => {
+      // The pressed pad's own light, so a press shows whatever the pack's lights do.
+      await page.getByRole('button', { name: 'Feedback', exact: true }).click();
+    });
+    const before = await starts(page);
+    await mode(page, 'Auto').dispatchEvent('click');
+    await page.clock.runFor(300);
     await expectNotice(page, 'preparing');
     // The pads stay in view and answer at once with their light, without sound.
     const padBox = (await page.locator('[data-pad="0,0"]').boundingBox())!;
@@ -249,31 +281,13 @@ test.describe('audio start notice', () => {
     }
     await page.clock.runFor(50);
     await expect.poll(() => lit(page)).toEqual([]);
-    // The wait is not extended: it still expires 5 s after the first press.
-    await page.clock.runFor(4549);
-    await expectNotice(page, 'preparing');
-    const autoBox = (await mode(page, 'Auto').boundingBox())!;
-    await page.mouse.click(autoBox.x + autoBox.width / 2, autoBox.y + autoBox.height / 2);
-    await page.keyboard.press(' ');
-    await page.keyboard.press('Alt+a');
-    expect(await gateCalls(page), 'presses beside the indicator').toBe(1);
+    expect(await gateCalls(page), 'presses beside the indicator ask for nothing').toBe(1);
     expect(await starts(page), 'pads beside the indicator').toBe(before);
-    await page.clock.runFor(1);
-    await expectNotice(page, 'delayed');
-    // Holding Enter on Try again asks once.
-    const retry = notice(page).getByRole('button', { name: 'Try again' });
-    await retry.focus();
-    await page.keyboard.down('Enter');
-    await page.keyboard.down('Enter');
-    await page.keyboard.down('Enter');
-    await page.keyboard.up('Enter');
-    await expectNotice(page, 'retrying');
-    expect(await gateCalls(page)).toBe(2);
-    await expect(notice(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
+    // Once the output runs, none of those presses sounds late.
     await page.keyboard.press('Escape');
     await expect(notice(page)).toHaveCount(0);
     await settle(page, 'resolve');
-    await expectNothingStarted(page, before);
+    await expectNothingStarted(page, before, 2000);
   });
 
   test('the status line announces each state once it holds, and is the only copy a reader meets', async ({ page }) => {
