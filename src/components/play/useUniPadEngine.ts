@@ -634,7 +634,8 @@ export function useUniPadEngine() {
     const cm = channelManagerRef.current;
 
     // A press that plays nothing (beside the audio start indicator) only lights: it completes no
-    // step, and it is neither recorded nor traced, so a recording never plays what was not heard.
+    // step, its lights change no chain, and it is neither recorded nor traced, so a recording never
+    // plays what was not heard.
     if (autoPlayRunnerRef.current?.stepMode && !interrupted && sounds) {
       autoPlayRunnerRef.current.stepPadPressed(x, y);
     }
@@ -642,7 +643,7 @@ export function useUniPadEngine() {
     // Each contact owns its sound and pack lights; only the pressed overlay shares holds.
     if (input === AUTO_PLAY_INPUT) autoPlayPadsRef.current.add(`${x},${y}`);
     if (sounds) se?.soundOn(x, y, input);
-    lr?.eventOn(x, y, eventAt, input);
+    lr?.eventOn(x, y, eventAt, input, { lightOnly: !sounds });
     // A recording keeps presses only (see Recorder.exportAsAutoPlay), so a release needs no such care.
     if (sounds) recorderRef.current.recordOn(x, y);
 

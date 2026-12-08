@@ -2,7 +2,7 @@
 
 import { beginStoreDownloadReport, retryStoreDownloadReports } from '@/lib/downloadAccounting';
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useTranslations } from 'next-intl';
 import { useWindowKeyDown } from '@/hooks/useWindowKeyDown';
@@ -91,6 +91,9 @@ const CIRCLE_ARRAY_SIZE = 32;
 const CHROME_STRIP_WIDTH = 96;
 
 const stopPress = (e: { stopPropagation: () => void }) => e.stopPropagation();
+// The pads and chains of the player screen (the chains themselves hold their choices; see
+// useUniPadEngine's selectChain) and the audio start indicator, which keep taking presses beside it.
+const PRESSED_BESIDE_AUDIO_START = '[data-player-stage], [data-audio-start-notice]';
 
 export function PlayPage() {
   const t = useTranslations('play.player');
@@ -1486,8 +1489,14 @@ export function PlayPage() {
   );
   const audioStartTop = theme.customLogo && !optionPanelOpen ? 16 + 90 + 8 : 16;
   // Beside the audio start indicator only the pads respond (lit, silent) and the chains are held (see
-  // useUniPadEngine's selectChain): the controls take no press, as their shortcuts take none, but keep
-  // focus, which a failure may move to Try again and closing hands back.
+  // useUniPadEngine's selectChain): everything else on the player screen (the controls, the menu, a
+  // notice's button) takes no press or change, as their shortcuts take none, but keeps focus, which a
+  // failure may move to Try again and closing hands back. A held click names no button that asked.
+  const holdBesideAudioStart = (e: SyntheticEvent) => {
+    if (!audioStartShown || (e.target as Element).closest?.(PRESSED_BESIDE_AUDIO_START)) return false;
+    e.stopPropagation();
+    return true;
+  };
   const heldBesideAudioStart = audioStartShown ? { onClickCapture: stopPress, onPointerDownCapture: stopPress } : undefined;
 
   // Hide UI mode: hides control panels, keeps pad grid and chain bars
@@ -1647,8 +1656,10 @@ export function PlayPage() {
   return (
     <>
     <div
-      onClickCapture={(e) => { clickedButtonRef.current = (e.target as Element).closest('button'); }}
+      onClickCapture={(e) => { clickedButtonRef.current = holdBesideAudioStart(e) ? null : (e.target as Element).closest('button'); }}
       onClick={() => { clickedButtonRef.current = null; }}
+      onPointerDownCapture={holdBesideAudioStart}
+      onChangeCapture={holdBesideAudioStart}
       className={`relative ${FULL_SCREEN_HEIGHT} text-white overflow-hidden animate-[fadeIn_300ms_ease-out]`}
       style={{
         backgroundColor: '#000000',
@@ -1664,7 +1675,7 @@ export function PlayPage() {
       <h1 ref={playerTitleRef} tabIndex={-1} className="sr-only">{playMenuTitle(unipack.info.title)}</h1>
 
       {/* Top-left status indicators (minimal, Android-like) */}
-      <div {...heldBesideAudioStart} className="absolute top-0 left-0 z-30 px-3 pt-2 pointer-events-none">
+      <div className="absolute top-0 left-0 z-30 px-3 pt-2 pointer-events-none">
         <div className="flex items-center gap-2 pointer-events-auto">
           {state.midiConnected && (
             <button
@@ -1708,7 +1719,6 @@ export function PlayPage() {
           left strip so it cannot underlap the pad grid. */}
       {!optionPanelOpen && (
         <div
-          {...heldBesideAudioStart}
           className="absolute left-0 z-20 pointer-events-auto flex items-start justify-center overflow-y-auto"
           ref={observeChromeStrip}
           style={{
@@ -1752,6 +1762,7 @@ export function PlayPage() {
           the strip's measured width on the left guarantees the floating ControlPanel
           never overlaps the pads; within it the pad grid sits on the screen's centre. */}
       <div
+        data-player-stage=""
         className="absolute z-10 min-w-0"
         ref={centerStageRef}
         style={{

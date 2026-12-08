@@ -266,7 +266,8 @@ test.describe('audio start notice', () => {
       });
       await page.getByRole('button', { name: 'Rec', exact: true }).click();
       await page.getByRole('button', { name: 'Trace', exact: true }).click();
-    }, { info: TWO_CHAINS });
+    // The pressed pad's lights switch the chain, which a press that plays nothing does not do either.
+    }, { info: TWO_CHAINS, 'keyLED/1 1 1 1': 'c 2' });
     const before = await starts(page);
     await mode(page, 'Auto').dispatchEvent('click');
     await page.clock.runFor(300);
@@ -317,6 +318,48 @@ test.describe('audio start notice', () => {
     const recorded = await page.evaluate(() => window.recorded!);
     expect(recorded, 'one recording, stopped after the output ran').toHaveLength(1);
     expect(recorded[0].split('\n').filter(line => !line.startsWith('d ')), 'its presses and chains').toEqual(['c 1']);
+    await expect(selectedChain(page, 'Chain 9')).toHaveCount(1);
+  });
+
+  test('a menu left open under the indicator takes no press or change either', async ({ page }) => {
+    await openWithStoppedOutput(page, 'hold');
+    await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+    const menu = page.getByRole('dialog', { name: 'Menu', exact: true });
+    const volume = menu.getByRole('slider');
+    const level = await volume.inputValue();
+    await page.keyboard.press('Alt+a');
+    await page.clock.runFor(300);
+    await expectNotice(page, 'preparing');
+    // It stays open, as under the covering dialog, and its switches, slider and Close take nothing.
+    await menu.getByRole('button', { name: 'Record', exact: true }).click();
+    await volume.focus();
+    await page.keyboard.press(Number(level) > 0 ? 'ArrowLeft' : 'ArrowRight');
+    await menu.getByRole('button', { name: 'Close menu', exact: true }).click();
+    await page.clock.runFor(50);
+    await expectNotice(page, 'preparing');
+    await expect(menu).toBeVisible();
+    await expect(page.getByText('REC', { exact: true })).toHaveCount(0);
+    await expect(volume).toHaveValue(level);
+  });
+
+  test('a control pressed beside the indicator is not taken later for the button that asked', async ({ page }) => {
+    await openWithStoppedOutput(page, 'hold');
+    await mode(page, 'Auto').dispatchEvent('click');
+    await page.clock.runFor(300);
+    await expectNotice(page, 'preparing');
+    await page.getByRole('button', { name: 'LED', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(notice(page)).toHaveCount(0);
+    // Asked from the keyboard on another control, the failure takes focus from that one and closing returns it there.
+    await page.evaluate(() => { window.audioGate.mode = 'reject'; });
+    await mode(page, 'Step').focus();
+    await page.keyboard.press('Alt+a');
+    await page.clock.runFor(1);
+    await expectNotice(page, 'failed');
+    await expect(notice(page).getByRole('button', { name: 'Try again' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(notice(page)).toHaveCount(0);
+    await expect(mode(page, 'Step')).toBeFocused();
   });
 
   test('the status line announces each state once it holds, and is the only copy a reader meets', async ({ page }) => {

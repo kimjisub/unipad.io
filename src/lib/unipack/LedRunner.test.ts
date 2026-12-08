@@ -297,6 +297,17 @@ describe('LedRunner', () => {
       assert.deepEqual(chainChanges, [1]);
     });
 
+    test('a light-only press keeps the chain, even when its chain event comes later', async () => {
+      const { runner, chainChanges } = await startRunner({ '1 1 1': 'o 1 1 a 5\nc 2\nd 100\nc 2' });
+
+      runner.eventOn(0, 0, undefined, '', { lightOnly: true });
+      clock.tick(4);
+      clock.tick(4);
+      clock.tick(200);
+
+      assert.deepEqual(chainChanges, []);
+    });
+
     test('a pad plays the animation of the current chain', async () => {
       const { press, outputs, setChain } = await startRunner({
         '1 1 1': 'o 1 1 a 5',
