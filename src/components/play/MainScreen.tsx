@@ -973,13 +973,14 @@ function FirstPackScreen({ onGetPack, onImport, onImportTheme, children }: {
         </button>
       </div>
       <main className="flex-1 flex flex-col items-center justify-center px-4 pb-4 sm:px-6 text-center">
+        {/* High contrast turns this screen white but cannot recolour the file's white "PAD", so there the logo keeps the site background behind it. */}
         <Image
           src="/logo-text.svg"
           alt={t('logoAlt')}
           width={160}
           height={40}
           unoptimized
-          className="h-[28px] w-auto mb-4"
+          className="h-[28px] w-auto mb-4 forced-colors:forced-color-adjust-none forced-colors:box-content forced-colors:rounded forced-colors:bg-background forced-colors:px-1.5 forced-colors:py-1"
           draggable={false}
         />
         <h1 className="text-xl font-bold leading-snug text-white [&:lang(ko)]:break-keep">{t('emptyTitle')}</h1>

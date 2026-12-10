@@ -187,9 +187,12 @@
   background: var(--muted-foreground);
 }
 
-/* Radix Theme background, pinned above Radix's own `.dark` rule so it does not depend on CSS load order */
+/*
+ * Radix Theme background, pinned above Radix's own `.dark` rule so it does not depend on CSS load order.
+ * It paints every page under the top bar, so it takes the site background rather than Radix's near-black.
+ */
 :root .radix-themes {
-  --color-background: #111113;
+  --color-background: var(--background);
 }
 
 /* Marquee scroll for overflowing text */
