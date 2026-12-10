@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import Image from 'next/image';
 import { useTranslations } from 'next-intl';
+import { LogoText } from '@/components/LogoText';
 import type { StoredUniPack, StoredTheme } from '@/lib/unipack';
 import { packAccessibleName, packDisplayTitle, packIdentifyingTitle } from '@/lib/unipack/packTitle';
 import { getSetting, setSetting } from '@/lib/unipack/storage';
@@ -973,16 +974,7 @@ function FirstPackScreen({ onGetPack, onImport, onImportTheme, children }: {
         </button>
       </div>
       <main className="flex-1 flex flex-col items-center justify-center px-4 pb-4 sm:px-6 text-center">
-        {/* High contrast turns this screen white but cannot recolour the file's white "PAD", so there the logo keeps the site background behind it. */}
-        <Image
-          src="/logo-text.svg"
-          alt={t('logoAlt')}
-          width={160}
-          height={40}
-          unoptimized
-          className="h-[28px] w-auto mb-4 forced-colors:forced-color-adjust-none forced-colors:box-content forced-colors:rounded forced-colors:bg-background forced-colors:px-1.5 forced-colors:py-1"
-          draggable={false}
-        />
+        <LogoText alt={t('logoAlt')} width={160} height={40} className="h-[28px] w-auto mb-4" />
         <h1 className="text-xl font-bold leading-snug text-white [&:lang(ko)]:break-keep">{t('emptyTitle')}</h1>
         <button
           className="mt-5 min-h-12 px-7 rounded-lg inline-flex items-center gap-2 text-base font-bold text-[#1B1103] bg-[#FF8F00] hover:brightness-110 active:brightness-95 transition-[filter]"
