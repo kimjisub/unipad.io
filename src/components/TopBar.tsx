@@ -1,13 +1,13 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import Image from 'next/image';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useLocale, useTranslations } from 'next-intl';
 import { Menu, X, Globe, ChevronDown } from 'lucide-react';
 
 import { AndroidLogo } from '@/components/icons/AndroidLogo';
 import { AppleLogo } from '@/components/icons/AppleLogo';
+import { LogoText } from '@/components/LogoText';
 import { useHashSectionAlignment } from '@/components/useHashSectionAlignment';
 import { Link, usePathname, useRouter } from '@/i18n/navigation';
 import { localeCookie } from '@/i18n/routing';
@@ -116,17 +116,8 @@ const TopBar: React.FC = () => {
 						href="/"
 						className="flex min-w-0 items-center hover:opacity-80 transition-opacity"
 					>
-						{/* The logo file itself, as on the player and in the apps. It grows with the text size and shrinks rather than clips on a narrow bar.
-						    High contrast turns the bar white but cannot recolour the file's white "PAD", so there the logo keeps the site background behind it. */}
-						<Image
-							src="/logo-text.svg"
-							alt="UniPad"
-							width={94}
-							height={24}
-							unoptimized
-							className="h-6 w-auto min-w-0 object-contain object-left forced-colors:forced-color-adjust-none forced-colors:box-content forced-colors:rounded forced-colors:bg-background forced-colors:px-1.5 forced-colors:py-1"
-							draggable={false}
-						/>
+						{/* The logo file itself, as on the player and in the apps. It grows with the text size and shrinks rather than clips on a narrow bar. */}
+						<LogoText alt="UniPad" width={94} height={24} className="h-6 w-auto min-w-0 object-contain object-left" />
 					</Link>
 
 					{/* Desktop */}
