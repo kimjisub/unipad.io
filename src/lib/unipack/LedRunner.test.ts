@@ -297,6 +297,38 @@ describe('LedRunner', () => {
       assert.deepEqual(chainChanges, [1]);
     });
 
+    test('a light-only press keeps the chain, even when its chain event comes later', async () => {
+      const { runner, chainChanges, outputs } = await startRunner({ '1 1 1': 'o 1 1 a 5\nc 2\nd 100\nc 2' });
+
+      runner.eventOn(0, 0, undefined, '', { lightOnly: true });
+      clock.tick(4);
+      clock.tick(4);
+      clock.tick(200);
+
+      assert.deepEqual(chainChanges, []);
+      assert.deepEqual(outputs, [['padOn', 0, 0, RED, 5]]);
+    });
+
+    test('a light-only press leaves the pad on its next animation, as its sound is left on its next sound', async () => {
+      const { runner, press, outputs } = await startRunner({
+        '1 1 1 1 a': 'o 1 1 a 5\nd 10\nf 1 1',
+        '1 1 1 1 b': 'o 2 2 a 5\nd 10\nf 2 2',
+      });
+
+      runner.eventOn(0, 0, undefined, '', { lightOnly: true });
+      clock.tick(4);
+      clock.tick(4);
+      clock.tick(20);
+      outputs.length = 0;
+
+      press(0, 0);
+      clock.tick(20);
+      press(0, 0);
+      clock.tick(20);
+
+      assert.deepEqual(outputs, [['padOn', 0, 0, RED, 5], ['padOff', 0, 0], ['padOn', 1, 1, RED, 5], ['padOff', 1, 1]]);
+    });
+
     test('a pad plays the animation of the current chain', async () => {
       const { press, outputs, setChain } = await startRunner({
         '1 1 1': 'o 1 1 a 5',

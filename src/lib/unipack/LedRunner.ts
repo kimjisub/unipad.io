@@ -14,6 +14,8 @@ interface LedAnimationState {
   buttonY: number;
   chainAtCreation: number;
   input: string;
+  /** Started by a press that played nothing (see eventOn): it lights, and changes no chain. */
+  lightOnly: boolean;
   index: number;
   delay: number;
   isPlaying: boolean;
@@ -215,7 +217,7 @@ export class LedRunner {
         state.delay += event.delay;
         break;
       case 'chain':
-        this.setChain(event.chain);
+        if (!state.lightOnly) this.setChain(event.chain);
         break;
     }
   }
@@ -324,7 +326,14 @@ export class LedRunner {
     anims.push(first);
   }
 
-  eventOn(x: number, y: number, pressedAt = performance.now(), input = ''): void {
+  /**
+   * A press's light. `lightOnly` is a press that plays nothing (beside the audio start indicator): its
+   * animation lights as written, but its chain events are left out, as the player's chain choices are
+   * then, even when they come after the audio has started. It also leaves the pad's animation order
+   * where it was, as its sound's order is left (no sound plays), so the next press's sound and light
+   * stay a pair.
+   */
+  eventOn(x: number, y: number, pressedAt = performance.now(), input = '', { lightOnly = false } = {}): void {
     if (!this.active) return;
     pressedAt = this.suspendedAt ?? pressedAt;
 
@@ -338,7 +347,7 @@ export class LedRunner {
     }
 
     const animation = this.ledGet(chain, x, y);
-    this.ledPush(chain, x, y);
+    if (!lightOnly) this.ledPush(chain, x, y);
 
     if (animation) {
       this.ledAnimationStatesAdd.push({
@@ -346,6 +355,7 @@ export class LedRunner {
         buttonY: y,
         chainAtCreation: chain,
         input,
+        lightOnly,
         index: 0,
         delay: pressedAt,
         isPlaying: animation.ledEvents.length > 0,

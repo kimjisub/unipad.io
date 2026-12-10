@@ -37,3 +37,35 @@ export function fitPadUnit(width: number, height: number, columns: number, rows:
   if (width <= 0 || height <= 0) return 0;
   return Math.max(1, Math.floor(Math.min(width / columns, height / rows)));
 }
+
+export interface BesidePadsLayout {
+  screenWidth: number;
+  /** Right edge of the pads and their chain columns, from the screen's left edge. */
+  padGroupRight: number;
+  /** Top edge of the pads and their chain rows. */
+  padGroupTop: number;
+  /** Bottom of what the right column already holds above the indicator (the logo), from the top. */
+  reservedTop: number;
+  /** The page's root text size in px: the indicator is sized in rem, so it needs more room with larger text. */
+  rem?: number;
+}
+
+/** Margin to the screen edge, gap to the pads, and the height of one row of the indicator at 16 px text. */
+const BESIDE_EDGE = 16;
+const BESIDE_GAP = 8;
+const BESIDE_ROW = 44;
+/** Narrower than this at 16 px text, the free column beside the pads cannot hold even a bar and its close button. */
+export const BESIDE_MIN_WIDTH = 104;
+
+/**
+ * Width the audio start indicator may take in the top right corner without reaching the pads: the free
+ * column right of them, under the logo. Where that column is too narrow (a tablet held upright), the
+ * space above the pads takes it when it is tall enough; otherwise the column's own width is all there is.
+ */
+export function besidePadsWidth({ screenWidth, padGroupRight, padGroupTop, reservedTop, rem = 16 }: BesidePadsLayout): number {
+  const scale = rem / 16;
+  const beside = Math.floor(screenWidth - padGroupRight - BESIDE_EDGE - BESIDE_GAP);
+  if (beside >= BESIDE_MIN_WIDTH * scale) return beside;
+  if (padGroupTop - BESIDE_GAP >= reservedTop + BESIDE_ROW * scale) return Math.max(0, screenWidth - 2 * BESIDE_EDGE);
+  return Math.max(0, beside);
+}

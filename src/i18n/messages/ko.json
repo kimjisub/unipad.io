@@ -474,8 +474,7 @@
       "autoPlayRestored": "이전 자동 연주로 복원했어요",
       "autoPlayFitFailed": "자동 연주를 맞추지 못했어요",
       "autoPlayRestoreFailed": "복원하지 못했어요",
-      "undo": "되돌리기",
-      "audioReady": "소리가 준비됐어요. 손을 모두 뗀 뒤 새로 누르면 연주돼요."
+      "undo": "되돌리기"
     },
     "soundLoad": {
       "limit": "너무 길거나 큰 소리 {count}개는 재생하지 않습니다",
@@ -495,26 +494,8 @@
       }
     },
     "audioStart": {
-      "preparing": {
-        "title": "소리를 준비하고 있어요",
-        "body": "준비되면 연주를 시작해요."
-      },
-      "retrying": {
-        "title": "다시 준비하고 있어요",
-        "body": "준비되면 요청한 연주를 이어가요."
-      },
-      "touchPreparing": {
-        "title": "소리를 준비하고 있어요",
-        "body": "처음 누른 패드는 연주하지 않고 소리 준비에만 써요."
-      },
-      "failed": {
-        "title": "소리를 켜지 못했어요",
-        "body": "연주는 아직 시작되지 않았어요. 다시 시도해 주세요."
-      },
-      "delayed": {
-        "title": "소리 준비가 오래 걸려요",
-        "body": "기다림을 멈췄어요. 다시 시도하면 새로 준비해요."
-      },
+      "preparing": "소리를 준비하고 있어요",
+      "failed": "소리를 켜지 못했어요",
       "retry": "다시 시도",
       "cancel": "취소",
       "dismiss": "닫기"

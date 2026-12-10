@@ -98,6 +98,12 @@
   to { opacity: 1; }
 }
 
+/* Player audio start indicator: a bar with no end, since starting the output has no measurable progress */
+@keyframes audio-start-sweep {
+  from { transform: translateX(-50%); }
+  to { transform: translateX(250%); }
+}
+
 /* Animated Gradient Text */
 @keyframes gradient-flow {
   0%   { background-position: 0%   50%; }

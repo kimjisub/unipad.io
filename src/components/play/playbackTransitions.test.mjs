@@ -878,6 +878,31 @@ for (const refusal of ['reject', 'not running']) test(`manual Play after ${refus
   await tick(1); assert.equal(starts.length, 2);
 });
 
+test('pads beside the audio start indicator light at once but sound neither then nor after Try again', async () => {
+  const { result } = await mount({ autoPlay: 'touch 1 1\nd 2000\ntouch 1 2' });
+  await flush(() => result.current.switchPlayMode('autoPlay')); await tick(1); await tick(500);
+  await visibility(true); await tick(1000);
+  const resume = audio.resume.bind(audio);
+  audio.resume = async () => { throw new Error('denied'); };
+  await visibility(false);
+  await flush(() => result.current.autoPlayPlayPause()); await tick(10000);
+  assert.equal(result.current.audioStart?.visible, true);
+  const before = starts.length;
+  await flush(() => result.current.padTouchOn(0, 0, 'pointer-9', 'mouse')); await draw();
+  assert.equal(result.current.state.padStates[0][0].pressed, true, 'the pad lights at once');
+  await flush(() => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: '1', code: 'Digit1' }))); await draw();
+  assert.equal(starts.length, before, 'no sound beside the indicator');
+  audio.resume = resume;
+  await flush(() => result.current.retryAudioStart());
+  assert.equal(result.current.audioStart, null);
+  await tick(1);
+  assert.equal(starts.length, before, 'the presses made beside it never sound later');
+  await flush(() => { result.current.padTouchOff(0, 0, 'pointer-9'); result.current.pointerEnd('pointer-9', true); });
+  await flush(() => window.dispatchEvent(new window.KeyboardEvent('keyup', { key: '1', code: 'Digit1' })));
+  await flush(() => result.current.padTouchOn(0, 0, 'pointer-10', 'mouse'));
+  assert.equal(starts.length, before + 1, 'a new press plays');
+});
+
 test('a pending manual Play cannot survive another interruption or pack replacement', async () => {
   const { result, data } = await mount({ autoPlay: 'touch 1 1\nd 2000\ntouch 1 2' });
   await flush(() => result.current.switchPlayMode('autoPlay')); await tick(1);
@@ -1739,7 +1764,6 @@ test('a first touch on audio that never ran only prepares it, and the next new t
   await tick(10000); await draw();
   assert.equal(audio.state, 'running');
   assert.equal(result.current.audioStart, null);
-  assert.equal(result.current.audioReadyCount, 1);
   assert.equal(starts.length, 0, 'the prepared audio starts nothing by itself');
   assert.equal(result.current.state.autoPlayEnabled, false);
   assert.deepEqual(result.current.state.traceLogSequence[0], [], 'the held-back touch is not traced');
@@ -1748,7 +1772,7 @@ test('a first touch on audio that never ran only prepares it, and the next new t
   assert.equal(result.current.state.padStates[0][0].pressed, true);
   await touchUp(result, 0, 0, 2); await tick(10000);
   assert.equal(starts.length, 1);
-  assert.equal(result.current.audioReadyCount, 1);
+  assert.equal(audio.resumes, resumes + 1, 'one preparation for the first touch');
 });
 
 test('fingers down with the first touch stay held back, even sliding, until every one is lifted', async () => {
@@ -1764,7 +1788,7 @@ test('fingers down with the first touch stay held back, even sliding, until ever
   await flush(() => { result.current.padTouchOff(0, 1, 'pointer-2'); result.current.padTouchOn(1, 1, 'pointer-2', 'pen'); });
   assert.equal(audio.resumes, resumes, 'one request for the whole touch');
   await flush(finish); await tick(1); await draw();
-  assert.equal(result.current.audioReadyCount, 1);
+  assert.equal(result.current.audioStart, null);
   assert.equal(starts.length, 0);
   // Prepared, but a held-back finger is still down: new touches wait for it to lift.
   await touchDown(result, 0, 0, 4); await draw();
@@ -1781,7 +1805,6 @@ test('a mouse press on audio that never ran plays as before', async () => {
   await touchDown(result, 0, 0, 1, 'mouse');
   assert.equal(starts.length, 1);
   await touchUp(result, 0, 0, 1);
-  assert.equal(result.current.audioReadyCount, 0);
   assert.equal(result.current.audioStart, null);
 });
 
@@ -1796,7 +1819,6 @@ for (const stop of ['lost focus', 'hidden page']) test(`a touch after ${stop} st
   assert.equal(audio.state, 'suspended');
   await touchDown(result, 0, 0, 2);
   assert.equal(starts.length, 2, 'the touch is not held back');
-  assert.equal(result.current.audioReadyCount, 0);
   assert.equal(result.current.audioStart, null);
 });
 
@@ -1813,7 +1835,9 @@ test('a held-back touch that is cancelled instead of lifted asks for nothing', a
   await touchDown(result, 0, 0, 2);
   assert.equal(starts.length, 0);
   await touchUp(result, 0, 0, 2);
-  assert.equal(result.current.audioReadyCount, 1);
+  assert.equal(audio.resumes, resumes + 1, 'its lift asks');
+  await tick(10000);
+  assert.equal(result.current.audioStart, null);
 });
 
 test('a refused first-touch preparation offers Try again, whose success still plays nothing', async () => {
@@ -1824,15 +1848,16 @@ test('a refused first-touch preparation offers Try again, whose success still pl
   await touchUp(result, 0, 0, 1);
   await tick(1);
   assert.deepEqual(result.current.audioStart, { phase: 'failed', retry: false, visible: true, intent: { kind: 'touch' } });
-  // A late permission alone starts nothing, and the notice holds the pads.
+  // A late permission alone starts nothing, and a touch beside the indicator plays nothing.
   audio.resume = resume;
   await touchDown(result, 0, 0, 2); await touchUp(result, 0, 0, 2);
   assert.equal(starts.length, 0);
+  const resumes = audio.resumes;
   await flush(() => result.current.retryAudioStart());
   await flush(() => result.current.retryAudioStart());
   await tick(1);
   assert.equal(result.current.audioStart, null);
-  assert.equal(result.current.audioReadyCount, 1, 'one Try again, one preparation');
+  assert.equal(audio.resumes, resumes + 1, 'one Try again, one preparation');
   assert.equal(starts.length, 0);
   await touchDown(result, 0, 0, 3);
   assert.equal(starts.length, 1);
@@ -1848,7 +1873,6 @@ test('a play mode asked for while a first touch is prepared replaces it and star
   assert.equal(result.current.audioStart?.intent.kind, 'mode');
   await flush(finish); await tick(1); await tick(1);
   assert.equal(result.current.playMode, 'autoPlay');
-  assert.equal(result.current.audioReadyCount, 0, 'the replaced preparation says nothing');
   assert.equal(starts.length, 1, 'autoplay presses its first pad once; the touch never played');
 });
 
@@ -1859,7 +1883,6 @@ test('a hidden page drops a first touch being prepared, and its late success sta
   await touchUp(result, 0, 0, 1);
   await visibility(true); await visibility(false);
   await flush(finish); await tick(10000);
-  assert.equal(result.current.audioReadyCount, 0, 'an abandoned preparation says nothing');
   assert.equal(result.current.audioStart, null);
   assert.equal(starts.length, 0);
 });
@@ -1875,7 +1898,6 @@ test('a finger held back when the pack is replaced plays and releases nothing in
   await touchUp(result, 0, 0, 1);
   await tick(1); await draw();
   assert.equal(audio.resumes, resumes, 'the old touch asks nothing of the new pack');
-  assert.equal(result.current.audioReadyCount, 0);
   assert.equal(result.current.state.padStates[0][0].pressed, true, 'nor releases the pad the new touch holds');
   assert.equal(starts.length, 1);
 });
@@ -1909,5 +1931,4 @@ test('on audio that ran and stopped, a finger going down asks for the audio at o
   assert.equal(audio.state, 'running');
   await touchDown(result, 0, 0, 2);
   assert.equal(starts.length, 2, 'and the touch plays as it goes down');
-  assert.equal(result.current.audioReadyCount, 0);
 });

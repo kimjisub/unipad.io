@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fitPadUnit, padGroupOffsetX } from './padGroupOffset';
+import { BESIDE_MIN_WIDTH, besidePadsWidth, fitPadUnit, padGroupOffsetX } from './padGroupOffset';
 
 const INSET = 8;
 const STRIP = 122;
@@ -76,4 +76,29 @@ test('a pad cell is a whole number of pixels that fits the box', () => {
   assert.equal(fitPadUnit(684, 1164, 10, 8), 68);
   assert.equal(fitPadUnit(0, 704, 10, 8), 0);
   assert.equal(fitPadUnit(5, 5, 10, 8), 1);
+});
+
+test('the audio start indicator takes the free column right of the pads, never reaching them', () => {
+  // A landscape phone (667 x 375): the pads end at 507, so 160 px stay free; the indicator keeps 16 px from the edge and 8 px from the pads.
+  assert.equal(besidePadsWidth({ screenWidth: 667, padGroupRight: 507, padGroupTop: 8, reservedTop: 40 }), 136);
+  // A desktop window: the wide column is all the indicator's.
+  assert.equal(besidePadsWidth({ screenWidth: 1280, padGroupRight: 1026, padGroupTop: 8, reservedTop: 40 }), 230);
+});
+
+test('an upright tablet gives the indicator the space above the pads when it is tall enough', () => {
+  // 768 x 1024: the pads fill the width, but 180 px stay free above them.
+  assert.equal(besidePadsWidth({ screenWidth: 768, padGroupRight: 760, padGroupTop: 184, reservedTop: 40 }), 736);
+  // Too little room above as well: only the narrow column remains, and nothing is drawn over the pads.
+  const narrow = besidePadsWidth({ screenWidth: 768, padGroupRight: 700, padGroupTop: 60, reservedTop: 40 });
+  assert.equal(narrow, 44);
+  assert.ok(narrow < BESIDE_MIN_WIDTH);
+  assert.equal(besidePadsWidth({ screenWidth: 400, padGroupRight: 420, padGroupTop: 8, reservedTop: 40 }), 0);
+});
+
+test('with doubled text the indicator needs a column twice as wide before it stays beside the pads', () => {
+  // 136 px holds it at 16 px text, not at 32 px; the 180 px above an upright tablet's pads still does.
+  assert.equal(besidePadsWidth({ screenWidth: 667, padGroupRight: 507, padGroupTop: 8, reservedTop: 40, rem: 32 }), 136);
+  assert.equal(besidePadsWidth({ screenWidth: 768, padGroupRight: 700, padGroupTop: 184, reservedTop: 40, rem: 32 }), 736);
+  assert.equal(besidePadsWidth({ screenWidth: 768, padGroupRight: 700, padGroupTop: 120, reservedTop: 40, rem: 32 }), 44);
+  assert.equal(besidePadsWidth({ screenWidth: 768, padGroupRight: 700, padGroupTop: 120, reservedTop: 40 }), 736);
 });
