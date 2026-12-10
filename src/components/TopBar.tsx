@@ -114,10 +114,18 @@ const TopBar: React.FC = () => {
 				<div className="h-14 max-w-6xl mx-auto px-5 md:px-8 [@media(max-width:12em)]:px-2 flex items-center justify-between">
 					<Link
 						href="/"
-						className="flex min-w-0 items-center gap-2 [@media(max-width:12em)]:gap-1.5 text-foreground hover:text-muted-foreground transition-colors"
+						className="flex min-w-0 items-center hover:opacity-80 transition-opacity"
 					>
-						<Image src="/logo.svg" alt="UniPad" width={24} height={24} />
-						<span className="truncate text-lg [@media(max-width:12em)]:text-base font-bold tracking-tight">UniPad</span>
+						{/* The logo file itself, as on the player and in the apps. It grows with the text size and shrinks rather than clips on a narrow bar. */}
+						<Image
+							src="/logo-text.svg"
+							alt="UniPad"
+							width={94}
+							height={24}
+							unoptimized
+							className="h-6 w-auto min-w-0 object-contain object-left"
+							draggable={false}
+						/>
 					</Link>
 
 					{/* Desktop */}

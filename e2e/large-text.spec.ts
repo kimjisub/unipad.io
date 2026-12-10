@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from './browser';
 import { reachable } from './layout';
+import { logoLayout } from './top-bar';
 
 test.use({ locale: 'ko-KR' });
 
@@ -271,6 +272,23 @@ largeText.describe('with 200% text', () => {
     await expect(page.locator('#topbar-mobile-menu')).toHaveCount(0);
     await expect(menuButton).toBeFocused();
   });
+
+  // 320px is inside the top bar's `max-width: 12em` branch at this text size; 1440px is the desktop bar.
+  for (const width of [320, 390, 1440]) {
+    for (const path of ['/', '/docs', '/notices']) {
+      largeText(`the top bar shows the whole logo at ${width}px on ${path}`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await useLargeText(page);
+        await page.goto(path);
+        const logo = await logoLayout(page);
+        expect(logo.src).toBe('/logo-text.svg');
+        expect(logo.drawn.height, 'logo grows with the text').toBeGreaterThanOrEqual(32);
+        expect(logo.left, 'logo starts on screen').toBeGreaterThanOrEqual(0);
+        expect(logo.right, 'logo ends before the bar buttons').toBeLessThanOrEqual(logo.firstControlLeft);
+        expect(logo.pressable, 'a press on the logo reaches the home link').toBe(true);
+      });
+    }
+  }
 
   for (const path of ['/notices', '/notices/v4-1-1-update']) {
     largeText(`the notice date and tags do not widen the page at 320px on ${path}`, async ({ page }) => {
