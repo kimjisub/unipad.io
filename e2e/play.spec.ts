@@ -194,8 +194,13 @@ test('hiding the open option panel preserves pack lights underneath it', async (
 
 for (const { value: profile } of LAUNCHPAD_PROFILE_OPTIONS) {
   test(`the ${profile} model is selectable and survives reload`, async ({ page }, info) => {
+    // Two full page loads, an import that decodes and saves the pack, and two dialog openings. With
+    // eight browsers on a busy Mac the traces showed each step at 1-6 s with none standing out, and
+    // the first test in each browser took up to the whole 30 s.
+    info.setTimeout(Math.max(info.timeout, 60_000));
     await skipWithoutWebMidi(page);
-    await loadPack(page);
+    // Import into the player the check above opened; opening it again took 4-5 s of those.
+    await importPack(page);
     await page.getByRole('button', { name: 'Launchpad Settings', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Launchpad Settings', exact: true });
     await dialog.locator('select').selectOption(profile);
@@ -253,8 +258,15 @@ test('Pro Live-mode resync redraws lights while preserving held playback', async
   await expect.poll(() => page.evaluate(() => window.browserProbe.audio.stops)).toEqual([1]);
 });
 
-async function loadPack(page: Page, file: string | { name: string; mimeType: string; buffer: Buffer } = pack) {
+type PackFile = string | { name: string; mimeType: string; buffer: Buffer };
+
+async function loadPack(page: Page, file: PackFile = pack) {
   await page.goto('/play');
+  await importPack(page, file);
+}
+
+/** Imports a pack into the player page already open. */
+async function importPack(page: Page, file: PackFile = pack) {
   await page.locator('input[data-unipack-import]').setInputFiles(file);
   await expectLoadedPack(page);
 }
