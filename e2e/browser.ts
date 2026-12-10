@@ -122,7 +122,8 @@ export const test = base.extend<{ checkedPage: PageErrors; firefoxLogsOnFailure:
   // chooser. The first sound engine a browser starts launches its audio service: on a busy Mac the first press
   // took 1.2-3.2 s in Chromium, against 0.2-0.6 s for each later one, and it fell inside the time limit of
   // whichever test pressed an import button first. Press one per worker first, the same way: Playwright times
-  // worker fixtures apart from the tests, by the project's timeout.
+  // worker fixtures apart from the tests. With eight browsers starting at once on a busy Mac this press took
+  // over 30 s, the Chromium and WebKit test time limit, so it has the longest project limit (Firefox, 90 s) of its own.
   importPressReady: [async ({ browser, browserName }, use) => {
     const context = await browser.newContext();
     try {
@@ -131,7 +132,7 @@ export const test = base.extend<{ checkedPage: PageErrors; firefoxLogsOnFailure:
       await context.close();
     }
     await use();
-  }, { scope: 'worker', auto: true }],
+  }, { scope: 'worker', auto: true, timeout: 90_000 }],
   // One folder per worker: a worker launches one browser, and a failure starts the next worker.
   firefoxLogDir: [async ({ browserName }, use, workerInfo) => {
     if (!firefoxLogsEnabled(browserName)) return await use(undefined);

@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import type { Page } from '@playwright/test';
-import { test, expect, expectPads } from './browser';
+import { test, expect, expectPads, stateTimeout } from './browser';
 import { toastDurationMs } from '../src/components/play/toastDuration';
 import { expectClosingConfirmationReleasesPointer, expectConfirmationKeyboard, holdConfirmationExits, observeConfirmationKeys, waitForConfirmationEntrance } from './confirm-dialog';
 
@@ -119,8 +119,9 @@ async function openMenu(page: Page) {
 async function confirm(page: Page, dialogName: string, action: string, message: string) {
   const dialog = page.getByRole('alertdialog', { name: dialogName, exact: true });
   await expect(dialog).toBeVisible();
-  // Retain a visible toast even if the click response or dialog exit arrives later.
-  // Arm this before clicking, but give the action its own time before the usual assertion budget.
+  // Retain a visible toast even if the click response or dialog exit arrives later. Arm this before
+  // clicking. The notice comes after the app decodes, fits and saves; on a busy Mac that work alone took
+  // up to 5 s in page tasks, the whole default wait, so it gets the time of a saved state.
   const notice = await page.evaluateHandle(message => {
     const observation = { visible: false, disconnect: () => observer.disconnect() };
     const observer = new MutationObserver(() => {
@@ -139,7 +140,7 @@ async function confirm(page: Page, dialogName: string, action: string, message: 
   try {
     await dialog.getByRole('button', { name: action, exact: true }).click();
     await expect.poll(() => notice.evaluate(observation => observation.visible), {
-      message: `completion notice was not visible: ${message}`,
+      message: `completion notice was not visible: ${message}`, timeout: stateTimeout,
     }).toBe(true);
     await expect(dialog).toHaveCount(0);
   } finally {
