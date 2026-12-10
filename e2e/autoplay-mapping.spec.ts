@@ -1,10 +1,9 @@
-import { createHash } from 'node:crypto';
-import { storedPackRecords, expectSavedPackCount } from './saved-packs';
+import { storedPackSummaries, expectSavedPackCount } from './saved-packs';
 import { resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import type { Page } from '@playwright/test';
-import { test, expect, expectPads } from './browser';
+import { test, expect, expectPads, stateTimeout } from './browser';
 import { toastDurationMs } from '../src/components/play/toastDuration';
 import { expectClosingConfirmationReleasesPointer, expectConfirmationKeyboard, holdConfirmationExits, observeConfirmationKeys, waitForConfirmationEntrance } from './confirm-dialog';
 
@@ -52,6 +51,13 @@ const MAPPED = [
   { type: 'on', x: 0, y: 0, currChain: 0, num: 1 }, { type: 'off', x: 0, y: 0, currChain: 0 },
 ];
 
+// Each test here imports a pack, then maps, restores or plays it across two to four reopenings: 13-16
+// clicks, reloads and pad waits. With eight browsers on a busy Mac each of those took 1-2.5 s in the
+// traces, with no single wait standing out, and the longest flows reached 34-37 s.
+test.beforeEach(async ({}, info) => {
+  info.setTimeout(Math.max(info.timeout, 60_000));
+});
+
 for (const originalIsCurrent of [false, true]) test(`legacy saved original adopts song-time timing without losing the mapping, originalIsCurrent=${originalIsCurrent}`, async ({ page }, info) => {
   const zip = await JSZip.loadAsync(await readFile(resolve('e2e/fixtures/basic.uni')));
   zip.file('info', (await zip.file('info')!.async('string')).replace('chain=1', 'chain=2'));
@@ -93,12 +99,9 @@ for (const originalIsCurrent of [false, true]) test(`legacy saved original adopt
 
 interface StoredPack { zipSha256: string; autoPlay?: { current: unknown[]; backup: unknown[]; timingVersion?: 1 } }
 
-/** The one stored pack: a digest of its archive and the autoPlay stored beside it. */
+/** The one stored pack: a digest of its archive, taken in the page, and the autoPlay stored beside it. */
 async function storedPack(page: Page): Promise<StoredPack[]> {
-  return (await storedPackRecords(page)).map(({ zipData, autoPlay }) => ({
-    zipSha256: createHash('sha256').update(new Uint8Array(zipData)).digest('hex'),
-    ...(autoPlay ? { autoPlay } : {}),
-  }));
+  return (await storedPackSummaries(page)).map(({ zipSha256, autoPlay }) => ({ zipSha256, ...(autoPlay ? { autoPlay } : {}) }));
 }
 
 async function importBasicPack(page: Page): Promise<StoredPack> {
@@ -123,8 +126,9 @@ async function openMenu(page: Page) {
 async function confirm(page: Page, dialogName: string, action: string, message: string) {
   const dialog = page.getByRole('alertdialog', { name: dialogName, exact: true });
   await expect(dialog).toBeVisible();
-  // Retain a visible toast even if the click response or dialog exit arrives later.
-  // Arm this before clicking, but give the action its own time before the usual assertion budget.
+  // Retain a visible toast even if the click response or dialog exit arrives later. Arm this before
+  // clicking. The notice comes after the app decodes, fits and saves; on a busy Mac that work alone took
+  // up to 5 s in page tasks, the whole default wait, so it gets the time of a saved state.
   const notice = await page.evaluateHandle(message => {
     const observation = { visible: false, disconnect: () => observer.disconnect() };
     const observer = new MutationObserver(() => {
@@ -143,7 +147,7 @@ async function confirm(page: Page, dialogName: string, action: string, message: 
   try {
     await dialog.getByRole('button', { name: action, exact: true }).click();
     await expect.poll(() => notice.evaluate(observation => observation.visible), {
-      message: `completion notice was not visible: ${message}`,
+      message: `completion notice was not visible: ${message}`, timeout: stateTimeout,
     }).toBe(true);
     await expect(dialog).toHaveCount(0);
   } finally {
@@ -478,60 +482,68 @@ test('mapping preserves consecutive explicit tail selections after saving and re
   await info.attach('explicit-tail-replayed', { body: await page.screenshot(), contentType: 'image/png' });
 });
 
-for (const length of [300, 500]) test(`saved and restored authored selections stay stable on remapping a ${length} ms sound`, async ({ page }, info) => {
-  const zip = await JSZip.loadAsync(await readFile(resolve('e2e/fixtures/basic.uni')));
-  zip.file('info', (await zip.file('info')!.async('string')).replace('chain=1', 'chain=2'));
-  const original = await zip.file('sounds/tone.wav')!.async('nodebuffer');
-  const wav = (ms: number) => {
-    const size = Math.round((original.length - 44) * ms / 100);
-    const result = Buffer.alloc(44 + size); original.copy(result, 0, 0, 44);
-    for (let i = 0; i < size; i++) result[44 + i] = original[44 + i % (original.length - 44)];
-    result.writeUInt32LE(result.length - 8, 4); result.writeUInt32LE(size, 40);
-    return result;
+// Each length runs two tests, each on a fresh pack: one maps a saved mapping again and plays it, the
+// other restores the original and maps that again. As one test they needed three mappings, four
+// reopenings and a playback, more than one test's time limit holds on a busy machine.
+for (const length of [300, 500]) {
+  const importRemapPack = async (page: Page) => {
+    const zip = await JSZip.loadAsync(await readFile(resolve('e2e/fixtures/basic.uni')));
+    zip.file('info', (await zip.file('info')!.async('string')).replace('chain=1', 'chain=2'));
+    const original = await zip.file('sounds/tone.wav')!.async('nodebuffer');
+    const wav = (ms: number) => {
+      const size = Math.round((original.length - 44) * ms / 100);
+      const result = Buffer.alloc(44 + size); original.copy(result, 0, 0, 44);
+      for (let i = 0; i < size; i++) result[44 + i] = original[44 + i % (original.length - 44)];
+      result.writeUInt32LE(result.length - 8, 4); result.writeUInt32LE(size, 40);
+      return result;
+    };
+    zip.remove('sounds/tone.wav');
+    zip.file('sounds/a.wav', wav(length)); zip.file('sounds/b.wav', wav(300));
+    zip.file('keySound', '1 1 1 a.wav 1 2\n1 1 2 b.wav\n2 1 2 b.wav');
+    zip.file('autoPlay', length === 300 ? 'touch 1 1\nd 50\ntouch 1 2\nc 2' : 'd 1000\ntouch 1 1\nd 50\nc 2\nd 450\ntouch 1 2');
+    await page.goto('/play');
+    await page.locator('input[data-unipack-import]').setInputFiles({ name: 'remap-selection.uni', mimeType: 'application/octet-stream', buffer: await zip.generateAsync({ type: 'nodebuffer' }) });
+    await expectPads(page); await expectSavedPackCount(page, 1);
   };
-  zip.remove('sounds/tone.wav');
-  zip.file('sounds/a.wav', wav(length)); zip.file('sounds/b.wav', wav(300));
-  zip.file('keySound', '1 1 1 a.wav 1 2\n1 1 2 b.wav\n2 1 2 b.wav');
-  zip.file('autoPlay', length === 300 ? 'touch 1 1\nd 50\ntouch 1 2\nc 2' : 'd 1000\ntouch 1 1\nd 50\nc 2\nd 450\ntouch 1 2');
-  await page.goto('/play');
-  await page.locator('input[data-unipack-import]').setInputFiles({ name: 'remap-selection.uni', mimeType: 'application/octet-stream', buffer: await zip.generateAsync({ type: 'nodebuffer' }) });
-  await expectPads(page); await expectSavedPackCount(page, 1);
-  const map = async () => {
+  const map = async (page: Page) => {
     await openMenu(page); await autoMapping(page).click();
     await confirm(page, 'Confirm auto mapping', 'Fit', 'Autoplay fitted');
     return (await storedPack(page))[0];
   };
-  const first = await map();
-  await page.reload(); await expectPads(page);
-  const second = await map();
-  await info.attach('reopened-remapping-arrays', { body: JSON.stringify({ first, second }, null, 2), contentType: 'application/json' });
-  expect(second).toEqual({ zipSha256: first.zipSha256, autoPlay: { current: first.autoPlay!.current, backup: first.autoPlay!.current, timingVersion: 1 } });
 
-  // The persisted original remains usable when it is restored on either side of the swap.
-  await page.evaluate(first => new Promise<void>((resolve, reject) => {
-    const open = indexedDB.open('unipad'); open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const db = open.result, tx = db.transaction('unipackMetadata', 'readwrite'), store = tx.objectStore('unipackMetadata');
-      const request = store.getAll(); request.onsuccess = () => store.put({ ...request.result[0], autoPlay: first.autoPlay });
-      tx.oncomplete = () => { db.close(); resolve(); }; tx.onabort = () => { db.close(); reject(tx.error); };
-    };
-  }), first);
-  await page.reload(); await expectPads(page); await openMenu(page); await restore(page).click();
-  await confirm(page, 'Confirm restoring the AutoPlay', 'Restore', 'Previous autoplay restored');
-  expect((await storedPack(page))[0]).toEqual({ zipSha256: first.zipSha256, autoPlay: { current: first.autoPlay!.backup, backup: first.autoPlay!.current, timingVersion: 1 } });
-  await page.reload(); await expectPads(page);
-  const restored = await map();
-  expect(restored).toEqual(first);
-  await page.reload(); await expectPads(page);
-  const before = await page.evaluate(() => window.browserProbe.audio.starts.length);
-  await page.getByRole('button', { name: 'Play mode: Auto', exact: true }).click();
-  await expect.poll(() => page.evaluate(before => window.browserProbe.audio.starts.length - before, before)).toBeGreaterThan(0);
-  await expect(page.getByRole('button', { name: 'Play mode: Auto', exact: true })).toHaveAttribute('aria-pressed', 'false');
-  const audio = await page.evaluate(before => window.browserProbe.audio.starts.slice(before), before);
-  await info.attach('restored-remapping-playback', { body: JSON.stringify({ restored, audio }, null, 2), contentType: 'application/json' });
-  await info.attach('restored-remapping-screen', { body: await page.screenshot(), contentType: 'image/png' });
-  expect(audio.map(s => s.duration)).toEqual([length / 1000, 0.3]);
-});
+  test(`a saved mapping keeps its authored selections on remapping a ${length} ms sound after reopening and plays them`, async ({ page }, info) => {
+    await importRemapPack(page);
+    const first = await map(page);
+    await page.reload(); await expectPads(page);
+    const second = await map(page);
+    await info.attach('reopened-remapping-arrays', { body: JSON.stringify({ first, second }, null, 2), contentType: 'application/json' });
+    expect(second).toEqual({ zipSha256: first.zipSha256, autoPlay: { current: first.autoPlay!.current, backup: first.autoPlay!.current, timingVersion: 1 } });
+    // AutoPlay plays only the current mapping, the same one a restored original maps to again below.
+    await page.reload(); await expectPads(page);
+    const before = await page.evaluate(() => window.browserProbe.audio.starts.length);
+    await page.getByRole('button', { name: 'Play mode: Auto', exact: true }).click();
+    await expect.poll(() => page.evaluate(before => window.browserProbe.audio.starts.length - before, before)).toBeGreaterThan(0);
+    await expect(page.getByRole('button', { name: 'Play mode: Auto', exact: true })).toHaveAttribute('aria-pressed', 'false');
+    const audio = await page.evaluate(before => window.browserProbe.audio.starts.slice(before), before);
+    await info.attach('remapped-playback', { body: JSON.stringify({ second, audio }, null, 2), contentType: 'application/json' });
+    await info.attach('remapped-screen', { body: await page.screenshot(), contentType: 'image/png' });
+    expect(audio.map(s => s.duration)).toEqual([length / 1000, 0.3]);
+  });
+
+  test(`saved and restored authored selections stay stable on remapping a ${length} ms sound`, async ({ page }, info) => {
+    await importRemapPack(page);
+    const first = await map(page);
+    // The persisted original remains usable when it is restored on either side of the swap.
+    await page.reload(); await expectPads(page); await openMenu(page); await restore(page).click();
+    await confirm(page, 'Confirm restoring the AutoPlay', 'Restore', 'Previous autoplay restored');
+    expect((await storedPack(page))[0]).toEqual({ zipSha256: first.zipSha256, autoPlay: { current: first.autoPlay!.backup, backup: first.autoPlay!.current, timingVersion: 1 } });
+    await page.reload(); await expectPads(page);
+    const restored = await map(page);
+    await info.attach('restored-remapping-arrays', { body: JSON.stringify({ first, restored }, null, 2), contentType: 'application/json' });
+    await info.attach('restored-remapping-screen', { body: await page.screenshot(), contentType: 'image/png' });
+    expect(restored).toEqual(first);
+  });
+}
 
 test('a sound that cannot be read keeps signed waits in order through mapping, saving and reopening', async ({ page }, info) => {
   const zip = await JSZip.loadAsync(await readFile(resolve('e2e/fixtures/basic.uni')));

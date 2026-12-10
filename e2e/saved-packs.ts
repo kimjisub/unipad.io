@@ -7,40 +7,67 @@ import { startEachPageOnSocket } from './database';
 
 export interface SavedRecord { id: string; storeCode?: string; zipBytes: number }
 
+type StoredMetadata = Omit<import('../src/lib/unipack/storage').StoredUniPack, 'zipData'>;
+type ArchiveSummary = { zipBytes: number; zipSha256: string };
+
+/**
+ * Reads every pack's metadata and its archive, joined across the archive, chunk and metadata stores.
+ * `bytes` copies each archive out of the page; `summary` measures and hashes it in the page instead.
+ * A copy crosses the protocol as one number per byte, which took about a second per read for a
+ * 100 KB pack on a busy Mac, so a test that only compares or counts archives reads a summary.
+ */
+function readStoredPacks(page: Page, read: 'bytes'): Promise<(StoredMetadata & { zipData: number[] })[]>;
+function readStoredPacks(page: Page, read: 'summary'): Promise<(StoredMetadata & ArchiveSummary)[]>;
+function readStoredPacks(page: Page, read: 'bytes' | 'summary') {
+  return page.evaluate(async read => {
+    const { metadata, archives, chunks } = await new Promise<{ metadata: StoredMetadata[]; archives: { id: string; zipData?: ArrayBuffer; byteLength: number }[]; chunks: { packId: string; index: number; data: ArrayBuffer }[] }>((resolve, reject) => {
+      const open = indexedDB.open('unipad');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const hasChunks = db.objectStoreNames.contains('unipackChunks');
+        const transaction = db.transaction(['unipacks', 'unipackMetadata', ...(hasChunks ? ['unipackChunks'] : [])]);
+        const archives = transaction.objectStore('unipacks').getAll();
+        const metadata = transaction.objectStore('unipackMetadata').getAll();
+        const chunks = hasChunks ? transaction.objectStore('unipackChunks').getAll() : undefined;
+        transaction.onabort = () => { db.close(); reject(transaction.error); };
+        transaction.oncomplete = () => {
+          db.close();
+          resolve({ metadata: metadata.result, archives: archives.result, chunks: chunks?.result ?? [] });
+        };
+      };
+    });
+    const archiveOf = (id: string) => {
+      const archive = archives.find(archive => archive.id === id)!;
+      if (archive.zipData) return new Uint8Array(archive.zipData);
+      const bytes = new Uint8Array(archive.byteLength);
+      for (const chunk of chunks) {
+        if (chunk.packId === id) bytes.set(new Uint8Array(chunk.data), chunk.index * 8 * 1024 * 1024);
+      }
+      return bytes;
+    };
+    return Promise.all(metadata.map(async record => {
+      const bytes = archiveOf(record.id);
+      if (read === 'bytes') return { ...record, zipData: Array.from(bytes) };
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+      return { ...record, zipBytes: bytes.length, zipSha256: Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('') };
+    }));
+  }, read);
+}
+
 /** Reads the logical record across archive and metadata stores for browser assertions. */
 export function storedPackRecords(page: Page) {
-  return page.evaluate(() => new Promise<(Omit<import('../src/lib/unipack/storage').StoredUniPack, 'zipData'> & { zipData: number[] })[]>((resolve, reject) => {
-    const open = indexedDB.open('unipad');
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const db = open.result;
-      const transaction = db.transaction(['unipacks', 'unipackMetadata', ...(db.objectStoreNames.contains('unipackChunks') ? ['unipackChunks'] : [])]);
-      const archives = transaction.objectStore('unipacks').getAll();
-      const metadata = transaction.objectStore('unipackMetadata').getAll();
-      const chunks = db.objectStoreNames.contains('unipackChunks') ? transaction.objectStore('unipackChunks').getAll() : undefined;
-      transaction.onabort = () => { db.close(); reject(transaction.error); };
-      transaction.oncomplete = () => {
-        db.close();
-        resolve(metadata.result.map(record => ({
-          ...record,
-          zipData: (() => {
-            const archive = archives.result.find(archive => archive.id === record.id);
-            if (archive.zipData) return Array.from(new Uint8Array(archive.zipData));
-            const bytes = new Uint8Array(archive.byteLength);
-            for (const chunk of chunks?.result ?? []) {
-              if (chunk.packId === record.id) bytes.set(new Uint8Array(chunk.data), chunk.index * 8 * 1024 * 1024);
-            }
-            return Array.from(bytes);
-          })(),
-        })));
-      };
-    };
-  }));
+  return readStoredPacks(page, 'bytes');
+}
+
+/** As storedPackRecords, with each archive's length and SHA-256 hex digest in place of its bytes. */
+export function storedPackSummaries(page: Page) {
+  return readStoredPacks(page, 'summary');
 }
 
 /** The packs in browser storage. The import shows the pads before it saves the pack. */
 export async function savedRecords(page: Page): Promise<SavedRecord[]> {
-  return (await storedPackRecords(page)).map(({ id, storeCode, zipData }) => ({ id, storeCode, zipBytes: zipData.length }));
+  return (await storedPackSummaries(page)).map(({ id, storeCode, zipBytes }) => ({ id, storeCode, zipBytes }));
 }
 
 /** Waits for an import to reach browser storage before leaving or inspecting its records. */

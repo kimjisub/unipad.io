@@ -1,4 +1,4 @@
-import { test as base, expect, type Frame, type Page, type Request } from '@playwright/test';
+import { test as base, expect, type BrowserContext, type Frame, type Page, type Request } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { attachLogsSince, firefoxLogsEnabled, logOffsets, withFirefoxLogs } from './firefox-logs';
@@ -122,16 +122,19 @@ export const test = base.extend<{ checkedPage: PageErrors; firefoxLogsOnFailure:
   // chooser. The first sound engine a browser starts launches its audio service: on a busy Mac the first press
   // took 1.2-3.2 s in Chromium, against 0.2-0.6 s for each later one, and it fell inside the time limit of
   // whichever test pressed an import button first. Press one per worker first, the same way: Playwright times
-  // worker fixtures apart from the tests, by the project's timeout.
+  // worker fixtures apart from the tests. With eight browsers starting at once on a busy Mac, starting that
+  // engine outlasted the 5 s a click lets a page open a file chooser, and Chromium refused it ("File chooser
+  // dialog can only be shown with a user activation"). The engine is warm by then, so a press is tried again
+  // in a new page; the whole warm-up has the longest project limit (Firefox, 90 s) of its own.
   importPressReady: [async ({ browser, browserName }, use) => {
     const context = await browser.newContext();
     try {
-      await pressImportOnce(await context.newPage(), browserName);
+      await pressImportUntilChooserOpens(context, browserName);
     } finally {
       await context.close();
     }
     await use();
-  }, { scope: 'worker', auto: true }],
+  }, { scope: 'worker', auto: true, timeout: 90_000 }],
   // One folder per worker: a worker launches one browser, and a failure starts the next worker.
   firefoxLogDir: [async ({ browserName }, use, workerInfo) => {
     if (!firefoxLogsEnabled(browserName)) return await use(undefined);
@@ -186,7 +189,21 @@ declare global {
  * about 80 ms later, so closing the page at the chooser ended a start that had not finished. A refused start
  * fails here at once, and one that never ends within the state wait, each with what the engine last reported.
  */
-export async function pressImportOnce(page: Page, browserName: string) {
+/** As pressImportOnce in a new page of the context, pressed again (up to three times) while the chooser is refused. */
+export async function pressImportUntilChooserOpens(context: BrowserContext, browserName: string) {
+  for (let attempt = 1; ; attempt++) {
+    const page = await context.newPage();
+    try {
+      return await pressImportOnce(page, browserName, { chooserTimeout: stateTimeout });
+    } catch (error) {
+      if (attempt === 3 || !String(error).includes('"filechooser"')) throw error;
+    } finally {
+      await page.close();
+    }
+  }
+}
+
+export async function pressImportOnce(page: Page, browserName: string, { chooserTimeout }: { chooserTimeout?: number } = {}) {
   const startsAudio = browserName !== 'firefox';
   await page.setContent(`<input type="file" accept=".zip,.uni" hidden><button onclick="press(this)">Import</button><script>
     function press(button) {
@@ -198,7 +215,7 @@ export async function pressImportOnce(page: Page, browserName: string) {
       button.previousSibling.click();
     }
   </script>`);
-  await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Import', exact: true }).click()]);
+  await Promise.all([page.waitForEvent('filechooser', { timeout: chooserTimeout }), page.getByRole('button', { name: 'Import', exact: true }).click()]);
   if (startsAudio) {
     // Both: the reply the app waits for, then the state the browser reports.
     const reported = () => page.evaluate(() => window.importPressAudio === 'resumed' ? `resumed, ${window.importPressContext!.state}` : window.importPressAudio);
