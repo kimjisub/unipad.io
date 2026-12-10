@@ -51,6 +51,13 @@ const MAPPED = [
   { type: 'on', x: 0, y: 0, currChain: 0, num: 1 }, { type: 'off', x: 0, y: 0, currChain: 0 },
 ];
 
+// Each test here imports a pack, then maps, restores or plays it across two to four reopenings: 13-16
+// clicks, reloads and pad waits. With eight browsers on a busy Mac each of those took 1-2.5 s in the
+// traces, with no single wait standing out, and the longest flows reached 34-37 s.
+test.beforeEach(async ({}, info) => {
+  info.setTimeout(Math.max(info.timeout, 60_000));
+});
+
 for (const originalIsCurrent of [false, true]) test(`legacy saved original adopts song-time timing without losing the mapping, originalIsCurrent=${originalIsCurrent}`, async ({ page }, info) => {
   const zip = await JSZip.loadAsync(await readFile(resolve('e2e/fixtures/basic.uni')));
   zip.file('info', (await zip.file('info')!.async('string')).replace('chain=1', 'chain=2'));
