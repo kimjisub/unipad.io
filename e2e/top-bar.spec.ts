@@ -60,7 +60,8 @@ for (const { width, height } of [{ width: 1440, height: 900 }, { width: 390, hei
       expect(logo.naturalRatio).toBeCloseTo(3.91, 2);
       expect(logo.drawn.height, 'logo height').toBeGreaterThanOrEqual(23);
       expect(logo.left, 'logo starts on screen').toBeGreaterThanOrEqual(0);
-      expect(logo.right, 'logo ends before the bar buttons').toBeLessThanOrEqual(logo.firstControlLeft);
+      expect(logo.controlCount, 'the bar shows other links or buttons').toBeGreaterThan(0);
+      expect(logo.right, 'logo ends before the bar links and buttons').toBeLessThanOrEqual(logo.firstControlLeft);
       expect(logo.right, 'logo ends on screen').toBeLessThanOrEqual(logo.viewportWidth);
       expect(logo.pressable, 'a press on the logo reaches the home link').toBe(true);
     });
@@ -75,3 +76,45 @@ test('the logo link goes to the first screen', async ({ page }) => {
   await expect(page.locator('#hero')).toBeVisible();
 });
 
+
+/** Relative luminance (WCAG) of every pixel in a screen rectangle. */
+async function luminances(page: Page, clip: { x: number; y: number; width: number; height: number }) {
+  const png = (await page.screenshot({ clip })).toString('base64');
+  return page.evaluate(async png => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${png}`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    const data = context.getImageData(0, 0, image.width, image.height).data;
+    const linear = (c: number) => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    const values: number[] = [];
+    for (let i = 0; i < data.length; i += 4) values.push(0.2126 * linear(data[i]) + 0.7152 * linear(data[i + 1]) + 0.0722 * linear(data[i + 2]));
+    return values;
+  }, png);
+}
+
+// High contrast (Windows) turns the bar white but cannot recolour the file's white "PAD".
+test('in a light high-contrast theme the whole logo name stays readable', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium emulates forced colours');
+  await page.emulateMedia({ forcedColors: 'active', colorScheme: 'light' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/docs');
+  const logo = page.locator('nav#navigation').getByRole('link', { name: 'UniPad', exact: true }).getByRole('img');
+  await expect(logo).toBeVisible();
+  await logo.evaluate((image: HTMLImageElement) => image.decode());
+  const content = await logo.evaluate((image: HTMLImageElement) => {
+    const box = image.getBoundingClientRect();
+    const style = getComputedStyle(image);
+    const [top, right, bottom, left] = [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft].map(parseFloat);
+    return { x: box.left + left, y: box.top + top, width: box.width - left - right, height: box.height - top - bottom };
+  });
+  // "PAD" is the last third of the file; its white letters need a dark ground around them.
+  const pad = await luminances(page, { x: content.x + content.width * 0.7, y: content.y, width: content.width * 0.3, height: content.height });
+  const share = (test: (value: number) => boolean) => pad.filter(test).length / pad.length;
+  expect(share(value => value > 0.8), 'white letters').toBeGreaterThan(0.1);
+  expect(share(value => value < 0.05), 'dark ground around them').toBeGreaterThan(0.2);
+});

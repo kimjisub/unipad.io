@@ -10,7 +10,9 @@ export async function logoLayout(page: Page) {
     const box = image.getBoundingClientRect();
     const scale = Math.min(box.width / image.naturalWidth, box.height / image.naturalHeight);
     const drawn = { width: image.naturalWidth * scale, height: image.naturalHeight * scale };
-    const controls = [...image.closest('nav')!.querySelectorAll('button')].filter(button => button.getBoundingClientRect().width > 0);
+    const home = image.closest('a')!;
+    // Every other link and button the bar shows: on a wide screen the page links come right after the logo.
+    const controls = [...image.closest('nav')!.querySelectorAll('a, button')].filter(control => control !== home && control.getBoundingClientRect().width > 0);
     const hit = document.elementFromPoint(box.left + drawn.width / 2, box.top + box.height / 2);
     return {
       src: new URL(image.currentSrc).pathname,
@@ -18,9 +20,10 @@ export async function logoLayout(page: Page) {
       drawn,
       left: box.left,
       right: box.left + drawn.width,
-      firstControlLeft: Math.min(...controls.map(button => button.getBoundingClientRect().left)),
+      controlCount: controls.length,
+      firstControlLeft: Math.min(...controls.map(control => control.getBoundingClientRect().left)),
       viewportWidth: document.documentElement.clientWidth,
-      pressable: !!hit && image.closest('a')!.contains(hit),
+      pressable: !!hit && home.contains(hit),
     };
   });
 }
