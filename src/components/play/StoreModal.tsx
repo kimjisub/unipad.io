@@ -22,6 +22,7 @@ function storeTargetIndex(key: string, current: number, count: number): number |
 
 interface StoreModalProps {
   visible: boolean;
+  shortcutHintsHidden?: boolean;
   loading: boolean;
   error: string | null;
   warning?: string | null;
@@ -49,6 +50,7 @@ interface StoreModalProps {
 
 export function StoreModal({
   visible,
+  shortcutHintsHidden = false,
   loading,
   error,
   warning = null,
@@ -601,7 +603,7 @@ export function StoreModal({
               </div>
             )}
             </div>
-            <div className="shrink-0 px-4 py-3 border-t border-white/[0.06] text-[10px] text-white/20 flex items-center justify-center gap-4 [@media(max-height:480px)]:hidden">
+            <div style={{ visibility: shortcutHintsHidden ? 'hidden' : undefined }} className="shrink-0 px-4 py-3 border-t border-white/[0.06] text-[10px] text-white/20 flex items-center justify-center gap-4 [@media(max-height:480px)]:hidden">
               <StoreKeyHint keys="↑↓" label={t('keyHintSelect')} />
               <StoreKeyHint keys="Enter" label={t('keyHintAction')} />
               <StoreKeyHint keys="/" label={t('keyHintSearch')} />
