@@ -1,0 +1,47 @@
+**UniPack** is a ZIP file containing sounds and pad assignments. It can also include lights and auto play data.
+
+<h2 id="create">Start making a pack</h2>
+
+### Tools for a phone or computer
+
+- **Phone**: use an audio editor to trim and export sounds, a text editor that saves UTF-8 files, and a file tool that handles folders and ZIP archives. We have not verified a phone pack-making tool from installation through saving a ZIP and importing it into UniPad.
+- **Computer**: use an audio editor, a text editor and your file manager's ZIP compression. Transfer the finished ZIP to your phone or open it in the web player to check it.
+
+### From sounds to your first play
+
+1. **Prepare sounds**: trim your sounds and save them in the [sounds/ folder](/docs/unipack/sounds).
+2. **Assign sounds**: fill in all required fields in info: `title`, `producerName`, `buttonX`, `buttonY` and `chain`. See [info](/docs/unipack/info) for an example. Connect pads to sound files in [keySound](/docs/unipack/key-sound). Save both files as UTF-8 text with no file extension.
+3. **Add lights (optional)**: put light files in [keyLED/](/docs/unipack/key-led). You can start with sound alone. [Auto play](/docs/unipack/auto-play) is optional too.
+4. **Save a ZIP**: compress the files and folders together, with info, keySound and sounds/ at the top of the ZIP, as shown below.
+5. **Import and play**: choose the ZIP with **Import downloaded packs** in the app or **Import file** in the [web player](/play). Press the on-screen pads to check the sounds and their positions.
+
+You do not need an external pad controller or USB hub to make packs or play with the on-screen pads. To play with an external controller, see [Connect a Launchpad](/docs/guide#launchpad).
+
+## File format
+
+### Directory structure
+
+```text
+unipack.zip
+├── info              (required)  Metadata
+├── keySound          (required)  Pad-to-sound assignments
+├── sounds/           (required)  Sound files
+│   ├── kick.wav
+│   ├── snare.wav
+│   └── ...
+├── keyLED/           (optional)  LED animation files
+│   ├── 1 1 1
+│   ├── 1 2 1
+│   └── ...
+└── autoPlay          (optional)  Auto play sequence
+```
+
+<Callout title="Basic rules">
+
+- A UniPack needs both `info` and `keySound` to load.
+- File names are **case-insensitive** (info, INFO and Info are all recognised).
+- Save text files as **UTF-8**.
+- Coordinates start at **1**.
+- Time is measured in **milliseconds (ms)**.
+
+</Callout>
