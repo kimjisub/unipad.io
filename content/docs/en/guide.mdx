@@ -85,8 +85,10 @@ The model details in this section come from the code UniPad uses to recognise ea
 
 ### Steps
 
-1. **Cable and adapter**: connect the Launchpad's USB cable through an adapter that fits your phone or tablet. Android devices must support USB OTG (connecting external USB devices). For a Lightning iPhone or iPad, use Apple's Lightning to USB Camera Adapter.
-2. **Power**: the Launchpad is powered over USB. Novation says Launchpad MK2, Launchpad Mini MK3 and Launchpad X need a powered USB hub to connect to an iPad, and Launchpad S must be started in low power mode. If the Launchpad doesn't light up or only blinks, check the power first.
+1. **Cable and adapter**: check the connectors on both the Launchpad and your phone. [Launchpad MK2 has a USB-B port and includes a USB-A to USB-B cable.](https://support.novationmusic.com/hc/en-gb/articles/360000777685-Launchpad-Comparison) Use a data adapter that fits your phone's USB-C or Lightning port. Android devices need [USB OTG support](https://source.android.com/docs/core/audio/usb). For a Lightning iPhone or iPad, use Apple's Lightning to USB Camera Adapter.
+2. **Power**:
+   - **Android**: power supply varies by device; check that your phone supplies enough power to the Launchpad.
+   - **iPhone and iPad**: [Novation says MK2 needs a powered USB hub for iOS devices](https://support.novationmusic.com/hc/en-gb/articles/360000777685-Launchpad-Comparison). [Mini MK3 and X also need a powered hub for an iPad.](https://support.novationmusic.com/hc/en-gb/articles/207560665-My-Launchpad-is-not-connecting-to-my-iPad) [Start S in low power mode for an iPad.](https://fael-downloads-prod.focusrite.com/customer/dev/s3fs-public/novation/downloads/10780/launchpad-s-and-mini-advanced-features-guide.pdf) If you see an [alert about insufficient power](https://support.apple.com/en-us/111811), check the powered hub or connect power to a Lightning to USB 3 Camera Adapter. For MK2, follow Novation's powered hub requirement above.
 3. **Check the app**:
    - **Android**: open **Setting › Device › Connect MIDI device**. If the status on the left of the **USB devices** tab shows "No Launchpad found", the phone cannot see the Launchpad, so check steps 1 and 2 again. Also see **Not connecting?** on the same screen.
    - **iPhone and iPad**: when **Settings › Device** shows "Connected: (device name)" in the MIDI row, it is connected. Before that it shows "Not connected". Also see **Not connecting?** on the **Reconnect Launchpad** screen.
@@ -101,7 +103,7 @@ The model details in this section come from the code UniPad uses to recognise ea
 |---|---|---|
 | Launchpad (first model), Launchpad S | Launchpad S | A red and green model, so pack colours are shown in red and green. Start it in low power mode for an iPad. |
 | Launchpad Mini (first and second generation) | Launchpad S | Same as above. It is a different model from Launchpad Mini MK3. |
-| Launchpad MK2 | Launchpad MK2 | Connect it to an iPad through a powered USB hub. |
+| Launchpad MK2 | Launchpad MK2 | Connect it to an iPhone or iPad through a powered USB hub. |
 | Launchpad Pro (first model) | Android: Launchpad PRO<br />iPhone and iPad: Launchpad Pro<br />Web: Launchpad Pro (Original) | A different model from Launchpad Pro MK3. If it runs on its power adapter and you unplug USB, it goes to sleep; press **Setup** to wake it. |
 | Launchpad X | Launchpad X | The app switches it to Programmer mode when it connects, so you don't need to change modes. Needs a powered USB hub for an iPad. |
 | Launchpad Mini MK3 | Launchpad Mini MK3 | The app switches it to Programmer mode when it connects. The lights may be off at first, so check with a pack that has lights. Needs a powered USB hub for an iPad. |
@@ -157,7 +159,7 @@ UniPad is free and continues to receive updates. Get the Android app on [Google 
 
 <h3 id="packs">Where do I get packs to play?</h3>
 
-Download them for free from the **Store** in the app or the web player. Add a .zip pack you already have with **Import downloaded packs** in the app or **Import UniPack** on the web. On Android 7.0 and 7.1, open the folder that directly holds the .zip file (such as Download), tap **Select**, and pick the .zip file from the list the app shows. <VersionNote label="FAQ pack import version note">Update UniPad to 4.2.2 or later first, then pick the .zip file.</VersionNote> To make your own, see the [UniPack documentation](/docs/unipack).
+Download them for free from the **Store** in the app or the web player. Add a .zip pack you already have with **Import downloaded packs** in the app or **Import UniPack** on the web. On Android 7.0 and 7.1, open the folder that directly holds the .zip file (such as Download), tap **Select**, and pick the .zip file from the list the app shows. <VersionNote label="FAQ pack import version note">Update UniPad to 4.2.2 or later first, then pick the .zip file.</VersionNote> To make your own, see the [pack-making steps](/docs/unipack#create).
 
 ### How do I check my app version?
 
