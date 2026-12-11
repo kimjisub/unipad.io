@@ -13,7 +13,7 @@
 2. **Assign sounds**: fill in all required fields in info: `title`, `producerName`, `buttonX`, `buttonY` and `chain`. See [info](/docs/unipack/info) for an example. Connect pads to sound files in [keySound](/docs/unipack/key-sound). Save both files as UTF-8 text with no file extension.
 3. **Add lights (optional)**: put light files in [keyLED/](/docs/unipack/key-led). You can start with sound alone. [Auto play](/docs/unipack/auto-play) is optional too.
 4. **Save a ZIP**: compress the files and folders together, with info, keySound and sounds/ at the top of the ZIP, as shown below.
-5. **Import and play**: choose the ZIP with **Import downloaded packs** in the app or **Import file** in the [web player](/play). Press the on-screen pads to check the sounds and their positions.
+5. **Import and play**: choose the ZIP with **Import downloaded packs** in the app or **Import file** (**+ Import** if you already have packs) in the [web player](/play). Press the on-screen pads to check the sounds and their positions.
 
 You do not need an external pad controller or USB hub to make packs or play with the on-screen pads. To play with an external controller, see [Connect a Launchpad](/docs/guide#launchpad).
 
@@ -39,7 +39,7 @@ unipack.zip
 <Callout title="Basic rules">
 
 - A UniPack needs both `info` and `keySound` to load.
-- File names are **case-insensitive** (info, INFO and Info are all recognised).
+- Structural file names such as `info` and `keySound` are case-insensitive. For compatibility with current apps, write sound file paths in `keySound` relative to `sounds/`, matching the file names exactly, including upper and lower case. See [Sound files](/docs/unipack/sounds) for the detailed path rules.
 - Save text files as **UTF-8**.
 - Coordinates start at **1**.
 - Time is measured in **milliseconds (ms)**.
