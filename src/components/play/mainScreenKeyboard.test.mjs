@@ -100,30 +100,42 @@ for (const closeLowerFirst of [false, true]) test(`only the newest confirmation 
   }
 });
 
-for (const timerBeforeHistory of [false, true]) for (const helpFirst of [true, false]) test(`help and confirmation share focus, keys and visible order (help first: ${helpFirst}, timer phase before history: ${timerBeforeHistory})`, async t => {
+for (const expireWhileWaiting of [false, true]) for (const helpFirst of [true, false]) test(`help and confirmation share focus, keys and visible order (help first: ${helpFirst}, deadline during waitFor: ${expireWhileWaiting})`, async t => {
   const opener = document.createElement('button');
   document.body.append(opener);
   opener.focus();
   const calls = [];
   const returnFocusRef = { current: opener };
-  // jsdom queues history traversal across event-loop turns. Exercise a timer
-  // phase reaching waitFor's unchanged 1,000 ms limit before that traversal.
-  function advanceTimerPhase() {
-    if (!timerBeforeHistory) return;
-    t.mock.timers.enable({ apis: ['setTimeout'] });
-    setImmediate(() => {
-      t.mock.timers.tick(1000);
-      t.mock.timers.reset();
-    });
+  async function waitForClosed(target) {
+    // Start the existing deadline first, then expire it before jsdom can run
+    // any remaining history task. A close that still needs popstate must fail.
+    if (expireWhileWaiting) t.mock.timers.enable({ apis: ['setTimeout'] });
+    let closed;
+    try {
+      closed = waitFor(() => assert.equal(target.isConnected, false));
+      if (expireWhileWaiting) t.mock.timers.tick(1000);
+    } finally {
+      if (expireWhileWaiting) t.mock.timers.reset();
+    }
+    await closed;
   }
   async function pressEscape(target) {
-    advanceTimerPhase();
     await act(async () => {
-      fireEvent.keyDown(document.body, { key: 'Escape' });
-      if (target.getAttribute('role') === 'dialog') {
-        assert.equal(target.isConnected, true, 'help stays mounted until history traversal');
-        assert.ok(window.history.state?.connectionHelp, 'the help history entry is still current');
-        assert.equal(calls.includes('help'), false, 'onClose waits for popstate');
+      let onPopState;
+      const traversed = target.getAttribute('role') === 'dialog' ? new Promise(resolve => {
+        onPopState = resolve;
+        window.addEventListener('popstate', onPopState, { once: true });
+      }) : null;
+      try {
+        fireEvent.keyDown(document.body, { key: 'Escape' });
+        if (traversed) {
+          assert.equal(target.isConnected, true, 'help stays mounted until history traversal');
+          assert.ok(window.history.state?.connectionHelp, 'the help history entry is still current');
+          assert.equal(calls.includes('help'), false, 'onClose waits for popstate');
+          await traversed;
+        }
+      } finally {
+        if (onPopState) window.removeEventListener('popstate', onPopState);
       }
     });
   }
@@ -157,17 +169,15 @@ for (const timerBeforeHistory of [false, true]) for (const helpFirst of [true, f
       assert.ok(upper.contains(document.activeElement));
     }
     await pressEscape(upper);
-    await waitFor(() => assert.equal(upper.isConnected, false));
+    await waitForClosed(upper);
     assert.deepEqual(calls, [helpFirst ? 'confirmation' : 'help']);
     assert.equal(document.activeElement, previous, 'closing the upper dialog restores the lower selection');
     await pressEscape(lower);
-    await waitFor(() => assert.equal(lower.isConnected, false));
+    await waitForClosed(lower);
     assert.deepEqual(calls, helpFirst ? ['confirmation', 'help'] : ['help', 'confirmation']);
     assert.equal(Boolean(window.history.state?.connectionHelp), false);
     assert.equal(document.activeElement, opener);
-    t.diagnostic(JSON.stringify({ calls, upperConnected: upper.isConnected, lowerConnected: lower.isConnected, helpHistory: Boolean(window.history.state?.connectionHelp), focusReturned: document.activeElement === opener }));
   } finally {
-    t.mock.timers.reset();
     cleanup();
     await waitFor(() => assert.equal(Boolean(window.history.state?.connectionHelp), false));
     opener.remove();
