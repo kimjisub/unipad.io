@@ -97,6 +97,8 @@ For a single-case Windows reproduction, dispatch **Windows playback** with a ful
 the phone edge-contact test in Firefox five times and retains every trace and screenshot.
 Use `isolated_case=playback-preferences` on a source containing the stalled-settings
 regression to check saved volume and playback while subsequent opens are held.
+Use `isolated_case=midi-model` to repeat only the matrix controller selection and
+reload test at the exact source commit, retaining the five results and timings.
 The default `home-analytics` case keeps the existing home-button reproduction.
 Both use the selected source's assertion limits, audio options and retry settings.
 

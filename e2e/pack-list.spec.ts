@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import type { Locator, Page } from '@playwright/test';
 import { test, expect, expectPads, stateTimeout } from './browser';
 import { resize } from './layout';
+import { delayImportStages } from './import-stages';
 import { expectSavedPackListCount, importSavedPackForPlayback, importSavedPacks, type PackFile, seedSavedPacks, seedSavedThemes, storedPackRecords, themeFile, themeSetting } from './saved-packs';
 import { duration, loadInputPack } from './input-fixture';
 import { rotatePrompt, showsRotatePrompt } from './touch';
@@ -554,32 +555,8 @@ async function playAndReturn(page: Page, viewport: { width: number; height: numb
   await resize(page, viewport);
 }
 
-function delayNextPackSetting() {
-  const put = IDBObjectStore.prototype.put;
-  IDBObjectStore.prototype.put = function (...args) {
-    const request = put.apply(this, args);
-    if (this.name === 'settings' && args[0].key === 'lastUniPackId') {
-      // Finish the native write but hold the Promise that gates the pack URL.
-      request.addEventListener('success', event => {
-        event.stopImmediatePropagation();
-        document.documentElement.dataset.heldPackSetting = 'true';
-        window.addEventListener('start-pack-setting-delay', () => {
-          const heldAt = performance.now();
-          // Release in the browser, independent of how long the driver takes to observe it.
-          setTimeout(() => {
-            document.documentElement.dataset.packSettingDelay = String(performance.now() - heldAt);
-            request.onsuccess?.call(request, event);
-          }, 6000);
-        }, { once: true });
-      }, { once: true });
-      IDBObjectStore.prototype.put = put;
-    }
-    return request;
-  };
-}
-
 async function startPackSettingDelay(page: Page, observerDelay = 0) {
-  await expect(page.locator('html')).toHaveAttribute('data-held-pack-setting', 'true', { timeout: stateTimeout });
+  await expect(page.locator('html')).toHaveAttribute('data-held-playback-setting', 'true', { timeout: stateTimeout });
   // A slow observer must not consume the URL assertion's budget before its controlled delay starts.
   if (observerDelay) await page.waitForTimeout(observerDelay);
   await page.evaluate(() => window.dispatchEvent(new Event('start-pack-setting-delay')));
@@ -588,9 +565,9 @@ async function startPackSettingDelay(page: Page, observerDelay = 0) {
 for (const observerDelay of [0, 10_000]) {
   test(`saved pack import waits for delayed settings completion${observerDelay ? ' with a delayed observer' : ''}`, async ({ page }, info) => {
     test.setTimeout(Math.max(info.project.timeout, 60_000));
-    await page.addInitScript(delayNextPackSetting);
+    await page.addInitScript(delayImportStages, { readMs: 0, settingMs: 6000, settingStartEvent: 'start-pack-setting-delay' });
     await openList(page, [packs[0][0]], () => startPackSettingDelay(page, observerDelay));
-    expect(Number(await page.locator('html').getAttribute('data-pack-setting-delay'))).toBeGreaterThan(5000);
+    expect(Number(await page.locator('html').getAttribute('data-playback-setting-delay'))).toBeGreaterThan(5000);
   });
 }
 
@@ -659,12 +636,15 @@ test('saved pack playback waits for delayed settings completion', async ({ page 
   test.setTimeout(Math.max(info.project.timeout, 60_000));
   await openLongList(page, true);
   await option(page, 'Local pack 0 by UniPad Tests').click();
-  await page.evaluate(delayNextPackSetting);
+  await page.evaluate(delayImportStages, { readMs: 0, settingMs: 6000, settingStartEvent: 'start-pack-setting-delay' });
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expectPads(page);
   await startPackSettingDelay(page);
+  // Finish the controlled write before measuring the return to the list: its settings
+  // restoration queues behind this transaction, independently of the open pack's address.
+  await expect(page.locator('html')).toHaveAttribute('data-released-playback-setting', 'true', { timeout: stateTimeout });
+  expect(Number(await page.locator('html').getAttribute('data-playback-setting-delay'))).toBeGreaterThan(5000);
   await playAndReturn(page, { width: 1280, height: 800 });
-  expect(Number(await page.locator('html').getAttribute('data-pack-setting-delay'))).toBeGreaterThan(5000);
 });
 
 for (const square of [true, false]) {

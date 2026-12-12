@@ -238,11 +238,23 @@ export async function expectSavedPlaybackPack(page: Page) {
   // rather than starting a separate, shorter URL deadline as soon as the pads appear.
   let lastUrl = page.url();
   await expect.poll(async () => {
-    const state = await page.evaluate(() => ({
-      url: location.href,
-      pads: document.querySelectorAll('[data-pad]').length,
-      saved: Boolean(new URL(location.href).searchParams.get('pack')),
-    }));
+    const state = await page.evaluate(async () => {
+      const pack = new URL(location.href).searchParams.get('pack');
+      let remembered: string | null = null;
+      if (pack) remembered = await new Promise<string | null>((resolve, reject) => {
+        const open = indexedDB.open('unipad');
+        open.onupgradeneeded = () => open.transaction!.abort();
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction('settings');
+          const read = tx.objectStore('settings').get('lastUniPackId');
+          tx.oncomplete = () => { db.close(); resolve(read.result?.value ?? null); };
+          tx.onabort = () => { db.close(); reject(tx.error); };
+        };
+      });
+      return { url: location.href, pads: document.querySelectorAll('[data-pad]').length, saved: pack !== null && remembered === pack };
+    });
     lastUrl = state.url;
     return { pads: state.pads, saved: state.saved };
   }, { timeout: stateTimeout }).toEqual({ pads: 64, saved: true }).catch(error => {

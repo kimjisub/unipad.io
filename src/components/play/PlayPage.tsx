@@ -268,12 +268,12 @@ export function PlayPage() {
     return () => { revisionRef.current++; };
   }, []);
 
-  const rememberPack = useCallback(async (id: string, isCurrent: () => boolean) => {
-    const writing = lastPackWrite.catch(() => {}).then(async () => {
+  const rememberPack = useCallback((id: string, isCurrent: () => boolean) => {
+    lastPackWrite = lastPackWrite.catch(() => {}).then(async () => {
       if (isCurrent()) await setSetting('lastUniPackId', id);
     });
-    lastPackWrite = writing;
-    await writing;
+    // Remembering an open is best effort, independent of its address, theme and result.
+    void lastPackWrite.catch(error => console.warn('Could not remember the opened pack.', error));
   }, []);
 
   // With no pack open the address names none, not even the shared link that opened one: either would open it again.
@@ -541,10 +541,9 @@ export function PlayPage() {
         await refreshLists();
         if (!isCurrent() || opened !== true) return;
         currentPackIdRef.current = id;
-        await rememberPack(id, isCurrent);
-        if (!isCurrent()) return;
         syncPackUrl(id);
         await applyLastTheme(isCurrent);
+        rememberPack(id, isCurrent);
       } catch {
         /* storage error */
       }
@@ -604,10 +603,9 @@ export function PlayPage() {
           return false;
         }
         currentPackIdRef.current = id;
-        await rememberPack(id, isCurrent);
-        if (!isCurrent()) return null;
         syncPackUrl(id);
         await applyLastTheme(isCurrent);
+        rememberPack(id, isCurrent);
         return isCurrent() ? true : null;
       } catch {
         return isCurrent() ? false : null;

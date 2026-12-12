@@ -62,7 +62,7 @@ test('isolation checks out the requested source and selects only one Firefox job
   const matrix = workflow.match(/include: \$\{\{ fromJSON\(inputs\.isolated_home_sha && '([^']+)'/);
   assert.deepEqual(JSON.parse(matrix[1]), [{ project: 'firefox', shard: 1, shards: 1 }]);
   assert.ok(workflow.indexOf('name: Prepare isolated evidence config') < workflow.indexOf('name: Build\n'));
-  assert.match(step('Test isolated workflow control paths'), /if: matrix\.project == 'chromium'/);
+  assert.match(step('Test isolated workflow control paths'), /if: matrix\.project == 'chromium'$/m);
   assert.match(step('Test isolated workflow control paths'), /run: node --import tsx --test scripts\/windows-isolation\.test\.mjs/);
 });
 
@@ -176,7 +176,7 @@ test('PowerShell preparation failure stops before test invocation', windowsOnly,
   assert.equal(existsSync(join(cwd, 'invoked.json')), false);
 });
 
-for (const [source, selectedCase, status] of [[sha, 'multi-touch-edge', 0], [sha, 'multi-touch-together', 0], [sha, 'playback-preferences', 0], ['', 'multi-touch-edge', 1], ['', 'playback-preferences', 1], [sha, 'unknown', 1]]) {
+for (const [source, selectedCase, status] of [[sha, 'multi-touch-edge', 0], [sha, 'multi-touch-together', 0], [sha, 'playback-preferences', 0], [sha, 'midi-model', 0], ['', 'multi-touch-edge', 1], ['', 'playback-preferences', 1], ['', 'midi-model', 1], [sha, 'unknown', 1]]) {
   test(`isolated case validation: ${selectedCase}, source=${source}`, () => {
     const bash = process.platform === 'win32' ? join(process.env.ProgramFiles, 'Git/bin/bash.exe') : 'bash';
     const result = spawnSync(bash, ['-c', script('Validate isolated source selection')], {
@@ -210,7 +210,7 @@ test('PowerShell rejects an unknown isolated case before test invocation', windo
   assert.equal(existsSync(join(cwd, 'invoked.json')), false);
 });
 
-for (const selectedCase of ['multi-touch-edge', 'multi-touch-together', 'playback-preferences']) test(`the workflow ${selectedCase} selector matches exactly one real Firefox test`, () => {
+for (const selectedCase of ['multi-touch-edge', 'multi-touch-together', 'playback-preferences', 'midi-model']) test(`the workflow ${selectedCase} selector matches exactly one real Firefox test`, () => {
   const selection = script('Check playback, multi-touch and layout').match(new RegExp(`'${selectedCase}' \\{([\\s\\S]*?)\\n  \\}`))[1];
   const file = selection.match(/\$testFile = '([^']+)'/)[1];
   const title = selection.match(/\$testTitle = '([^']+)'/)[1];
@@ -219,8 +219,20 @@ for (const selectedCase of ['multi-touch-edge', 'multi-touch-together', 'playbac
   assert.equal(result.status, 0, result.stdout + result.stderr);
   if (selectedCase === 'multi-touch-edge') assert.match(result.stdout, /phone: multi-touch \(DOM pointer supplement\) › I a finger held on the edge/);
   else if (selectedCase === 'multi-touch-together') assert.match(result.stdout, /phone: multi-touch \(DOM pointer supplement\) › A two pads pressed together/);
-  else assert.match(result.stdout, /pack opening reads all playback preferences/);
+  else if (selectedCase === 'playback-preferences') assert.match(result.stdout, /pack opening reads all playback preferences/);
+  else assert.match(result.stdout, /the matrix model is selectable and survives reload/);
   assert.match(result.stdout, /Total: 1 test in 1 file/);
+});
+
+test('PowerShell repeats only the matrix model persistence case', windowsOnly, t => {
+  const cwd = fixture(t);
+  assert.equal(powershell(cwd, prepare).status, 0);
+  const result = playback(cwd, git(cwd, 'rev-parse', 'HEAD'), 0, false, 'midi-model');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const actual = JSON.parse(readFileSync(join(cwd, 'invoked.json'), 'utf8'));
+  assert.deepEqual(actual, [...expectedArgs.slice(0, 3), 'e2e/play.spec.ts', ...expectedArgs.slice(4, 7),
+    'the matrix model is selectable and survives reload$', '--repeat-each=5']);
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, 'isolation-evidence/execution.json'), 'utf8')).arguments, actual);
 });
 
 test('PowerShell can repeat the held-open preference regression', windowsOnly, t => {

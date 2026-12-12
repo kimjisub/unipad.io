@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { type Page } from '@playwright/test';
 import { delayImportStages, expectImportStageDelays, readImportStages } from './import-stages';
 import { test, expect, expectPads } from './browser';
-import { importSavedPacks, seedSavedPacks } from './saved-packs';
+import { expectSavedPackListCount, importSavedPacks, seedSavedPacks } from './saved-packs';
 import { measureElements, reachable } from './layout';
 import { expectClosingConfirmationReleasesPointer, expectConfirmationKeyboard, holdConfirmationExits, observeConfirmationKeys, waitForConfirmationEntrance } from './confirm-dialog';
 
@@ -225,11 +225,28 @@ async function prepareTrailingClickPack(page: Page) {
   await page.goto('/play');
   await seedSavedPacks(page, [{ id: 'saved', title: 'Browser Test Pack', producerName: 'UniPad Tests', addedAt: 1 }]);
   await page.reload();
+  // Prepare the restored list before the closing-click assertion's own budget starts.
+  await expectSavedPackListCount(page, page.getByRole('option'), 1);
   await expect(page.getByRole('option')).toHaveCount(1);
   await page.getByRole('option').dispatchEvent('click');
 }
 
-test('Cancel also guards the page from the closing click sequence', async ({ page }, info) => {
+for (const restoreDelay of [0, 6000]) test(`Cancel also guards the page from the closing click sequence${restoreDelay ? ' after delayed list restoration' : ''}`, async ({ page }, info) => {
+  if (restoreDelay) await page.addInitScript(delay => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (...args: Parameters<IDBFactory['open']>) {
+      const request = open.apply(this, args);
+      if (args[0] === 'unipad' && args[1] !== undefined) {
+        IDBFactory.prototype.open = open;
+        request.addEventListener('success', event => {
+          event.stopImmediatePropagation();
+          // Keep the connection native; delay only delivering the first restore connection.
+          setTimeout(() => request.onsuccess?.call(request, event), delay);
+        }, { once: true });
+      }
+      return request;
+    };
+  }, restoreDelay);
   await prepareTrailingClickPack(page);
   await page.getByRole('button', { name: 'Delete UniPack', exact: true }).click();
   const dialog = page.getByRole('alertdialog', { name: 'Confirm deletion', exact: true });

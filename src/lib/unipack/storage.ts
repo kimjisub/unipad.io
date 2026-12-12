@@ -460,7 +460,9 @@ export async function deleteTheme(id: string): Promise<void> {
 // Settings operations
 
 export async function setSetting(key: string, value: string): Promise<void> {
-  await tx(STORE_SETTINGS, 'readwrite', (store) => store.put({ key, value }));
+  await commit(STORE_SETTINGS, transaction => {
+    transaction.objectStore(STORE_SETTINGS).put({ key, value });
+  });
 }
 
 export async function getSetting(key: string): Promise<string | null> {
