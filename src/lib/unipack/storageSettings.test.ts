@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { getSettings } from './storage';
+import { getSettings, setSetting } from './storage';
 
 test('settings share one open, retain missing values, and close after the reads settle', async t => {
   let opens = 0;
@@ -100,3 +100,54 @@ test('one failed setting keeps a successfully read muted volume', async t => {
   assert.deepEqual(await getSettings(['volumeLevel', 'watermark']), new Map([['volumeLevel', '0'], ['watermark', null]]));
   assert.deepEqual({ opens, closes }, { opens: 1, closes: 1 });
 });
+
+for (const outcome of ['complete', 'abort'] as const) {
+  test(`setting writes stay pending after request success and settle on ${outcome}`, async t => {
+    let closes = 0;
+    let settled = false;
+    const error = new DOMException('The write was cancelled.', 'AbortError');
+    const transaction = {
+      error: null as DOMException | null,
+      oncomplete: () => {}, onabort: () => {},
+      objectStore(name: string) {
+        assert.equal(name, 'settings');
+        return { put(record: unknown) {
+          assert.deepEqual(record, { key: 'midiProfile', value: 'matrix' });
+          const request = { result: 'midiProfile', onsuccess: () => {} };
+          queueMicrotask(() => request.onsuccess());
+          return request;
+        } };
+      },
+    };
+    const db = { close() { closes++; }, transaction(name: string, mode: string) {
+      assert.equal(name, 'settings');
+      assert.equal(mode, 'readwrite');
+      return transaction;
+    } };
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+    Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: { open() {
+      const request = { result: db, onsuccess: () => {} };
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    } } });
+    t.after(() => {
+      if (descriptor) Object.defineProperty(globalThis, 'indexedDB', descriptor);
+      else Reflect.deleteProperty(globalThis, 'indexedDB');
+    });
+    const write = setSetting('midiProfile', 'matrix');
+    void write.then(() => { settled = true; }, () => { settled = true; });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(settled, false, 'request success is not a committed setting');
+    assert.equal(closes, 0);
+    if (outcome === 'complete') {
+      transaction.oncomplete();
+      await write;
+    } else {
+      transaction.error = error;
+      transaction.onabort();
+      await assert.rejects(write, error);
+    }
+    assert.equal(settled, true);
+    assert.equal(closes, 1);
+  });
+}

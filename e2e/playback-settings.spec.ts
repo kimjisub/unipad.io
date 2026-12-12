@@ -1,5 +1,7 @@
 import { rm, readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
+import { delayImportStages } from './import-stages';
+import { seedSavedPacks, themeFile, themeSetting } from './saved-packs';
 import { test as restartTest, type BrowserContext, type BrowserType, type Page, type TestInfo } from '@playwright/test';
 import { test, expect, expectAudioOutputRunning, expectPads, expectSavedPlaybackPack, installBrowserProbe, installationResponse } from './browser';
 
@@ -183,27 +185,9 @@ test('settings import waits for native audio decoding before checking the saved 
   await info.attach('delayed-import-storage', { body: JSON.stringify(await playbackSettings(page)), contentType: 'application/json' });
 });
 
-// Delay delivery inside the browser so host round trips cannot extend the six-second hold.
-// The native setting write and transaction still finish normally.
-function delayImportedPackSetting() {
-  const put = IDBObjectStore.prototype.put;
-  IDBObjectStore.prototype.put = function (...args) {
-    const request = put.apply(this, args);
-    if (this.name === 'settings' && args[0].key === 'lastUniPackId') {
-      request.addEventListener('success', event => {
-        event.stopImmediatePropagation();
-        document.documentElement.dataset.heldPlaybackSetting = 'true';
-        setTimeout(() => request.onsuccess?.call(request, event), 6000);
-      }, { once: true });
-      IDBObjectStore.prototype.put = put;
-    }
-    return request;
-  };
-}
-
 for (const preparation of ['settings', 'mode'] as const) {
   test(`${preparation} preparation waits for saved pack readiness within the pad deadline`, async ({ page }, info) => {
-    await page.addInitScript(delayImportedPackSetting);
+    await page.addInitScript(delayImportStages, { readMs: 0, settingMs: 6000 });
     if (preparation === 'mode') {
       await openFeedbackModePack(page, true, null);
     } else {
@@ -213,8 +197,94 @@ for (const preparation of ['settings', 'mode'] as const) {
       await importPlaybackPack(page, true);
     }
     await expect(page.locator('html')).toHaveAttribute('data-held-playback-setting', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-released-playback-setting', 'true');
     await expectFeedback(page, false, null);
     await info.attach('saved-pack-url', { body: page.url(), contentType: 'text/plain' });
+  });
+}
+
+// Hold the real native transaction after put succeeds, matching a slow commit or rollback.
+for (const opening of ['import', 'saved'] as const) for (const abort of [false, true]) {
+  test(`${opening} pack applies its address and theme before recent history ${abort ? 'aborts' : 'commits late'}`, async ({ page }, info) => {
+    await page.goto('/play');
+    await seedSavedPacks(page, [{ id: 'history-pack', title: 'History pack', producerName: 'Tests', addedAt: 1 }]);
+    const skin = await themeFile('History theme');
+    const zip = await JSZip.loadAsync(skin.buffer);
+    zip.file('btn.png', await readFile('public/theme/btn.png'));
+    await page.locator('input[type=file][accept=".zip"]').setInputFiles({ ...skin, buffer: await zip.generateAsync({ type: 'nodebuffer' }) });
+    await expect.poll(() => themeSetting(page)).toMatch(/.+/);
+    const probe = await page.evaluateHandle(abort => {
+      const events: { phase: string; time: number }[] = [];
+      const mark = (phase: string) => events.push({ phase, time: performance.now() });
+      let done!: () => void;
+      const finished = new Promise<void>(resolve => { done = resolve; });
+      let transaction: IDBTransaction | undefined;
+      const nativeTransaction = IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction = function (...args: Parameters<IDBDatabase['transaction']>) {
+        const tx = nativeTransaction.apply(this, args);
+        for (const event of ['complete', 'abort']) tx.addEventListener(event, () => {
+          if (tx === transaction) { mark(event); done(); }
+        });
+        return tx;
+      };
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...args: Parameters<IDBObjectStore['put']>) {
+        const request = put.apply(this, args);
+        if (!transaction && this.transaction.db.name === 'unipad' && this.name === 'settings' && args[0]?.key === 'lastUniPackId') {
+          transaction = this.transaction;
+          const store = request.source as IDBObjectStore;
+          mark('write-start');
+          request.addEventListener('success', () => {
+            mark('put-success');
+            const until = performance.now() + 6000;
+            const keepActive = () => {
+              if (performance.now() < until) store.get('keep-active').onsuccess = keepActive;
+              else if (abort) transaction!.abort();
+            };
+            keepActive();
+          });
+        }
+        return request;
+      };
+      const replace = history.replaceState;
+      history.replaceState = function (...args: Parameters<History['replaceState']>) {
+        replace.apply(this, args);
+        if (new URL(location.href).searchParams.has('pack')) mark('address');
+      };
+      const observer = new MutationObserver(() => {
+        if (document.querySelector('[data-pad] img[src^="blob:"]') && !events.some(e => e.phase === 'theme')) mark('theme');
+      });
+      observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
+      return {
+        events, finished: () => finished,
+        restore() { observer.disconnect(); history.replaceState = replace; IDBObjectStore.prototype.put = put; IDBDatabase.prototype.transaction = nativeTransaction; },
+      };
+    }, abort);
+    try {
+      if (opening === 'import') await page.locator('input[data-unipack-import]').setInputFiles('e2e/fixtures/basic.uni');
+      else await page.getByRole('option', { name: 'History pack by Tests', exact: true }).dblclick();
+      await expectPads(page);
+      await expect(page).toHaveURL(/[?&]pack=.+/);
+      await expect(page.locator('[data-pad="0,0"] img[src^="blob:"]')).toBeVisible();
+      await info.attach('pack-before-history-finishes', { body: await page.screenshot(), contentType: 'image/png' });
+      await probe.evaluate(p => p.finished());
+      const events = await probe.evaluate(p => p.events);
+      const at = (phase: string) => events.find(e => e.phase === phase)!.time;
+      const finish = abort ? 'abort' : 'complete';
+      expect(at(finish) - at('put-success')).toBeGreaterThanOrEqual(6000);
+      expect(at('address')).toBeLessThan(at(finish));
+      expect(at('theme')).toBeLessThan(at(finish));
+      // A rollback must not clear a successfully opened pack's URL or replace it with a failure.
+      await expect(page).toHaveURL(/[?&]pack=.+/);
+      await expect(page.locator('[data-pad="0,0"] img[src^="blob:"]')).toBeVisible();
+      await info.attach('pack-after-history-finishes', { body: await page.screenshot(), contentType: 'image/png' });
+    } finally {
+      if (!page.isClosed()) {
+        await info.attach('pack-history-phases', { body: JSON.stringify(await probe.evaluate(p => p.events)), contentType: 'application/json' });
+        await probe.evaluate(p => p.restore());
+      }
+      await probe.dispose();
+    }
   });
 }
 
