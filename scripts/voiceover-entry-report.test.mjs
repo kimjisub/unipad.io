@@ -5,17 +5,22 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runReaderContract } from './voiceover-contract-runner.mjs';
 
-test('the real test runner preserves entry, app and teardown failures, attempt records and exit codes', () => {
+test('the real test runner preserves entry, app and teardown failures, attempt records and exit codes', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'reader-contract-'));
   try {
     const reportPath = join(folder, 'results.json');
     const configPath = join(folder, 'config.json');
+    const reporterPath = join(folder, 'ready-reporter.cjs');
+    writeFileSync(reporterPath, `module.exports = class {
+      onTestBegin() { process.send({ type: 'reader-contract-started' }); }
+    };`);
     writeFileSync(configPath, JSON.stringify({
       testDir: resolve('e2e'), testMatch: 'voiceover-entry.contract.ts', retries: 0, workers: 1,
-      reporter: [['json', { outputFile: reportPath }]], outputDir: join(folder, 'output'),
+      reporter: [[reporterPath], ['json', { outputFile: reportPath }]], outputDir: join(folder, 'output'),
     }));
-    const run = spawnSync(process.execPath, [fileURLToPath(import.meta.resolve('@playwright/test/cli')), 'test', '-c', configPath], { encoding: 'utf8', timeout: 30_000 });
+    const run = await runReaderContract([fileURLToPath(import.meta.resolve('@playwright/test/cli')), 'test', '-c', configPath]);
     assert.equal(run.status, 1, run.stderr);
     const report = JSON.parse(readFileSync(reportPath, 'utf8'));
     assert.equal(report.errors.length, 0, JSON.stringify(report.errors));
