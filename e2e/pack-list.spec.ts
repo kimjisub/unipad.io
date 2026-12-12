@@ -640,9 +640,11 @@ test('saved pack playback waits for delayed settings completion', async ({ page 
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expectPads(page);
   await startPackSettingDelay(page);
-  await playAndReturn(page, { width: 1280, height: 800 });
+  // Finish the controlled write before measuring the return to the list: its settings
+  // restoration queues behind this transaction, independently of the open pack's address.
   await expect(page.locator('html')).toHaveAttribute('data-released-playback-setting', 'true', { timeout: stateTimeout });
   expect(Number(await page.locator('html').getAttribute('data-playback-setting-delay'))).toBeGreaterThan(5000);
+  await playAndReturn(page, { width: 1280, height: 800 });
 });
 
 for (const square of [true, false]) {
