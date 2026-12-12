@@ -65,3 +65,41 @@ for (const locale of ['ko', 'en']) {
       : 'To request a creator credit correction or pack removal, email support@unipad.io. Include the pack name and details of your request.');
   });
 }
+
+for (const locale of ['ko', 'en']) {
+  async function guideDocument() {
+    const source = readFileSync(join(CONTENT_DIR, locale, 'guide.mdx'), 'utf8');
+    const { content } = await compileMDX({
+      source,
+      options: { mdxOptions: { remarkPlugins: [remarkGfm] } },
+      components: mdxComponents,
+    });
+    const { JSDOM } = await import('jsdom');
+    return new JSDOM(renderToStaticMarkup(content)).window.document;
+  }
+
+  test(`${locale} guide limits the green pad-input indicator to mobile apps`, async () => {
+    const document = await guideDocument();
+    const label = locale === 'ko' ? '신호 확인' : 'Check pad input';
+    const paragraph = [...document.querySelectorAll('p')]
+      .find(node => node.querySelector('strong')?.textContent === label);
+    assert.ok(paragraph, 'the connection steps explain how to check pad input');
+    assert.match(paragraph.textContent, locale === 'ko'
+      ? /Android.*iPhone.*iPad 앱의 연결 상태 그림/
+      : /In the Android, iPhone and iPad apps,.*connection status indicator/);
+  });
+
+  test(`${locale} guide opens the iOS selection screen before confirming the model`, async () => {
+    const document = await guideDocument();
+    const symptom = locale === 'ko'
+      ? '찾았는데 눌러도 소리가 안 나요'
+      : "It's found, but pressing pads makes no sound";
+    const row = [...document.querySelectorAll('tr')]
+      .find(node => node.cells[0]?.textContent === symptom);
+    assert.ok(row, 'the troubleshooting table includes the no-sound symptom');
+    const actions = [...row.cells[1].querySelectorAll('strong')].map(node => node.textContent);
+    assert.deepEqual(actions, locale === 'ko'
+      ? ['MIDI 장치 연결', '확인', '런치패드 다시 연결하기', '확인', '다시 연결']
+      : ['Connect MIDI device', 'OK', 'Reconnect Launchpad', 'OK', 'Reconnect']);
+  });
+}
