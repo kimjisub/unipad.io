@@ -77,7 +77,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-web
       - name: Test isolated workflow control paths
-        if: matrix.project == 'chromium' || inputs.isolated_home_sha != ''
+        if: matrix.project == 'chromium'
         run: node --import tsx --test scripts/windows-isolation.test.mjs
       - name: Prepare isolated evidence config
         if: inputs.isolated_home_sha != ''

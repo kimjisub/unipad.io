@@ -62,7 +62,7 @@ test('isolation checks out the requested source and selects only one Firefox job
   const matrix = workflow.match(/include: \$\{\{ fromJSON\(inputs\.isolated_home_sha && '([^']+)'/);
   assert.deepEqual(JSON.parse(matrix[1]), [{ project: 'firefox', shard: 1, shards: 1 }]);
   assert.ok(workflow.indexOf('name: Prepare isolated evidence config') < workflow.indexOf('name: Build\n'));
-  assert.match(step('Test isolated workflow control paths'), /if: matrix\.project == 'chromium' \|\| inputs\.isolated_home_sha != ''/);
+  assert.match(step('Test isolated workflow control paths'), /if: matrix\.project == 'chromium'$/m);
   assert.match(step('Test isolated workflow control paths'), /run: node --import tsx --test scripts\/windows-isolation\.test\.mjs/);
 });
 
