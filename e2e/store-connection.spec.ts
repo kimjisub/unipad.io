@@ -697,13 +697,14 @@ for (const { holdExit, observerDelayMs } of [
     // callback is held; its real timer still fires and clearTimeout still cancels it.
     const schedule = window.setTimeout;
     const cancel = window.clearTimeout;
-    const lifetime = { armed: false, scheduled: 0, fired: 0, cleared: 0, delay: 0 };
+    const lifetime = { armed: false, scheduled: 0, scheduledAt: 0, fired: 0, cleared: 0, delay: 0 };
     let noticeTimer: number | undefined;
     Object.assign(window, { downloadNoticeLifetime: lifetime });
     window.setTimeout = ((callback: TimerHandler, delay?: number, ...args: unknown[]) => {
       if (!lifetime.armed || delay !== noticeDuration) return schedule(callback, delay, ...args);
       lifetime.armed = false;
       lifetime.scheduled++;
+      lifetime.scheduledAt = performance.now();
       lifetime.delay = delay;
       noticeTimer = schedule(() => { lifetime.fired++; }, delay);
       return noticeTimer;
@@ -742,7 +743,9 @@ for (const { holdExit, observerDelayMs } of [
   await connectStore(context);
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
+  let heldSince: number | undefined;
   await context.route(STORE_PACK_DOWNLOAD, async route => {
+    heldSince ??= performance.now();
     await held;
     await route.fulfill({ status, body: 'Unavailable' });
   });
@@ -757,26 +760,42 @@ for (const { holdExit, observerDelayMs } of [
     // The confirmation must finish leaving while the notice is actually painted.
     await expect(page.locator('[role="alertdialog"][aria-label="Install “Browser Test Pack”"]')).toHaveCount(0);
     const shownAt = await page.evaluate(() => performance.now());
-    // Deliberately slow the observer, never the page's frames or retry timer.
-    if (observerDelayMs) await new Promise(resolve => setTimeout(resolve, observerDelayMs));
-    await expect(notice.locator('..')).toHaveCSS('opacity', '1');
+    await expect(page.getByRole('status')).toContainText(['Downloading “Browser Test Pack”']);
+    await testInfo.attach('active-download-notice-screen', { body: await page.screenshot(), contentType: 'image/png' });
+    // Deliberately slow the observer, never the page's frames or retry timer. Count the delay from
+    // the notice's own timer, which starts with the held request: the store gives up on a reply
+    // 5 s after asking, so slow steps before this point must not push the reply past that limit.
+    if (observerDelayMs) {
+      const elapsed = await page.evaluate(() => performance.now() - Reflect.get(window, 'downloadNoticeLifetime').scheduledAt);
+      await new Promise(resolve => setTimeout(resolve, Math.max(0, observerDelayMs - elapsed)));
+    }
+    // Read the late state in one call and answer at once: every further round trip before the
+    // reply eats into the store's connection limit. Past that limit the store has already taken
+    // the notice down, so fail on the held reply rather than wait out the whole test for it.
+    const heldPastLimit = `the ${status} reply was held past the store's 5 s connection limit, so the row would rightly say Couldn’t connect`;
+    const replyHeldFor = () => heldSince === undefined ? null : performance.now() - heldSince;
+    expect(replyHeldFor() ?? 0, heldPastLimit).toBeLessThan(5000);
     const activeNotice = await notice.evaluate(element => ({
       opacity: getComputedStyle(element.parentElement!).opacity,
       liveRegions: Array.from(document.querySelectorAll('[role="status"]'), region => region.textContent),
       textCount: document.querySelectorAll('[role="status"] span').length,
       confirmationCount: document.querySelectorAll('[role="alertdialog"][aria-label="Install “Browser Test Pack”"]').length,
       lifetime: Reflect.get(window, 'downloadNoticeLifetime'), observedAt: performance.now(),
-    }));
-    await testInfo.attach('active-download-notice-state', { body: JSON.stringify({ shownAt, ...activeNotice }), contentType: 'application/json' });
+    }), undefined, { timeout: Math.max(1, 5000 - (replyHeldFor() ?? 0)) }).catch((error: unknown) => {
+      expect(replyHeldFor() ?? 0, heldPastLimit).toBeLessThan(5000);
+      throw error;
+    });
+    const heldFor = replyHeldFor();
+    expect(heldFor ?? 0, heldPastLimit).toBeLessThan(5000);
+    release();
+    await testInfo.attach('active-download-notice-state', { body: JSON.stringify({ shownAt, heldFor, ...activeNotice }), contentType: 'application/json' });
     expect(activeNotice.opacity).toBe('1');
     expect(activeNotice.confirmationCount).toBe(0);
     expect(activeNotice.textCount).toBe(1);
+    expect(activeNotice.liveRegions.some(text => text?.includes('Downloading “Browser Test Pack”'))).toBe(true);
     expect(activeNotice.lifetime.scheduled).toBe(1);
-    expect(activeNotice.observedAt - shownAt).toBeGreaterThanOrEqual(observerDelayMs);
+    expect(activeNotice.observedAt - activeNotice.lifetime.scheduledAt).toBeGreaterThanOrEqual(observerDelayMs);
     if (observerDelayMs) expect(activeNotice.lifetime.fired).toBe(1);
-    await expect(page.getByRole('status')).toContainText(['Downloading “Browser Test Pack”']);
-    await testInfo.attach('active-download-notice-screen', { body: await page.screenshot(), contentType: 'image/png' });
-    release();
     await expect(row.getByText(reason, { exact: true })).toBeVisible({ timeout: 6500 });
     // Left alone the notice stays for its own display time (about 3 s), saying the opposite of the row.
     await expect(page.getByText('Downloading “Browser Test Pack”', { exact: true })).toHaveCount(0, { timeout: 1000 });
