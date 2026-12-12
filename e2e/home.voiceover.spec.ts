@@ -55,29 +55,43 @@ async function readHome(page: Page, context: BrowserContext, baseURL: string | u
     if (error instanceof ReaderEntryError) await info.attach('reader-entry', { body: JSON.stringify(error.record), contentType: 'application/json' });
     throw error;
   }
-  const observations: { key: string; name: string; item: string; spoken: string | null }[] = [];
+  const observations: { key: string; name: string; item: string; spoken: string[] }[] = [];
   try {
     for (const [index, target] of targets.entries()) {
       const link = hero.locator(`[data-start-link="${target.key}"]`);
-      if (index === 0) await link.focus();
-      else await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
-      await expect(link).toBeFocused();
-      await expect(link).toHaveAccessibleName(new RegExp(target.name));
-      const item = dry ? await focusedName(page) : await capturePageProbe(stateTimeout);
-      const observation = { ...target, item, spoken: null as string | null };
-      observations.push(observation);
-      if (!dry) {
-        await expect.poll(async () => {
-          observation.spoken = (await promisify(execFile)('osascript', ['-e', 'tell application "VoiceOver" to return content of last phrase'])).stdout.trim();
-          return observation.spoken;
-        }, { timeout: stateTimeout }).toContain(target.name);
+      // VoiceOver speaks the link, then after a pause its usage hint, which replaces the last phrase.
+      // Watch every phrase from before the move so the name is heard even once the hint follows.
+      const speech = dry ? undefined : watchPhrases();
+      try {
+        if (index === 0) await link.focus();
+        else await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+        await expect(link).toBeFocused();
+        await expect(link).toHaveAccessibleName(new RegExp(target.name));
+        const item = dry ? await focusedName(page) : await capturePageProbe(stateTimeout);
+        observations.push({ ...target, item, spoken: speech?.phrases ?? [] });
+        if (speech) await expect.poll(() => speech.phrases.join('\n'), { timeout: stateTimeout }).toContain(target.name);
+        expect(item).toContain(target.name);
+      } finally {
+        await speech?.stop();
       }
-      expect(item).toContain(target.name);
     }
   } finally {
     await info.attach('home-reader-speech', { body: JSON.stringify({ locale, browser: browserName, dryRun: dry, observations }, null, 2), contentType: 'application/json' });
     await info.attach('portrait-home', { body: await page.screenshot(), contentType: 'image/png' });
   }
+}
+
+/** Every distinct phrase VoiceOver speaks until stopped, read straight from it. */
+function watchPhrases() {
+  const phrases: string[] = [];
+  let stopped = false;
+  const reading = (async () => {
+    while (!stopped) {
+      const phrase = (await promisify(execFile)('osascript', ['-e', 'tell application "VoiceOver" to return content of last phrase'])).stdout.trim();
+      if (phrase && phrases.at(-1) !== phrase) phrases.push(phrase);
+    }
+  })();
+  return { phrases, stop: async () => { stopped = true; await reading; } };
 }
 
 async function focusedName(page: Page) {
