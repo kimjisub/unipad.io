@@ -304,11 +304,15 @@ for (const locale of ['en', 'ko'] as const) for (const landscape of [true, false
   });
 }
 
-// Delay the shared-link lookup until the store has opened underneath it.
+// Hold the store reads until the test answers them. The shared-link lookup and the store list read
+// the same path, and the database may send them in either order or only after it reconnects, so the
+// test picks the order: it decides whether the store has loaded when the confirmation opens.
 async function gatedStore(context: BrowserContext, pack: typeof PACKS[number]) {
   await context.route('**/firebaseremoteconfig.googleapis.com/**', route => route.fulfill({ json: { entries: {}, state: 'NO_CHANGE' } }));
-  let open = false; const waiting: (() => void)[] = [];
+  let open = false; const waiting: { a: string; socket: unknown; answer: () => void }[] = [];
   await context.routeWebSocket(/firebaseio\.com|firebasedatabase\.app/, socket => {
+    // A closed connection's reads are sent again on the next one.
+    socket.onClose(() => { for (const read of waiting.filter(read => read.socket === socket)) waiting.splice(waiting.indexOf(read), 1); });
     socket.onMessage(raw => {
       const message = JSON.parse(String(raw));
       if (message.t !== 'd') return;
@@ -322,35 +326,67 @@ async function gatedStore(context: BrowserContext, pack: typeof PACKS[number]) {
         }
         socket.send(JSON.stringify({ t: 'd', d: { r, b: { s: 'ok', d: a === 'g' ? (b.p === '/store' ? { [pack.code]: pack } : 1) : '' } } }));
       };
-      if (open || b?.p === '/storeCount') answer(); else waiting.push(answer);
+      if (open || b?.p !== '/store') answer(); else waiting.push({ a, socket, answer });
     });
     socket.send(JSON.stringify({ t: 'c', d: { t: 'h', d: { ts: Date.now(), v: '5', h: new URL(socket.url()).hostname, s: 'browser-test-session' } } }));
   });
-  return () => { open = true; for (const w of waiting.splice(0)) w(); };
+  let lookupAnswered = false;
+  // The lookup starts before the store opens, so its read is the first one held.
+  const lookup = () => (lookupAnswered ? -1 : waiting.findIndex(read => read.a === 'g'));
+  return {
+    lookupHeld: () => lookup() !== -1,
+    listHeld: () => waiting.some(read => read.a === 'q'),
+    answerLookup: () => {
+      const index = lookup();
+      if (index === -1) throw new Error('No shared-link lookup is waiting.');
+      lookupAnswered = true;
+      waiting.splice(index, 1)[0].answer();
+    },
+    /** Answers every other store read, now and later; a lookup not yet answered stays held. */
+    answerList: () => {
+      open = true;
+      const index = lookup();
+      const kept = index === -1 ? [] : waiting.splice(index, 1);
+      for (const read of waiting.splice(0)) read.answer();
+      waiting.push(...kept);
+    },
+  };
 }
 
 
 for (const touch of [false, true]) test.describe(`overlapping store confirmation touch=${touch}`, () => {
   test.use({ hasTouch: touch, viewport: { width: 1024, height: 768 } });
-  test('a shared install confirmation owns focus and keys above the store', async ({ page, context }, info) => {
-    const errors: string[] = [];
-    page.on('pageerror', error => errors.push(error.message));
+  for (const listFirst of [false, true]) test(listFirst
+    ? 'a shared install confirmation over the loaded store returns focus to the control it covered'
+    : 'a shared install confirmation owns focus and keys above the store', async ({ page, context, checkedPage }, info) => {
+    // The shared list leaves out WebKit's lines for Firebase reads cut off by the setup's page loads.
+    const { errors } = checkedPage;
     await startEachPageOnSocket(context);
-    const release = await gatedStore(context, PACKS[0]);
+    const gate = await gatedStore(context, PACKS[0]);
     await markFirstPlayDone(page);
     await recordDownloads(page);
     await page.goto(`/play?code=${PACKS[0].code}`);
+    // The lookup has started, so the database sends its read before the store's own.
+    await expect(page.getByText('Downloading shared pack...', { exact: true })).toBeVisible({ timeout: stateTimeout });
     const opener = page.getByRole('button', { name: 'Get a pack', exact: true });
     await opener.focus();
     await page.keyboard.press('Enter');
     await expect(store(page)).toBeFocused();
-    release();
+    await expect.poll(() => gate.lookupHeld() && gate.listHeld(), { timeout: stateTimeout }).toBe(true);
+    if (listFirst) {
+      gate.answerList();
+      await expect(search(page)).toBeVisible({ timeout: stateTimeout });
+      gate.answerLookup();
+    } else {
+      gate.answerLookup();
+    }
     const confirm = page.getByRole('alertdialog');
     await expect(confirm).toBeVisible({ timeout: stateTimeout });
+    if (!listFirst) gate.answerList();
     await info.attach('confirmation-over-store', { body: await page.screenshot(), contentType: 'image/png' });
     expect(errors).toEqual([]);
     await expect(confirm.getByRole('button', { name: 'Install', exact: true })).toBeFocused();
-    // Loading has now ended under the confirmation. Neither it nor a stray focus may steal keys.
+    // The store has loaded under the confirmation by now. Neither it nor a stray focus may steal keys.
     await search(page).focus();
     await expect(confirm.getByRole('button', { name: 'Install', exact: true })).toBeFocused();
     await page.keyboard.press('Tab');
@@ -361,8 +397,9 @@ for (const touch of [false, true]) test.describe(`overlapping store confirmation
     else await page.keyboard.press('Escape');
     await expect(confirm).toHaveCount(0);
     await expect(store(page)).toBeVisible();
-    // The store was still loading when covered, so restore its previously focused dialog.
-    await expect(store(page)).toBeFocused();
+    // Focus returns to what the confirmation covered: the store itself while it was still loading,
+    // or the control the loaded store had selected, which is search only for a fine pointer.
+    await expect(listFirst && !touch ? search(page) : store(page)).toBeFocused();
     await store(page).getByRole('button', { name: 'Close', exact: true }).click();
     await expect(store(page)).toHaveCount(0);
     await expect(opener).toBeFocused();
