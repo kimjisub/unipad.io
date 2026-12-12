@@ -45,7 +45,7 @@ async function setup(page: Page, options: { issue?: 'disabled' | 'fail'; loseRep
   await startEachPageOnSocket(page.context());
   const listing = { ...store, [CODE]: { ...store[CODE], URL: options.staleUrl ? '' : URL } };
   const database = await connectStore(page.context(), 1, listing);
-  const calls: { url: string; body: Record<string, string>; saved: number }[] = [];
+  const calls: { url: string; body: Record<string, string>; saved?: number }[] = [];
   const forbidden: string[] = [];
   const metadataReads: string[] = [];
   const replies: string[] = [];
@@ -65,7 +65,11 @@ async function setup(page: Page, options: { issue?: 'disabled' | 'fail'; loseRep
       'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type',
     } });
     const action = route.request().url().slice(FN.length);
-    calls.push({ url: action, body: route.request().postDataJSON(), saved: await archiveCount(route.request().frame().page()) });
+    // The saved count shows a completion arrives after the commit. Reading it waits for any archive
+    // write, and the app gives up on a request after five real seconds, so a receipt request (sent
+    // while the archive may still be saving) is answered without it.
+    const saved = action === 'completeDownload' ? await archiveCount(route.request().frame().page()) : undefined;
+    calls.push({ url: action, body: route.request().postDataJSON(), saved });
     if (action === 'issueDownloadReceipt' && options.issue === 'fail') return route.abort('failed');
     let answer: { status: string; receipt?: string; expiresAt?: number };
     if (action === 'issueDownloadReceipt' && options.issue === 'disabled') answer = { status: 'disabled' };
