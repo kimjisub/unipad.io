@@ -56,14 +56,24 @@ async function readHome(page: Page, context: BrowserContext, baseURL: string | u
     throw error;
   }
   const observations: { key: string; name: string; item: string; spoken: string[] }[] = [];
+  const links = targets.map(target => hero.locator(`[data-start-link="${target.key}"]`));
+  // The keyboard reaches the three links in this order.
+  for (const [index, link] of links.entries()) {
+    if (index === 0) await link.focus();
+    else await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+    await expect(link).toBeFocused();
+  }
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   try {
     for (const [index, target] of targets.entries()) {
-      const link = hero.locator(`[data-start-link="${target.key}"]`);
+      const link = links[index];
       // VoiceOver speaks the link, then after a pause its usage hint, which replaces the last phrase.
       // Watch every phrase from before the move so the name is heard even once the hint follows.
+      // A Tab Playwright sends inside Chromium moves the page's focus without VoiceOver following it,
+      // so there each link takes focus in the page, as in the other reader checks.
       const speech = dry ? undefined : watchPhrases();
       try {
-        if (index === 0) await link.focus();
+        if (index === 0 || browserName === 'chromium') await link.focus();
         else await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
         await expect(link).toBeFocused();
         await expect(link).toHaveAccessibleName(new RegExp(target.name));
