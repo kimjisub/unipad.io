@@ -476,6 +476,7 @@
       "failedTitle": "Can't open this pack's sounds",
       "retry": "Try again",
       "packList": "Pack list",
+      "loadAgain": "Load again",
       "reason": {
         "limit": "Too long or too large",
         "unreadable": "Can't be read",

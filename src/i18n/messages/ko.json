@@ -476,6 +476,7 @@
       "failedTitle": "이 팩의 소리를 열 수 없어요",
       "retry": "다시 시도",
       "packList": "팩 목록",
+      "loadAgain": "다시 준비",
       "reason": {
         "limit": "너무 길거나 큰 소리",
         "unreadable": "읽을 수 없는 파일",

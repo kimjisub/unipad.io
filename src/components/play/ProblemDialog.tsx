@@ -4,8 +4,8 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 
 /** A problem list owns focus until its back action returns to the player. */
-export function ProblemDialog({ title, children, onBack, action, failure = false }: {
-  title: string; children: ReactNode; onBack?: () => void; action?: ReactNode; failure?: boolean;
+export function ProblemDialog({ title, children, onBack, onDismiss = onBack, action, failure = false, compact = false }: {
+  title: string; children: ReactNode; onBack?: () => void; onDismiss?: () => void; action?: ReactNode; failure?: boolean; compact?: boolean;
 }) {
   const t = useTranslations('play.common');
   const panel = useRef<HTMLDivElement>(null);
@@ -21,14 +21,14 @@ export function ProblemDialog({ title, children, onBack, action, failure = false
     };
   }, []);
   return <>
-    <div className="fixed inset-0 bg-black/60 z-[60]" onClick={onBack} />
-    <div className="fixed inset-0 z-[60] flex items-center justify-end pointer-events-none">
+    <div className="fixed inset-0 bg-black/60 z-[60]" onClick={onDismiss} />
+    <div className={`fixed inset-0 z-[60] flex items-center ${compact ? 'justify-center' : 'justify-end'} pointer-events-none`}>
       <div ref={panel} tabIndex={-1} role={failure ? 'alertdialog' : 'dialog'} aria-modal="true" aria-label={title}
         className={failure
           ? "bg-[#161E2B] text-white w-full h-full flex flex-col justify-center gap-6 p-6 pointer-events-auto outline-none"
-          : "bg-[#F1F2F4] text-[#1E2530] p-6 w-[280px] max-w-full h-full flex flex-col gap-4 pointer-events-auto outline-none"}
+          : `bg-[#F1F2F4] text-[#1E2530] p-6 w-[280px] max-w-full ${compact ? 'rounded-xl' : 'h-full'} flex flex-col gap-4 pointer-events-auto outline-none`}
         onKeyDown={event => {
-          if (event.key === 'Escape' && onBack) { event.preventDefault(); event.stopPropagation(); onBack(); }
+          if (event.key === 'Escape' && onDismiss) { event.preventDefault(); event.stopPropagation(); onDismiss(); }
           if (event.key !== 'Tab') return;
           const controls = panel.current?.querySelectorAll<HTMLElement>('button, a[href]');
           if (!controls?.length) { event.preventDefault(); return; }

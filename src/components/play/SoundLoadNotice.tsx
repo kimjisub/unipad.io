@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { SOUND_FAILURE_REASONS, soundFailureCounts, type SoundLoadReport } from '@/lib/unipack/soundLoading';
 import { ProblemDialog } from './ProblemDialog';
@@ -15,6 +16,8 @@ interface SoundLoadNoticeProps {
 
 export function SoundLoadNotice({ report, failed, onClose, onRetry, detailsOpen, onDetailsOpenChange }: SoundLoadNoticeProps) {
   const t = useTranslations('play.soundLoad');
+  const common = useTranslations('play.common');
+  const [retryPending, setRetryPending] = useState(false);
   const counts = soundFailureCounts(report);
   if (failed) return <ProblemDialog title={t('failedTitle')} failure>
     <div className="flex flex-wrap justify-center gap-3">
@@ -23,8 +26,13 @@ export function SoundLoadNotice({ report, failed, onClose, onRetry, detailsOpen,
     </div>
   </ProblemDialog>;
   if (!detailsOpen) return null;
-  return <ProblemDialog title={t('title', { count: report.failures.length })} onBack={() => onDetailsOpenChange(false)}
-    action={<button className="w-full min-h-11 rounded-lg bg-[#1E2530] text-white px-4 py-3 font-medium" onClick={onRetry}>{t('retry')}</button>}>
+  if (retryPending) return <ProblemDialog key="retry-confirmation" compact title={t('retry')} onDismiss={() => setRetryPending(false)}
+    action={<div className="flex gap-3">
+      <button className="flex-1 min-h-11 rounded-lg bg-[#414F66] text-white px-4 py-3" onClick={() => setRetryPending(false)}>{common('cancel')}</button>
+      <button className="flex-1 min-h-11 rounded-lg bg-[#FF8F00] text-[#1B1103] px-4 py-3 font-medium" onClick={() => { setRetryPending(false); onRetry(); }}>{t('loadAgain')}</button>
+    </div>}><></></ProblemDialog>;
+  return <ProblemDialog key="sound-list" title={t('title', { count: report.failures.length })} onBack={() => onDetailsOpenChange(false)}
+    action={<button className="w-full min-h-11 rounded-lg bg-[#1E2530] text-white px-4 py-3 font-medium" onClick={() => setRetryPending(true)}>{t('retry')}</button>}>
     <div className="space-y-6">
       {SOUND_FAILURE_REASONS.filter(reason => counts[reason] > 0).map(reason => <section key={reason}>
         <h3 className="text-sm font-medium text-[#4B5260] mb-2">{t(`reason.${reason}`)} · {counts[reason]}</h3>
