@@ -158,7 +158,7 @@ test.describe('player page left while its app scripts download', () => {
    * next page is held for `nextPageMs`, so the page being left stays on screen meanwhile. Returns what the page
    * being left did: how many app scripts failed on it and whether it showed the failure state.
    */
-  async function leaveWhileScriptsDownload(page: Page, leave: (page: Page) => Promise<unknown>, nextPageMs: number, { announceLeave = true } = {}) {
+  async function leaveWhileScriptsDownload(page: Page, leave: (page: Page) => Promise<unknown>, nextPageMs: number, { announceLeave = true, nextScriptsMs = 0 } = {}) {
     const record = { scriptErrors: 0, failureShown: false };
     await page.exposeBinding('reportLeftPage', (_source, what: string) => {
       if (what === 'script error') record.scriptErrors++;
@@ -186,7 +186,9 @@ test.describe('player page left while its app scripts download', () => {
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
     await page.route(APP_SCRIPTS, async route => {
-      if (!leaving) await held;
+      await held;
+      // Model slow delivery after the new document has replaced the old one.
+      if (nextScriptsMs) await new Promise(resolve => setTimeout(resolve, nextScriptsMs));
       await route.continue().catch(() => {});
     });
     await page.route(url => url.pathname === '/play' || url.pathname === '/docs', async route => {
@@ -199,21 +201,31 @@ test.describe('player page left while its app scripts download', () => {
       leaving = true;
       const started = Date.now();
       await leave(page);
+      if (new URL(page.url()).pathname === '/play') {
+        // Keep the new document's scripts held until its transient loading state is observed.
+        await expect(page.getByText(locales[0].loading, { exact: true })).toBeVisible();
+      }
       expect(Date.now() - started, 'the next page was held').toBeGreaterThanOrEqual(nextPageMs);
     } finally {
       release();
     }
+    // Releasing the routes only allows delivery to begin. Let the document finish
+    // loading its scripts before checking the app's subsequent ready state.
+    await page.waitForLoadState('load');
+    await expect(page.locator('#play-opening')).toHaveCount(0);
     return record;
   }
 
-  test('a reload never shows the failure state while the next page takes long', async ({ page, browserName }) => {
-    // Longer than the moment WebKit holds a failed script for: here the browser announced the leave.
-    const left = await leaveWhileScriptsDownload(page, p => p.reload({ waitUntil: 'commit' }), 8_000);
-    // Chromium keeps the page's downloads until the next page replaces it; WebKit and Firefox stop them.
-    if (browserName !== 'chromium') expect(left.scriptErrors, 'the leave stopped the app scripts').toBeGreaterThan(0);
-    expect(left.failureShown).toBe(false);
-    await expect(page.getByText(locales[0].loading, { exact: true })).toBeVisible();
-  });
+  for (const nextScriptsMs of [0, 6_000]) {
+    test(`a reload never shows the failure state while the next page takes long (scripts delayed ${nextScriptsMs} ms)`, async ({ page, browserName }) => {
+      // Longer than the moment WebKit holds a failed script for: here the browser announced the leave.
+      const left = await leaveWhileScriptsDownload(page, p => p.reload({ waitUntil: 'commit' }), 8_000, { nextScriptsMs });
+      // Chromium keeps the page's downloads until the next page replaces it; WebKit and Firefox stop them.
+      if (browserName !== 'chromium') expect(left.scriptErrors, 'the leave stopped the app scripts').toBeGreaterThan(0);
+      expect(left.failureShown).toBe(false);
+      await expect(page.getByText(locales[0].loading, { exact: true })).toHaveCount(0);
+    });
+  }
 
   test('a typed address never shows the failure state when the browser announces nothing, as on iPhone', async ({ page, browserName }) => {
     test.skip(browserName !== 'webkit', 'only WebKit stops the downloads of a page that announced no leave');

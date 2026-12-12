@@ -19,22 +19,11 @@ async function showInvalidImportNotice(page: Page) {
   return notice;
 }
 
-// Observe each painted frame, including the first entrance frame and the retained exit.
-async function observeHintOverlap(page: Page, holdExit = false) {
-  await page.addInitScript(({ holdExit }) => {
-    const probe = { frames: 0, overlaps: [] as number[], exits: [] as Animation[] };
+// Observe each painted frame, including the first entrance frame and immediate removal.
+async function observeHintOverlap(page: Page) {
+  await page.addInitScript(() => {
+    const probe = { frames: 0, overlaps: [] as number[] };
     Object.assign(window, { noticeHintProbe: probe });
-    const animate = Element.prototype.animate;
-    Element.prototype.animate = function (...args: Parameters<typeof animate>) {
-      const animation = animate.apply(this, args);
-      const frames = (animation.effect as KeyframeEffect | null)?.getKeyframes() ?? [];
-      if (holdExit && this.parentElement?.closest('[role="status"]') && Number(frames.at(-1)?.opacity) === 0) {
-        // Motion starts the returned animation; pause after that start, as the dialog probe does.
-        queueMicrotask(() => animation.pause());
-        probe.exits.push(animation);
-      }
-      return animation;
-    };
     const sample = () => {
       const notice = document.querySelector('[role="status"] > .fixed');
       if (notice) {
@@ -52,11 +41,11 @@ async function observeHintOverlap(page: Page, holdExit = false) {
       requestAnimationFrame(sample);
     };
     requestAnimationFrame(sample);
-  }, { holdExit });
+  });
 }
 
 for (const locale of ['en', 'ko']) for (const viewport of [
-  { width: 1440, height: 900 }, { width: 800, height: 360 }, { width: 390, height: 844 },
+  { width: 1440, height: 900 }, { width: 874, height: 402 }, { width: 402, height: 874 },
 ]) for (const screen of ['main', 'store']) {
   test(`${locale} ${viewport.width}x${viewport.height} ${screen}: a long download notice hides only the shortcut hints`, async ({ page, context, baseURL }, info) => {
     const t = playMessages(locale);
@@ -65,13 +54,14 @@ for (const locale of ['en', 'ko']) for (const viewport of [
     await observeHintOverlap(page);
     await startEachPageOnSocket(context);
     const item = { code: 'notice-long', title: 'Martin Garrix ft. Dua Lipa - _Scared_To_Be_Lonely (Beau Collins Remix)', producerName: 'Browser Tests', url: 'https://unipack.unipad.io/store/notice-long.zip', downloadCount: 1 };
-    await connectStore(context, 1, { [item.code]: item });
+    const items = Object.fromEntries([item, ...Array.from({ length: 14 }, (_, i) => ({ ...item, code: `notice-extra-${i}`, title: `ZZ Test Pack ${i}`, downloadCount: 0 }))].map(pack => [pack.code, pack]));
+    await connectStore(context, 15, items);
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
     await context.route(item.url, async route => { await held; await route.fulfill({ status: 404, body: 'Not found' }); });
     try {
       await page.goto('/play?no_analytics=1');
-      await seedSavedPacks(page, [{ id: 'notice-saved', title: 'Browser Test Pack', producerName: 'UniPad Tests', addedAt: 1 }]);
+      await seedSavedPacks(page, Array.from({ length: 14 }, (_, i) => ({ id: `notice-saved-${i}`, title: `Browser Test Pack ${i}`, producerName: 'UniPad Tests', addedAt: i + 1 })));
       await page.goto('/play?code=notice-long&no_analytics=1');
       await page.getByRole('alertdialog').getByRole('button', { name: t.common.install, exact: true }).click();
       await expect(page.getByRole('alertdialog', { includeHidden: true })).toHaveCount(0);
@@ -90,7 +80,7 @@ for (const locale of ['en', 'ko']) for (const viewport of [
           inputs: [...document.querySelectorAll('input')].map(rect),
           rows: [...document.querySelectorAll('[role="option"]')].map(rect),
           buttons: [...document.querySelectorAll('button')].map(rect),
-          scroll: [...document.querySelectorAll('.overflow-y-auto')].map(e => e.scrollTop),
+          scroll: [...document.querySelectorAll('.overflow-y-auto')].map(e => ({ top: e.scrollTop, height: e.scrollHeight, visibleHeight: e.clientHeight, end: e.scrollHeight - e.clientHeight })),
           hints: [...document.querySelectorAll('kbd')].filter(e => e.textContent === '/').map(e => ({ ...rect(e.parentElement!.parentElement!), visibility: getComputedStyle(e).visibility })),
         };
       });
@@ -112,8 +102,8 @@ for (const locale of ['en', 'ko']) for (const viewport of [
   });
 }
 
-test('shortcut hints wait for real exit completion and stay hidden when a notice returns during exit', async ({ page }, info) => {
-  await observeHintOverlap(page, true);
+test('shortcut hints follow consecutive notices and restore after immediate removal', async ({ page }, info) => {
+  await observeHintOverlap(page);
   await page.goto('/play?no_analytics=1');
   await seedSavedPacks(page, [{ id: 'notice-saved', title: 'Browser Test Pack', producerName: 'UniPad Tests', addedAt: 1 }]);
   await page.reload();
@@ -129,20 +119,24 @@ test('shortcut hints wait for real exit completion and stay hidden when a notice
     scroll: [...document.querySelectorAll('.overflow-y-auto')].map(element => element.scrollTop),
   }));
   const originalLayout = await layout();
+  const status = page.getByRole('status');
   await showInvalidImportNotice(page);
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'noticeHintProbe').exits.length)).toBe(1);
-  await expect(page.locator('[role="status"] > .fixed')).toHaveCount(1);
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'noticeHintProbe').exits[0].playState)).toBe('paused');
+  await expect(hint).toHaveCSS('visibility', 'hidden');
+  await page.locator(packInput).setInputFiles({ ...invalidFile, name: 'another.zip' });
+  await expect(status).toHaveText(invalidMessage);
   await expect(hint).toHaveCSS('visibility', 'hidden');
   expect(await layout()).toEqual(originalLayout);
-  await page.locator(packInput).setInputFiles({ ...invalidFile, name: 'another.zip' });
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'noticeHintProbe').exits.length)).toBe(2);
-  await expect(hint).toHaveCSS('visibility', 'hidden');
-  await info.attach('held-notice-exit', { body: await page.screenshot(), contentType: 'image/png' });
-  await page.evaluate(() => { for (const animation of Reflect.get(window, 'noticeHintProbe').exits) if (animation.playState === 'paused') animation.finish(); });
+  await info.attach('consecutive-notices', { body: await page.screenshot(), contentType: 'image/png' });
+  await expect(status).toBeEmpty();
   await expect(page.locator('[role="status"] > .fixed')).toHaveCount(0);
   await expect(hint).toBeVisible();
   expect(await hint.boundingBox()).toEqual(originalBox);
+  expect(await layout()).toEqual(originalLayout);
+  // A new notice after complete removal hides the same row again without moving it.
+  await showInvalidImportNotice(page);
+  await expect(hint).toHaveCSS('visibility', 'hidden');
+  await expect(status).toBeEmpty();
+  await expect(hint).toBeVisible();
   expect(await layout()).toEqual(originalLayout);
   expect(await page.evaluate(() => Reflect.get(window, 'noticeHintProbe').overlaps)).toEqual([]);
 });

@@ -192,9 +192,8 @@ export function PlayPage() {
   const [hasStoreUpdate, setHasStoreUpdate] = useState(false);
   const storeVisitedRef = useRef(false);
   const [toast, setToast] = useState<PlayToastNotice | null>(null);
-  const [toastPresent, setToastPresent] = useState(false);
-  // The notice hides hints on its first render and keeps them hidden through its retained exit.
-  const shortcutHintsHidden = toast !== null || toastPresent;
+  // Match the rendered notice directly; clearing it also restores the hint rows.
+  const shortcutHintsHidden = toast !== null;
   /** The autoPlay change waiting for the user to confirm it. */
   const [pendingAutoPlayEdit, setPendingAutoPlayEdit] = useState<'map' | 'restore' | null>(null);
 
@@ -1483,7 +1482,7 @@ export function PlayPage() {
         {errorDialog}
         {soundNotice}
 
-        <PlayToast notice={toast} onPresenceChange={setToastPresent} />
+        <PlayToast notice={toast} />
 
         {dragOver && (
           <div className="fixed inset-0 bg-blue-500/10 border-4 border-dashed border-blue-500/30 flex items-center justify-center z-50 pointer-events-none">
@@ -2135,7 +2134,7 @@ export function PlayPage() {
       <AnimatePresence>{autoPlayEditDialog}</AnimatePresence>
       <AnimatePresence>{shareInstallDialog}</AnimatePresence>
 
-      <PlayToast notice={toast} rightInset={optionPanelOpen ? OPTION_PANEL_WIDTH_PX : 0} onPresenceChange={setToastPresent} />
+      <PlayToast notice={toast} rightInset={optionPanelOpen ? OPTION_PANEL_WIDTH_PX : 0} />
 
       {/* Portrait orientation hint (below 600px, the phone width class; tablets play in portrait) */}
       <div className="fixed inset-0 z-[90] bg-black/90 flex-col items-center justify-center gap-4 text-white hidden max-[599px]:portrait:flex">

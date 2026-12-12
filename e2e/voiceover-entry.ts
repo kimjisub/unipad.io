@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { macOSActivateId, MacOSKeyCodes } from '@guidepup/guidepup';
 import type { VoiceOverPlaywright } from '@guidepup/playwright';
 import type { Page, TestInfo } from '@playwright/test';
 import { capturePageProbe } from './voiceover-probe-process';
@@ -159,7 +158,7 @@ export async function prepareReader({ start, stop, enter, workMs, entryTimeout, 
 export const applicationIds = { chromium: 'com.google.chrome.for.testing', webkit: 'org.webkit.Playwright', firefox: 'org.mozilla.nightlyunofficial' };
 
 /** A temporary focus target proves this page's accessibility tree is reachable, independent of app copy. */
-export function pageEntryDriver(page: Page, voiceOver: VoiceOverPlaywright, browser: keyof typeof applicationIds, activateApplication = macOSActivateId, captureProbe = capturePageProbe): EntryDriver {
+export function pageEntryDriver(page: Page, voiceOver: VoiceOverPlaywright, browser: keyof typeof applicationIds, activateApplication = async (id: string) => (await import('@guidepup/guidepup')).macOSActivateId(id), captureProbe = capturePageProbe): EntryDriver {
   const id = `reader-entry-${randomUUID()}`;
   const marker = `Reader entry ${id.slice(-8)}`;
   let item = '';
@@ -173,6 +172,7 @@ export function pageEntryDriver(page: Page, voiceOver: VoiceOverPlaywright, brow
         // WebKit and Firefox can synchronize directly, avoiding the generic Item Chooser search.
         await activateApplication(applicationIds[browser]);
         await page.bringToFront();
+        const { MacOSKeyCodes } = await import('@guidepup/guidepup');
         await voiceOver.perform({ keyCode: MacOSKeyCodes.Escape }, { capture: false });
       }
       await page.evaluate(({ id, marker }) => {

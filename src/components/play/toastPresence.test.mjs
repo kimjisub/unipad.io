@@ -39,21 +39,20 @@ for (const screen of ['main', 'store']) test(`${screen}: hiding only the hints r
   assert.equal(hint.style.visibility, '');
 });
 
-test('notice presence lasts through a stalled exit, replacement and reopening, then clears on actual removal', async () => {
+test('notice replacement and removal clear obsolete text and actions immediately', () => {
   MotionGlobalConfig.skipAnimations = false;
-  const changes = [];
-  const onPresenceChange = visible => changes.push(visible);
-  const draw = notice => React.createElement(React.StrictMode, null, React.createElement(PlayToast, { notice, onPresenceChange }));
-  const view = render(draw({ message: 'First' }));
-  assert.equal(changes.at(-1), true, 'presence is reported before the first paint');
-  changes.length = 0;
+  const draw = notice => React.createElement(React.StrictMode, null, React.createElement(PlayToast, { notice }));
+  const view = render(draw({ message: 'First', action: { label: 'Undo first', onPress() {} } }));
+  const region = view.getByRole('status');
   view.rerender(draw({ message: 'Replacement' }));
+  assert.equal(region.textContent, 'Replacement');
+  assert.equal(view.queryByRole('button', { name: 'Undo first' }), null);
   view.rerender(draw(null));
-  assert.ok(view.getByText('Replacement').isConnected, 'the real AnimatePresence retains the exiting notice');
-  assert.ok(!changes.includes(false), 'clearing data must not release the hints');
-  view.rerender(draw({ message: 'During exit' }));
-  assert.ok(!changes.includes(false), 'a new notice during exit must not flash the hints');
+  assert.equal(region.textContent, '', 'cleared notices must leave the live region immediately');
+  assert.equal(region.querySelector('.fixed'), null);
+  view.rerender(draw({ message: 'Next' }));
+  assert.equal(region.textContent, 'Next');
   view.rerender(draw(null));
-  view.unmount();
-  assert.equal(changes.at(-1), false, 'removing the presence tree also releases it');
+  assert.equal(region.textContent, '');
+  assert.equal(view.getByRole('status'), region, 'the live region itself stays mounted');
 });

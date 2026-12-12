@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { useIsPresent } from 'framer-motion';
 import { useWindowKeyDown } from './useWindowKeyDown';
-import { isSearchShortcut } from '../components/play/keyboardShortcuts';
+import { isSearchShortcut, isTextEntryTarget } from '../components/play/keyboardShortcuts';
 
 interface ModalEntry {
   element: HTMLElement;
@@ -17,7 +17,7 @@ interface ModalEntry {
 const openModals: ModalEntry[] = [];
 // Painting order also counts closing dialogs, which have left `openModals` but still fade out.
 const paintedLayers = new Set<HTMLElement>();
-const focusable = 'button:not(:disabled), [href], [tabindex="0"]';
+const focusable = 'button:not(:disabled):not([tabindex="-1"]), input:not(:disabled), [href], [tabindex="0"]';
 // Keep the closing layer briefly for the second click of a double click, even if its exit stalls.
 const CLOSING_POINTER_GUARD_MS = 500;
 const CLOSING_VISIBILITY_POLL_MS = 100;
@@ -52,7 +52,13 @@ function guardClosingClickSequence() {
 interface ModalKeyboardOptions {
   dialogRef: RefObject<HTMLDivElement | null>;
   layerRef: RefObject<HTMLDivElement | null>;
-  initialFocusRef: RefObject<HTMLButtonElement | null>;
+  initialFocusRef: RefObject<HTMLElement | null>;
+  /** A persistent component can register its dialog only while visible. */
+  enabled?: boolean;
+  /** Select a non-input target on touch devices without opening the on-screen keyboard. */
+  initialFocusTarget?: () => HTMLElement | null;
+  /** Return true when the dialog handled a key before the shared defaults. */
+  onKeyDown?: (event: KeyboardEvent) => boolean;
   returnFocusRef?: RefObject<HTMLButtonElement | null>;
   /**
    * Takes focus when a dialog over this one closes, instead of the control selected before it
@@ -79,17 +85,23 @@ interface ModalKeyboardOptions {
  */
 export function useModalKeyboard({
   dialogRef, layerRef, initialFocusRef, returnFocusRef, uncoveredFocusRef, returnFocusTarget, ignoreRepeatedActivation,
-  onEscape, onEnter,
+  onEscape, onEnter, enabled = true, initialFocusTarget, onKeyDown,
 }: ModalKeyboardOptions) {
   const entryRef = useRef<ModalEntry | null>(null);
   const returnFocusTargetRef = useRef(returnFocusTarget);
   useLayoutEffect(() => { returnFocusTargetRef.current = returnFocusTarget; });
-  const present = useIsPresent();
+  const present = useIsPresent() && enabled;
+  const initialFocusTargetRef = useRef(initialFocusTarget);
+  useLayoutEffect(() => { initialFocusTargetRef.current = initialFocusTarget; });
+  const focusInitial = useCallback(() => {
+    const entry = entryRef.current;
+    if (entry && openModals.at(-1) === entry) entry.focus();
+  }, []);
 
   // The painting order lasts until the layer unmounts, so a closing dialog fades above what it covered.
   useLayoutEffect(() => {
     const layer = layerRef.current;
-    if (!layer) return;
+    if (!enabled || !layer) return;
     const originalZIndex = layer.style.zIndex;
     layer.style.zIndex = String(Math.max(99, ...Array.from(paintedLayers, painted => Number(painted.style.zIndex))) + 1);
     paintedLayers.add(layer);
@@ -97,11 +109,11 @@ export function useModalKeyboard({
       paintedLayers.delete(layer);
       layer.style.zIndex = originalZIndex;
     };
-  }, [layerRef]);
+  }, [layerRef, enabled]);
 
   useLayoutEffect(() => {
     const layer = layerRef.current;
-    if (present || !layer) return;
+    if (present || !enabled || !layer) return;
     const contents = Array.from(layer.children).filter(child => child instanceof HTMLElement);
     // Leave focus before hiding, so assistive technology never sees focus inside a hidden layer.
     if (document.activeElement instanceof HTMLElement && layer.contains(document.activeElement)) document.activeElement.blur();
@@ -128,7 +140,7 @@ export function useModalKeyboard({
       for (const child of contents) child.inert = false;
       layer.removeAttribute('aria-hidden');
     };
-  }, [layerRef, present]);
+  }, [layerRef, present, enabled]);
 
   useLayoutEffect(() => {
     const element = dialogRef.current;
@@ -140,7 +152,7 @@ export function useModalKeyboard({
     const returnFocus = active && previous?.element.contains(active) ? active : (returnFocusRef?.current ?? active);
     const entry: ModalEntry = {
       element,
-      focus: () => initialFocusRef.current?.focus({ preventScroll: true }),
+      focus: () => (initialFocusTargetRef.current?.() ?? initialFocusRef.current)?.focus({ preventScroll: true }),
       focusUncovered: uncoveredFocusRef && (() => uncoveredFocusRef.current?.focus({ preventScroll: true })),
       ignoreRepeats: false,
     };
@@ -192,6 +204,7 @@ export function useModalKeyboard({
       return;
     }
     entry.ignoreRepeats = false;
+    if (onKeyDown?.(event)) return;
     const inside = event.target instanceof window.Node && entry.element.contains(event.target);
     if (ignoreRepeatedActivation && event.repeat && (event.key === 'Enter' || event.key === ' ')) {
       event.preventDefault();
@@ -204,11 +217,13 @@ export function useModalKeyboard({
       const index = targets.indexOf(document.activeElement as HTMLElement);
       const next = event.shiftKey ? (index <= 0 ? targets.length - 1 : index - 1) : (index + 1) % targets.length;
       targets[next]?.focus({ preventScroll: true });
-    } else if (isSearchShortcut(event)) {
+    } else if (isSearchShortcut(event) && !isTextEntryTarget(event)) {
       // Propagation alone does not stop Firefox quick find or native search shortcuts.
       event.preventDefault();
     } else if (event.key === 'Enter') {
       onEnter?.(event, inside);
     }
   }, { capture: true });
+
+  return { focusInitial };
 }
