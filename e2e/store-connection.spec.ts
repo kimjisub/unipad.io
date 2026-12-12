@@ -686,7 +686,11 @@ test('ends a stalled shared pack download and retries it', async ({ page, contex
   await expect(page.getByRole('button', { name: /Play Downloaded Pack/ })).toBeVisible();
 });
 
-for (const holdExit of [false, true]) for (const [status, reason] of [[404, 'Pack not found on server.'], [503, 'Store server error']] as const) test(`a shared install that fails takes down its Downloading notice (HTTP ${status}${holdExit ? ', exit held' : ''})`, async ({ page, context }, testInfo) => {
+for (const { holdExit, observerDelayMs } of [
+  { holdExit: false, observerDelayMs: 0 },
+  { holdExit: true, observerDelayMs: 0 },
+  { holdExit: true, observerDelayMs: 3100 },
+]) for (const [status, reason] of [[404, 'Pack not found on server.'], [503, 'Store server error']] as const) test(`a shared install that fails takes down its Downloading notice (HTTP ${status}${holdExit ? ', exit held' : ''}${observerDelayMs ? ', observer delayed 3100 ms' : ''})`, async ({ page, context }, testInfo) => {
   if (holdExit) await page.addInitScript(() => {
     // Hold only the native exit. State removal must not depend on its completion.
     const animate = Element.prototype.animate;
@@ -706,13 +710,41 @@ for (const holdExit of [false, true]) for (const [status, reason] of [[404, 'Pac
     await held;
     await route.fulfill({ status, body: 'Unavailable' });
   });
+  await page.clock.install();
   await openNewSharedLink(page);
+  // Let startup run normally, then stop before creating the notice. The target stays ahead
+  // of this test's real deadline, so a late browser command cannot step back in time.
+  await page.clock.pauseAt(Date.now() + testInfo.timeout);
+  const pausedTime = await page.evaluate(() => Date.now());
+  if (status === 503) await page.evaluate(() => {
+    // Observe the real retry timer without changing its callback or delay.
+    const schedule = window.setTimeout;
+    const retryTimers: number[] = [];
+    Object.assign(window, { downloadRetryTimers: retryTimers, setTimeout: (...args: Parameters<typeof schedule>) => {
+      const timer = schedule(...args);
+      if (args[1] === 350) retryTimers.push(args[1]);
+      return timer;
+    } });
+  });
   await page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
   const row = page.getByRole('dialog', { name: 'Store', exact: true }).locator('[data-store-code="browser-pack"]');
   try {
     await expect(page.getByText('Downloading “Browser Test Pack”', { exact: true })).toBeVisible();
-    await expect(page.getByRole('status')).toContainText('Downloading “Browser Test Pack”');
+    // Delay the observer, not the download: page timers must stay paused throughout these checks.
+    if (observerDelayMs) await new Promise(resolve => setTimeout(resolve, observerDelayMs));
+    const activeNotice = { liveRegions: await page.getByRole('status').allTextContents(),
+      textCount: await page.getByText('Downloading “Browser Test Pack”', { exact: true }).count(),
+      pausedTime, observedTime: await page.evaluate(() => Date.now()) };
+    await testInfo.attach('active-download-notice-state', { body: JSON.stringify(activeNotice), contentType: 'application/json' });
+    expect(activeNotice.observedTime).toBe(pausedTime);
+    await expect(page.getByRole('status')).toContainText(['Downloading “Browser Test Pack”']);
     release();
+    if (status === 503) {
+      // A 503 schedules one retry after 350 ms. Wait for that native boundary first,
+      // then advance only that delay, keeping the notice well inside its display time.
+      await expect.poll(() => page.evaluate(() => Reflect.get(window, 'downloadRetryTimers'))).toEqual([350]);
+      await page.clock.runFor(350);
+    }
     await expect(row.getByText(reason, { exact: true })).toBeVisible({ timeout: 6500 });
     // Left alone the notice stays for its own display time (about 3 s), saying the opposite of the row.
     await expect(page.getByText('Downloading “Browser Test Pack”', { exact: true })).toHaveCount(0, { timeout: 1000 });
