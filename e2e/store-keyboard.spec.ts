@@ -229,17 +229,38 @@ test.describe('touch store focus', () => {
     await expect(store(page).getByRole('heading', { level: 3 })).toHaveText(second);
   });
 
-  test('connection failure and retry never focus search', async ({ page, context }) => {
+  /** Opens the store with no database connection and waits for its Retry. */
+  async function openFailedStore(page: Page) {
     await markFirstPlayDone(page);
     await page.getByRole('button', { name: 'Get a pack', exact: true }).click();
     const retry = store(page).getByRole('button', { name: 'Retry', exact: true });
     await expect(retry).toBeVisible({ timeout: 6500 });
     expect(await store(page).evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
-    await connectStore(context, PACKS.length, Object.fromEntries(PACKS.map(pack => [pack.code, pack])));
-    await retry.click();
+    return retry;
+  }
+
+  async function expectListWithoutSearchFocus(page: Page) {
     await expect(store(page).getByRole('option')).toHaveCount(PACKS.length, { timeout: stateTimeout });
     await expect(search(page)).not.toBeFocused();
     expect(await store(page).evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
+  }
+
+  // The store keeps listening while it shows Retry, and the database reconnects on its own timer:
+  // once connecting works, the list can come back before Retry is pressed. So Retry is pressed
+  // while connecting still fails, and only then does connecting start to work; whichever answer
+  // comes first, Retry's load or the live listing, the store shows the list.
+  test('connection failure and retry never focus search', async ({ page, context }) => {
+    const retry = await openFailedStore(page);
+    await retry.click();
+    await connectStore(context, PACKS.length, Object.fromEntries(PACKS.map(pack => [pack.code, pack])));
+    await expectListWithoutSearchFocus(page);
+  });
+
+  test('connection failure recovering on its own never focuses search', async ({ page, context }) => {
+    const retry = await openFailedStore(page);
+    await connectStore(context, PACKS.length, Object.fromEntries(PACKS.map(pack => [pack.code, pack])));
+    await expectListWithoutSearchFocus(page);
+    await expect(retry).toHaveCount(0);
   });
 });
 
