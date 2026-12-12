@@ -139,15 +139,16 @@ export async function importSavedPackForPlayback(page: Page, file: PackFile, cou
   await expectPads(page);
   // Finish controlled-delay setup before starting the saved URL assertion's clock.
   await options.beforeSavedUrl?.();
-  await expect.poll(() => withExistingPackDatabase(page, ['unipackMetadata'], database => database.evaluate(db => {
+  await expect.poll(() => withExistingPackDatabase(page, ['unipackMetadata', 'settings'], database => database.evaluate(db => {
     if (!db) return { saved: 0, current: false };
     return new Promise<{ saved: number; current: boolean }>((resolve, reject) => {
-      const transaction = db.transaction('unipackMetadata');
+      const transaction = db.transaction(['unipackMetadata', 'settings']);
+      const remembered = transaction.objectStore('settings').get('lastUniPackId');
       // The saved count and address need keys, not copies of every archive and sound.
       const keys = transaction.objectStore('unipackMetadata').getAllKeys();
       transaction.oncomplete = () => {
         const pack = new URL(location.href).searchParams.get('pack');
-        resolve({ saved: keys.result.length, current: pack !== null && keys.result.includes(pack) });
+        resolve({ saved: keys.result.length, current: pack !== null && keys.result.includes(pack) && remembered.result?.value === pack });
       };
       transaction.onabort = () => reject(transaction.error);
     });

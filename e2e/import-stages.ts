@@ -2,9 +2,10 @@ import { expect, type Page } from '@playwright/test';
 
 export interface ImportStage { stage: string; time: number }
 
-/** Delays import reads and delivery of the real setting commit, without holding native transactions open. */
-export function delayImportStages({ readMs = 8000, settingMs = 8000 }: { readMs?: number; settingMs?: number } = {}) {
-  const stages: { stage: string; time: number }[] = [];
+/** Delay import reads and the real setting transaction, keeping requests and events native. */
+export function delayImportStages({ readMs = 8000, settingMs = 8000, settingStartEvent = '' }:
+  { readMs?: number; settingMs?: number; settingStartEvent?: string } = {}) {
+  const stages: ImportStage[] = [];
   Object.assign(window, { importStages: stages });
   if (readMs) {
     const read = File.prototype.arrayBuffer;
@@ -16,32 +17,30 @@ export function delayImportStages({ readMs = 8000, settingMs = 8000 }: { readMs?
       return read.call(this);
     };
   }
-  const held = new WeakSet<IDBTransaction>();
-  const nativeTransaction = IDBDatabase.prototype.transaction;
-  IDBDatabase.prototype.transaction = function (...args: Parameters<IDBDatabase['transaction']>) {
-    const transaction = nativeTransaction.apply(this, args);
-    // Install before the app's handler. Request success no longer settles setSetting; its
-    // completion event is the result the preparation helpers must wait for.
-    transaction.addEventListener('complete', event => {
-      if (!held.has(transaction)) return;
-      event.stopImmediatePropagation();
-      stages.push({ stage: 'saved setting held', time: performance.now() });
-      document.documentElement.dataset.heldPlaybackSetting = 'true';
-      setTimeout(() => {
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (...args: Parameters<IDBObjectStore['put']>) {
+    const request = put.apply(this, args);
+    if (this.transaction.db.name === 'unipad' && this.name === 'settings' && args[0]?.key === 'lastUniPackId') {
+      IDBObjectStore.prototype.put = put;
+      const store = this;
+      let started: number | undefined;
+      if (settingStartEvent) window.addEventListener(settingStartEvent, () => { started = performance.now(); }, { once: true });
+      request.addEventListener('success', () => {
+        if (!settingStartEvent) started = performance.now();
+        stages.push({ stage: 'saved setting held', time: performance.now() });
+        document.documentElement.dataset.heldPlaybackSetting = 'true';
+        // Chained native reads keep the write active. A prepared reader must still queue
+        // behind it; suppressing completion delivery cannot exercise that dependency.
+        const keepActive = () => {
+          if (started === undefined || performance.now() - started < settingMs) store.get('keep-active').onsuccess = keepActive;
+        };
+        keepActive();
+      });
+      this.transaction.addEventListener('complete', () => {
         stages.push({ stage: 'saved setting released', time: performance.now() });
         document.documentElement.dataset.releasedPlaybackSetting = 'true';
-        transaction.dispatchEvent(new Event('complete'));
-      }, settingMs);
-    }, { once: true });
-    return transaction;
-  };
-  const put = IDBObjectStore.prototype.put;
-  IDBObjectStore.prototype.put = function (...args) {
-    const request = put.apply(this, args);
-    if (this.transaction.db.name === 'unipad' && this.name === 'settings' && args[0].key === 'lastUniPackId') {
-      held.add(this.transaction);
-      IDBObjectStore.prototype.put = put;
-      IDBDatabase.prototype.transaction = nativeTransaction;
+        document.documentElement.dataset.playbackSettingDelay = String(performance.now() - started!);
+      }, { once: true });
     }
     return request;
   };

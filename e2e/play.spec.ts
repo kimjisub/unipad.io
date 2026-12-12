@@ -312,8 +312,11 @@ for (const abort of [false, true]) test(`setting writes ${abort ? 'reject an abo
     expect(events.find(e => e.phase === finish)!.time - events.find(e => e.phase === 'write-request-success')!.time).toBeGreaterThanOrEqual(6_000);
   } finally {
     // Attach directly: an extra diagnostic assertion must not hide the original failure.
-    try { await info.attach('setting-storage-phases', { body: JSON.stringify(await probe.evaluate(p => p.events)), contentType: 'application/json' }); }
-    finally { await probe.evaluate(p => p.restore()); await probe.dispose(); }
+    if (!page.isClosed()) {
+      await info.attach('setting-storage-phases', { body: JSON.stringify(await probe.evaluate(p => p.events)), contentType: 'application/json' });
+      await probe.evaluate(p => p.restore());
+    }
+    await probe.dispose();
   }
 });
 

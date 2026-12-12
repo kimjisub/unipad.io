@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 /** Observe the selected write's commit separately from the subsequent fresh-value assertion. */
 export async function withStoredSetting<T>(page: Page, key: string, value: string,
@@ -34,6 +34,7 @@ export async function withStoredSetting<T>(page: Page, key: string, value: strin
       return request;
     };
     return {
+      observed: () => observed,
       async committed() {
         const error = await completion;
         if (error) throw new Error(error);
@@ -51,7 +52,10 @@ export async function withStoredSetting<T>(page: Page, key: string, value: strin
   }, { key, value });
   let failed = false;
   try {
-    return await check(() => observer.evaluate(o => o.read()), () => observer.evaluate(o => o.committed()));
+    return await check(() => observer.evaluate(o => o.read()), async () => {
+      await expect.poll(() => observer.evaluate(o => o.observed()), { message: `No setting write observed for ${key}=${value}` }).toBe(true);
+      await observer.evaluate(o => o.committed());
+    });
   } catch (error) {
     failed = true;
     throw error;
