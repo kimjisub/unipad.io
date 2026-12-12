@@ -60,13 +60,17 @@ async function settledPackLayout(page: Page) {
     await document.fonts.ready;
     // Observe the real post-load table reflow, rather than accepting an early
     // visible heading that can disappear on the next rendering update.
-    let previous = '';
-    let stableSince = performance.now();
+    const measure = () => JSON.stringify([document.body.scrollHeight,
+      ...[...document.querySelectorAll('.prose table')].map(node => node.getBoundingClientRect().height)]);
+    // Compare the first frame with the layout at the start. On a busy machine the
+    // renderer can stall for seconds before that frame, and an unknown starting
+    // layout would count the stall as a change that ended the settle window.
+    let previous = measure();
     const started = performance.now();
+    let stableSince = started;
     await new Promise<void>((resolve, reject) => {
       const sample = () => {
-        const geometry = JSON.stringify([document.body.scrollHeight,
-          ...[...document.querySelectorAll('.prose table')].map(node => node.getBoundingClientRect().height)]);
+        const geometry = measure();
         const now = performance.now();
         if (geometry !== previous) { previous = geometry; stableSince = now; }
         if (now - stableSince >= 750) return resolve();
