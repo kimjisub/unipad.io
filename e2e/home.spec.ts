@@ -335,12 +335,19 @@ test.describe('start button presses on a phone', () => {
     expect(await recorded(page)).toEqual(expected);
   }
 
-  /** Waits until the first screen listens for presses and analytics has started on it. */
-  const heroListening = (page: Page) => expect.poll(() => page.evaluate(() => Reflect.get(window, 'heroBound') === true
-    && ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? []).some(entry => entry[0] === 'config'))).toBe(true);
+  /** The click handler is ready even when Firebase cannot finish starting. Keep its default 5 s limit. */
+  const heroBound = (page: Page) => expect.poll(() => page.evaluate(() => Reflect.get(window, 'heroBound') === true),
+    { message: 'home click handler is ready' }).toBe(true);
 
-  /** The click handler is ready even when Firebase cannot finish starting. */
-  const heroBound = (page: Page) => expect.poll(() => page.evaluate(() => Reflect.get(window, 'heroBound') === true)).toBe(true);
+  async function heroListening(page: Page) {
+    await heroBound(page);
+    // Storage preparation is separate from press delivery: Firefox analytics startup measured up to
+    // 8.3 s on Mac (15 runs), and consecutive Windows opens took 4.582 s + 1.900 s before more setup.
+    // Use the same 15 s startup budget as /play above; assertions after each press keep their 5 s limit.
+    await expect.poll(() => page.evaluate(() => ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? [])
+      .some(entry => entry[0] === 'config')),
+    { message: 'home analytics initialization completes before presses', timeout: 15_000 }).toBe(true);
+  }
 
   /**
    * Presses a store button and checks the press went through: the browser saw it uncancelled, and the store
@@ -434,6 +441,51 @@ test.describe('start button presses on a phone', () => {
     await expect(page).toHaveURL('/play');
     // /play holds remote config too, and still sends the press.
     await webPressSentOnPlay(page, [...storeEvents, webEvent]);
+  });
+
+  test('start button records still work after slow native analytics storage preparation', async ({ page, checkedPage, browserName }, info) => {
+    // Keep native open results and errors. Delay delivery of successful support probes for six seconds,
+    // representing the consecutive 4.582 s + 1.900 s opens seen on Windows. Later opens run normally.
+    await page.addInitScript(() => {
+      if (location.pathname !== '/') return;
+      const open = IDBFactory.prototype.open;
+      const state = { delayed: 0, firstOpenAt: 0, releasedAt: 0 };
+      Reflect.set(window, 'slowAnalyticsStorage', state);
+      IDBFactory.prototype.open = function (...args: Parameters<IDBFactory['open']>) {
+        const request = open.apply(this, args);
+        if (args[0] !== 'validate-browser-context-for-indexeddb-analytics-module') return request;
+        if (!state.firstOpenAt) state.firstOpenAt = performance.now();
+        request.addEventListener('success', event => {
+          const remaining = state.firstOpenAt + 6000 - performance.now();
+          if (remaining <= 0) return;
+          event.stopImmediatePropagation();
+          state.delayed++;
+          setTimeout(() => {
+            state.releasedAt = performance.now();
+            request.dispatchEvent(new Event('success'));
+          }, Math.ceil(remaining) + 1);
+        }, { once: true });
+        return request;
+      };
+    });
+    await prepare(page);
+    await page.goto('/');
+    let storage: { delayed: number; firstOpenAt: number; releasedAt: number } | undefined;
+    try {
+      await heroListening(page);
+      storage = await page.evaluate(() => Reflect.get(window, 'slowAnalyticsStorage'));
+      expect(storage!.delayed).toBeGreaterThan(0);
+      expect(storage!.releasedAt - storage!.firstOpenAt).toBeGreaterThanOrEqual(6000);
+      const c = heroControls(page, locales[0]);
+      await openStore(page, c.googlePlay, GOOGLE_PLAY_URL, browserName);
+      await expect.poll(() => recorded(page)).toEqual([storeEvents[0]]);
+      await checkedPage.navigate(() => c.play.click(), { waitForDocument: true });
+      await expect(page).toHaveURL('/play');
+      await webPressSentOnPlay(page, [storeEvents[0], webEvent]);
+    } finally {
+      storage ??= await page.evaluate(() => Reflect.get(window, 'slowAnalyticsStorage'));
+      await info.attach('slow-native-storage', { body: JSON.stringify(storage), contentType: 'application/json' });
+    }
   });
 
   test('analytics support can reopen its empty probe while another connection is still open', async ({ page }, info) => {
