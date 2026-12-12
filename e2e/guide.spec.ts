@@ -26,12 +26,13 @@ async function preparePackLink(page: Page, locale: string) {
 }
 
 async function openPackLink(page: Page, locale: string, checkedPage: PageErrors) {
-  await preparePackLink(page, locale);
-  // Pause after the source page hydrates. Network and rendering can take any
-  // wall time without consuming the destination's bounded alignment window.
+  // Installing into a running document briefly exposes the clock's epoch
+  // before its configured time is applied. Hydration can render 1970 during
+  // that gap. Install and pause on the blank page, before application code.
   const now = Date.now();
   await page.clock.install({ time: now });
   await page.clock.pauseAt(now + 1000);
+  await preparePackLink(page, locale);
   await checkedPage.navigate(() => page.locator('a[href="/docs/guide#packs"]').click({ force: true }));
   await expect(page.locator('#packs')).toBeAttached();
   await page.waitForLoadState('networkidle');
