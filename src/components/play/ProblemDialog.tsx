@@ -26,7 +26,7 @@ export function ProblemDialog({ title, children, onBack, onDismiss = onBack, act
       <div ref={panel} tabIndex={-1} role={failure ? 'alertdialog' : 'dialog'} aria-modal="true" aria-label={title}
         className={failure
           ? "bg-[#161E2B] text-white w-full h-full flex flex-col justify-center gap-6 p-6 pointer-events-auto outline-none"
-          : `bg-[#F1F2F4] text-[#1E2530] p-6 w-[280px] max-w-full ${compact ? 'rounded-xl' : 'h-full'} flex flex-col gap-4 pointer-events-auto outline-none`}
+          : `bg-[#F1F2F4] text-[#1E2530] p-6 max-w-full ${compact ? 'w-[320px] rounded-xl' : 'w-[280px] h-full'} flex flex-col gap-4 pointer-events-auto outline-none`}
         onKeyDown={event => {
           if (event.key === 'Escape' && onDismiss) { event.preventDefault(); event.stopPropagation(); onDismiss(); }
           if (event.key !== 'Tab') return;

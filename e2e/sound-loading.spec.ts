@@ -149,6 +149,9 @@ for (const locale of ['ko', 'en']) for (const viewport of [{ width: 390, height:
     const confirmation = page.getByRole('dialog', { name: ko ? '다시 시도' : 'Try again', exact: true });
     await expect(confirmation).toBeVisible();
     await expect(confirmation.getByRole('button')).toHaveText(ko ? ['취소', '다시 준비'] : ['Cancel', 'Load again']);
+    for (const control of await confirmation.getByRole('button').all()) {
+      expect((await control.boundingBox())!.height, 'confirmation labels fit on one line').toBeLessThan(60);
+    }
     await captureProblem(page, info, `${locale}-${viewport.width}-retry-confirmation`);
     await page.keyboard.press('Tab');
     await expect(confirmation.getByRole('button', { name: ko ? '취소' : 'Cancel', exact: true })).toBeFocused();
