@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import {
   getUniPack,
+  listUniPacks,
   saveUniPackAutoPlay,
   toggleUniPackBookmark,
   updateUniPackLastOpened,
@@ -26,6 +27,7 @@ function fakeIndexedDB(initial?: StoredUniPack) {
   let readFailure: DOMException | undefined;
   let putFailure: DOMException | undefined;
   let explicitAborts = 0;
+  let heldOpen: { release?: () => void } | undefined;
   const pending: (() => void)[] = [];
   let active = false;
   const startNext = () => {
@@ -67,6 +69,20 @@ function fakeIndexedDB(initial?: StoredUniPack) {
                 request.onsuccess?.();
               });
               return request;
+            },
+            index() {
+              return {
+                openCursor() {
+                  const request: Request = {};
+                  const record = draft.get(name);
+                  const deliver = (result: unknown) => operations.push(() => {
+                    request.result = result;
+                    request.onsuccess?.();
+                  });
+                  deliver(record ? { value: structuredClone(record), continue: () => deliver(null) } : null);
+                  return request;
+                },
+              };
             },
             put(value: StoredUniPack) {
               assert.equal(mode, 'readwrite');
@@ -125,10 +141,19 @@ function fakeIndexedDB(initial?: StoredUniPack) {
     factory: {
       open() {
         const request: Request = { result: db };
-        setImmediate(() => request.onsuccess?.());
+        const hold = heldOpen;
+        heldOpen = undefined;
+        if (hold) hold.release = () => request.onsuccess?.();
+        else setImmediate(() => request.onsuccess?.());
         return request;
       },
     } as unknown as IDBFactory,
+    /** Keeps the next database open waiting until the returned function is called. */
+    holdNextOpen() {
+      const hold: { release?: () => void } = {};
+      heldOpen = hold;
+      return () => setImmediate(() => hold.release?.());
+    },
     afterNextRead(hook: () => void) { nextRead = hook; },
     abortNextWrite() { abortWrite = true; },
     failNextRead() { readFailure = new DOMException('Read failed.', 'UnknownError'); },
@@ -206,6 +231,21 @@ for (const [name, update] of [
     assert.deepEqual(await getUniPack(original.id), { ...original, autoPlay: mapped });
   });
 }
+
+test('a list read after an unawaited recent-opening write shows the write even when its storage opens later', async (t) => {
+  const db = fakeIndexedDB(original);
+  installDB(t, db);
+  // Each call opens its own connection, so the write's transaction can begin after the list's.
+  const release = db.holdNextOpen();
+  const opening = updateUniPackLastOpened(original.id);
+  const listing = listUniPacks();
+  let ticks = Promise.resolve();
+  for (let i = 0; i < 20; i++) ticks = ticks.then(() => new Promise(resolve => setImmediate(resolve)));
+  await Promise.race([listing, ticks]);
+  release();
+  await opening;
+  assert.deepEqual((await listing).map(pack => pack.openCount), [original.openCount! + 1]);
+});
 
 test('opening initializes a missing count and bookmarking can be toggled off', async (t) => {
   const db = fakeIndexedDB({ ...original, openCount: undefined, bookmark: undefined, autoPlay: mapped });
