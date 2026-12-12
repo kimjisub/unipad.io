@@ -43,17 +43,23 @@ for (const outcome of ['activated', 'rejected']) {
     const beforeDeadline = Promise.race([
       initializing, new Promise(done => setTimeout(() => done(timedOut), 5000)),
     ]);
-    for (let n = 0; n < 30; n++) await Promise.resolve();
+    // Initialization waits on promises only, never on a timer: one macrotask lets every resolved step finish.
+    const settled = () => new Promise(done => setImmediate(done));
+    await settled();
     t.mock.timers.tick(5000);
     const services = await beforeDeadline;
     // Settle both paths even on the failing baseline; do not leave a rejected promise behind.
-    if (outcome === 'activated') resolve(true);
-    else reject(new Error('Remote Config unavailable'));
-    await initializing;
+    const settle = () => (outcome === 'activated' ? resolve(true) : reject(new Error('Remote Config unavailable')));
+    if (services === timedOut) settle();
     assert.notEqual(services, timedOut, 'Remote Config must not consume the store lookup deadline');
     assert.equal(services.database, database);
     assert.equal(services.remoteConfig, remoteConfig);
     assert.deepEqual(calls, ['config-fetch', 'database']);
+    // Analytics page views still wait for activation: it stays pending until the fetch settles.
+    const pending = Symbol('pending');
+    assert.equal(await Promise.race([services.remoteConfigActivation, settled().then(() => pending)]), pending);
+    settle();
+    assert.equal(await services.remoteConfigActivation, outcome === 'activated');
     assert.equal(remoteConfig.settings.fetchTimeoutMillis, 10000);
   });
 }

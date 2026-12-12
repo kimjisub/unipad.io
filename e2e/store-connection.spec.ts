@@ -569,35 +569,49 @@ test('offers a retry for a shared link when Firebase is blocked', async ({ page,
 for (const pending of ['remote configuration', 'installation from the previous document']) {
   test(`a fresh shared link reaches its confirmation with pending ${pending}`, async ({ page, context }, info) => {
     await connectStore(context);
-    let pendingRequests = 0;
+    let heldConfigurations = 0;
+    let configurationRequests = 0;
+    const readInstallation = () => page.evaluate(() => new Promise<{ registrationStatus: number; registrationTime: number } | null>((resolve, reject) => {
+      const open = indexedDB.open('firebase-installations-database');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction('firebase-installations-store');
+        const records = tx.objectStore('firebase-installations-store').getAll();
+        tx.oncomplete = () => { db.close(); resolve(records.result[0] ?? null); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    }));
     if (pending === 'remote configuration') {
-      await context.route('**/firebaseremoteconfig.googleapis.com/**', () => { pendingRequests++; });
+      await context.route('**/firebaseremoteconfig.googleapis.com/**', () => { heldConfigurations++; });
     } else {
-      await context.route('**/firebaseinstallations.googleapis.com/**', () => { pendingRequests++; });
+      let heldInstallations = 0;
+      await context.route('**/firebaseinstallations.googleapis.com/**', () => { heldInstallations++; });
       await page.goto('/play');
-      await expect.poll(() => pendingRequests).toBeGreaterThan(0);
+      await expect.poll(() => heldInstallations).toBeGreaterThan(0);
       // Read the real SDK record after it sent registration, before replacing the document.
-      const registration = await page.evaluate(() => new Promise<{ registrationStatus: number; registrationTime: number }>((resolve, reject) => {
-        const open = indexedDB.open('firebase-installations-database');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const db = open.result;
-          const tx = db.transaction('firebase-installations-store');
-          const records = tx.objectStore('firebase-installations-store').getAll();
-          tx.oncomplete = () => { db.close(); resolve(records.result[0]); };
-          tx.onabort = () => { db.close(); reject(tx.error); };
-        };
-      }));
-      expect(registration.registrationStatus).toBe(1);
-      expect(Date.now() - registration.registrationTime).toBeLessThan(5000);
+      const registration = await readInstallation();
+      expect(registration, 'the SDK saved its installation record').not.toBeNull();
+      expect(registration!.registrationStatus).toBe(1);
+      expect(Date.now() - registration!.registrationTime).toBeLessThan(5000);
       await info.attach('pending-installation', { body: JSON.stringify(registration), contentType: 'application/json' });
+      context.on('request', request => {
+        if (new URL(request.url()).hostname === 'firebaseremoteconfig.googleapis.com') configurationRequests++;
+      });
     }
     try {
       // No store warm-up or saved list: this document must make its own bounded lookup.
       await page.goto('/play?code=browser-pack');
       await expect(page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true })).toBeVisible({ timeout: 6500 });
       await expectSharedLinkReady(page);
-      expect(pendingRequests).toBeGreaterThan(0);
+      if (pending === 'remote configuration') {
+        // The app may show the confirmation before it asks for the configuration.
+        await expect.poll(() => heldConfigurations).toBeGreaterThan(0);
+      } else {
+        // This document's configuration still waits for the installation, which never completes.
+        expect((await readInstallation())?.registrationStatus).toBe(1);
+        expect(configurationRequests).toBe(0);
+      }
       expect(await storedPackRecords(page)).toEqual([]);
       await expect(page.getByText(/Can't reach the store/)).toHaveCount(0);
     } finally {
@@ -862,11 +876,11 @@ for (const { holdExit, observerDelayMs } of [
 });
 
 
-test('ends store loading while Firebase initialization is blocked', async ({ page, context }) => {
+test('ends store loading while the database is blocked and remote configuration is pending', async ({ page, context }) => {
   const database = await connectStore(context);
   database.block();
-  // A new context has no saved remote configuration, so the first document fetches it
-  // while initializing Firebase. Keep that request pending.
+  // A new context has no saved remote configuration, so the first document fetches it.
+  // Keep that request pending: the store's own limit must still end the loading.
   let pendingConfigurationRequests = 0;
   await context.route('**/firebaseremoteconfig.googleapis.com/**', route => {
     if (route.request().url().includes('/namespaces/firebase:fetch')) {
@@ -880,7 +894,7 @@ test('ends store loading while Firebase initialization is blocked', async ({ pag
   const dialog = page.getByRole('dialog', { name: 'Store', exact: true });
   await expect(dialog.getByText(/Can't reach the store/)).toBeVisible({ timeout: 6500 });
   await expect(dialog.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
-  expect(pendingConfigurationRequests).toBeGreaterThan(0);
+  await expect.poll(() => pendingConfigurationRequests).toBeGreaterThan(0);
 });
 
 

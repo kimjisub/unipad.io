@@ -23,6 +23,8 @@ export interface FirebaseServices {
   analytics: Analytics | null;
   performance: ReturnType<typeof getPerformance> | null;
   remoteConfig: RemoteConfig | null;
+  /** Settles when Remote Config is fetched and activated, or has failed (`false`). */
+  remoteConfigActivation: Promise<boolean>;
   database: Database | null;
   messaging: Messaging | null;
 }
@@ -95,6 +97,7 @@ export function initFirebaseServices(): Promise<FirebaseServices | null> {
       }
 
       let remoteConfig: RemoteConfig | null = null;
+      let remoteConfigActivation: Promise<boolean> = Promise.resolve(false);
       try {
         remoteConfig = getRemoteConfig(app);
         remoteConfig.settings = {
@@ -103,8 +106,9 @@ export function initFirebaseServices(): Promise<FirebaseServices | null> {
           fetchTimeoutMillis: 10 * 1000,
         };
         remoteConfig.defaultConfig = {};
-        // Store lookups must not wait for installation registration or remote settings.
-        void fetchAndActivate(remoteConfig).catch(() => false);
+        // Store lookups must not wait for installation registration or remote settings;
+        // whoever needs the activated values waits for this instead.
+        remoteConfigActivation = fetchAndActivate(remoteConfig).catch(() => false);
       } catch {
         remoteConfig = null;
       }
@@ -132,6 +136,7 @@ export function initFirebaseServices(): Promise<FirebaseServices | null> {
         analytics,
         performance,
         remoteConfig,
+        remoteConfigActivation,
         database,
         messaging,
       };
