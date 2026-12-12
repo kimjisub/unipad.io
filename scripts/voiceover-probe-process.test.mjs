@@ -6,7 +6,6 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { watchFile, unwatchFile } from 'node:fs';
 import * as timers from 'node:timers';
 
 // Copy these references before enabling timer mocks.
@@ -21,17 +20,68 @@ const worker = fileURLToPath(new URL('../e2e/voiceover-probe.mjs', import.meta.u
 
 // Preparation is bounded separately from the capture deadline under test. The real
 // native stub must be reached before advancing the parent's controlled clock.
-function reachedBoundary(path) {
-  let timer;
+function reachedBoundary(path, clock = { setTimeout: realSetTimeout, clearTimeout: realClearTimeout }) {
+  let poll;
+  let deadline;
+  const close = () => { clock.clearTimeout(poll); clock.clearTimeout(deadline); };
   const ready = new Promise((resolve, reject) => {
-    const check = () => { if (existsSync(path)) resolve(); };
-    // Stat polling does not consume the shared Mac's finite native watch handles.
-    watchFile(path, { interval: 50 }, check);
-    timer = realSetTimeout(() => reject(new Error('Native stub was not reached during preparation')), 30_000);
+    const check = () => {
+      if (existsSync(path)) { close(); resolve(); }
+      else poll = clock.setTimeout(check, 50);
+    };
+    deadline = clock.setTimeout(() => {
+      close();
+      reject(new Error('Native stub was not reached during preparation'));
+    }, 30_000);
+    // Each poll reads existence, including a marker created immediately after the
+    // first check. A file-change watcher can miss that creation during its setup.
     check();
   });
-  return { ready, close() { unwatchFile(path); realClearTimeout(timer); } };
+  return { ready, close };
 }
+
+for (const createdAt of [0, 50]) {
+  test(`readiness detects a marker created after the check at ${createdAt} ms`, async t => {
+    const folder = mkdtempSync(join(tmpdir(), 'reader-readiness-'));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const marker = join(folder, 'pid');
+    const boundary = reachedBoundary(marker, globalThis);
+    try {
+      let ready = false;
+      const observed = boundary.ready.then(() => { ready = true; });
+      t.mock.timers.tick(createdAt);
+      writeFileSync(marker, 'stub reached');
+      t.mock.timers.tick(50);
+      await Promise.resolve();
+      assert.equal(ready, true, 'every poll must detect an existing unchanged marker');
+      await observed;
+    } finally {
+      boundary.close();
+      t.mock.timers.reset();
+      rmSync(folder, { recursive: true });
+    }
+  });
+}
+
+test('readiness rejects a missing marker at the unchanged preparation deadline', async t => {
+  const folder = mkdtempSync(join(tmpdir(), 'reader-readiness-'));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const boundary = reachedBoundary(join(folder, 'pid'), globalThis);
+  try {
+    let settled = false;
+    const rejected = assert.rejects(boundary.ready.finally(() => { settled = true; }),
+      /Native stub was not reached during preparation/);
+    t.mock.timers.tick(29_999);
+    await Promise.resolve();
+    assert.equal(settled, false);
+    t.mock.timers.tick(1);
+    await rejected;
+  } finally {
+    boundary.close();
+    t.mock.timers.reset();
+    rmSync(folder, { recursive: true });
+  }
+});
 
 for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
   test(`the pinned capture queue ${fault === 'none' ? 'completes one move' : `terminates a stalled ${fault} and its subprocess`}`, { skip: process.platform === 'win32' }, async t => {
@@ -82,6 +132,12 @@ for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
         // Only the supervisor's clock is controlled. The real pinned queue and its
         // subprocess still execute, crash and get reaped as they do in production.
         t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+        const terminations = [];
+        const kill = process.kill;
+        t.mock.method(process, 'kill', function (target, signal) {
+          if (target < 0 && signal === 'SIGKILL') terminations.push(Date.now());
+          return kill.call(process, target, signal);
+        });
         let settled = false;
         const result = enterReaderPage(driver, { timeout: 1500 }).finally(() => { settled = true; });
         const rejected = assert.rejects(result, error => {
@@ -99,10 +155,13 @@ for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
           assert.ok(existsSync(pid), 'the stalled native boundary must actually have been reached');
           if (fault !== 'crash') {
             assert.equal(settled, false, 'preparation must not consume the capture deadline');
+            assert.deepEqual(terminations, [], 'preparation must not terminate the capture');
             t.mock.timers.tick(1499);
             await Promise.resolve();
             assert.equal(settled, false, 'the capture must remain pending before its deadline');
+            assert.deepEqual(terminations, [], 'no termination signal may be sent before the deadline');
             t.mock.timers.tick(1);
+            assert.deepEqual(terminations, [1500], 'termination must start exactly at the deadline');
           }
           await rejected;
         } catch (error) {
