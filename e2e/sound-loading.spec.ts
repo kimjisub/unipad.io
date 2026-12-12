@@ -296,6 +296,33 @@ for (const saveResult of ['fails', 'succeeds'] as const) test(`a retry waits for
 });
 
 for (const locale of ['en', 'ko']) {
+  for (const width of [390, 844]) test(`${locale} ${width}: unread-lines guide opens separately and keeps the pack playable`, async ({ page, context, baseURL }, info) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 390 });
+    await context.addCookies([{ name: 'NEXT_LOCALE', value: locale, url: baseURL }]);
+    await openBasicWith(page, { keySound: '1 1 1 tone.wav\n1 x 1 missing.wav' });
+    await expect(page).toHaveURL(/\/play\?pack=/);
+    const playerUrl = page.url();
+    await page.locator('[data-pack-problems]').click();
+    const dialog = page.getByRole('dialog', { name: locale === 'ko' ? '읽지 못한 줄 1' : '1 line not read', exact: true });
+    await captureProblem(page, info, 'before-guide');
+    await dialog.getByRole('link', { name: locale === 'ko' ? '유니팩 만드는 법' : 'How to make a UniPack', exact: true }).click();
+    await captureProblem(page, info, 'after-guide');
+    await expect(page).toHaveURL(playerUrl);
+    await expectPads(page);
+    await expect.poll(() => context.pages().length).toBe(2);
+    const guide = context.pages().find(opened => opened !== page)!;
+    await expect(guide).toHaveURL(new URL('/docs/unipack/key-sound', baseURL).href);
+    expect(await guide.evaluate(() => window.opener === null)).toBe(true);
+    await guide.close();
+    await dialog.getByRole('button', { name: locale === 'ko' ? '뒤로' : 'Back', exact: true }).click();
+    // At phone width the portrait overlay covers the pads, so use the same landscape
+    // player to confirm the already-loaded sound still starts without reimporting.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await pad(page, '0,0').click();
+    await expect.poll(() => page.evaluate(() => window.browserProbe.audio.starts.length)).toBe(1);
+    await expect.poll(() => page.evaluate(() => window.browserProbe.audio.decoded)).toEqual([0.1]);
+  });
+
   test(`${locale}: keyboard scrolls unread lines and keeps focus inside the list`, async ({ page, baseURL }, info) => {
     await page.setViewportSize({ width: 844, height: 390 });
     await page.context().addCookies([{ name: 'NEXT_LOCALE', value: locale, url: baseURL }]);

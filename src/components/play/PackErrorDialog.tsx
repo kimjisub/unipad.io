@@ -29,7 +29,7 @@ export function PackErrorDialog({ issues, critical, onClose }: PackErrorDialogPr
   const section = sections.size === 1 ? issues[0].section : null;
   const guide = section === 'keySound' ? '/docs/unipack/key-sound' : section === 'keyLed' ? '/docs/unipack/key-led' : section === 'autoPlay' ? '/docs/unipack/auto-play' : section === 'info' ? '/docs/unipack/info' : '/docs/unipack';
   return <ProblemDialog title={t('title', { count: issues.length })} onBack={onClose}
-    action={<Link href={guide} className="min-h-11 flex items-center justify-end text-sm text-[#4B5260] underline underline-offset-4 py-3">{t('guide')}<span aria-hidden="true" className="ml-1">↗</span></Link>}>
+    action={<Link href={guide} target="_blank" rel="noopener noreferrer" className="min-h-11 flex items-center justify-end text-sm text-[#4B5260] underline underline-offset-4 py-3">{t('guide')}<span aria-hidden="true" className="ml-1">↗</span></Link>}>
     <div className="space-y-6">
       {[...groups].map(([key, group]) => <section key={key}>
         <h3 className="text-sm font-medium text-[#4B5260] mb-2 break-words">{t(`kind.${group[0].kind}`, { file: group[0].file })} · {group.length}</h3>
