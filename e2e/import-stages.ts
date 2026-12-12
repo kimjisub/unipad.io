@@ -2,31 +2,46 @@ import { expect, type Page } from '@playwright/test';
 
 export interface ImportStage { stage: string; time: number }
 
-/** Delays real import work without holding native database transactions open. */
-export function delayImportStages() {
+/** Delays import reads and delivery of the real setting commit, without holding native transactions open. */
+export function delayImportStages({ readMs = 8000, settingMs = 8000 }: { readMs?: number; settingMs?: number } = {}) {
   const stages: { stage: string; time: number }[] = [];
   Object.assign(window, { importStages: stages });
-  const read = File.prototype.arrayBuffer;
-  File.prototype.arrayBuffer = async function () {
-    File.prototype.arrayBuffer = read;
-    stages.push({ stage: 'read started', time: performance.now() });
-    await new Promise(resolve => setTimeout(resolve, 8000));
-    stages.push({ stage: 'read released', time: performance.now() });
-    return read.call(this);
+  if (readMs) {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      File.prototype.arrayBuffer = read;
+      stages.push({ stage: 'read started', time: performance.now() });
+      await new Promise(resolve => setTimeout(resolve, readMs));
+      stages.push({ stage: 'read released', time: performance.now() });
+      return read.call(this);
+    };
+  }
+  const held = new WeakSet<IDBTransaction>();
+  const nativeTransaction = IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction = function (...args: Parameters<IDBDatabase['transaction']>) {
+    const transaction = nativeTransaction.apply(this, args);
+    // Install before the app's handler. Request success no longer settles setSetting; its
+    // completion event is the result the preparation helpers must wait for.
+    transaction.addEventListener('complete', event => {
+      if (!held.has(transaction)) return;
+      event.stopImmediatePropagation();
+      stages.push({ stage: 'saved setting held', time: performance.now() });
+      document.documentElement.dataset.heldPlaybackSetting = 'true';
+      setTimeout(() => {
+        stages.push({ stage: 'saved setting released', time: performance.now() });
+        document.documentElement.dataset.releasedPlaybackSetting = 'true';
+        transaction.dispatchEvent(new Event('complete'));
+      }, settingMs);
+    }, { once: true });
+    return transaction;
   };
   const put = IDBObjectStore.prototype.put;
   IDBObjectStore.prototype.put = function (...args) {
     const request = put.apply(this, args);
-    if (this.name === 'settings' && args[0].key === 'lastUniPackId') {
-      request.addEventListener('success', event => {
-        event.stopImmediatePropagation();
-        stages.push({ stage: 'saved setting held', time: performance.now() });
-        setTimeout(() => {
-          stages.push({ stage: 'saved setting released', time: performance.now() });
-          request.onsuccess?.call(request, event);
-        }, 8000);
-      }, { once: true });
+    if (this.transaction.db.name === 'unipad' && this.name === 'settings' && args[0].key === 'lastUniPackId') {
+      held.add(this.transaction);
       IDBObjectStore.prototype.put = put;
+      IDBDatabase.prototype.transaction = nativeTransaction;
     }
     return request;
   };

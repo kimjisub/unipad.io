@@ -1,5 +1,6 @@
 import { rm, readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
+import { delayImportStages } from './import-stages';
 import { test as restartTest, type BrowserContext, type BrowserType, type Page, type TestInfo } from '@playwright/test';
 import { test, expect, expectAudioOutputRunning, expectPads, expectSavedPlaybackPack, installBrowserProbe, installationResponse } from './browser';
 
@@ -183,27 +184,9 @@ test('settings import waits for native audio decoding before checking the saved 
   await info.attach('delayed-import-storage', { body: JSON.stringify(await playbackSettings(page)), contentType: 'application/json' });
 });
 
-// Delay delivery inside the browser so host round trips cannot extend the six-second hold.
-// The native setting write and transaction still finish normally.
-function delayImportedPackSetting() {
-  const put = IDBObjectStore.prototype.put;
-  IDBObjectStore.prototype.put = function (...args) {
-    const request = put.apply(this, args);
-    if (this.name === 'settings' && args[0].key === 'lastUniPackId') {
-      request.addEventListener('success', event => {
-        event.stopImmediatePropagation();
-        document.documentElement.dataset.heldPlaybackSetting = 'true';
-        setTimeout(() => request.onsuccess?.call(request, event), 6000);
-      }, { once: true });
-      IDBObjectStore.prototype.put = put;
-    }
-    return request;
-  };
-}
-
 for (const preparation of ['settings', 'mode'] as const) {
   test(`${preparation} preparation waits for saved pack readiness within the pad deadline`, async ({ page }, info) => {
-    await page.addInitScript(delayImportedPackSetting);
+    await page.addInitScript(delayImportStages, { readMs: 0, settingMs: 6000 });
     if (preparation === 'mode') {
       await openFeedbackModePack(page, true, null);
     } else {
@@ -213,6 +196,7 @@ for (const preparation of ['settings', 'mode'] as const) {
       await importPlaybackPack(page, true);
     }
     await expect(page.locator('html')).toHaveAttribute('data-held-playback-setting', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-released-playback-setting', 'true');
     await expectFeedback(page, false, null);
     await info.attach('saved-pack-url', { body: page.url(), contentType: 'text/plain' });
   });
