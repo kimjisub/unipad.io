@@ -6,6 +6,8 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
+import { watchFile, unwatchFile } from 'node:fs';
+import { setTimeout as realSetTimeout, clearTimeout as realClearTimeout } from 'node:timers';
 import { runProbeProcess } from '../e2e/voiceover-probe-process.ts';
 import { enterReaderPage, pageEntryDriver } from '../e2e/voiceover-entry.ts';
 
@@ -13,8 +15,22 @@ const require = createRequire(import.meta.url);
 const lib = dirname(require.resolve('@guidepup/guidepup'));
 const worker = fileURLToPath(new URL('../e2e/voiceover-probe.mjs', import.meta.url));
 
+// Preparation is bounded separately from the capture deadline under test. The real
+// native stub must be reached before advancing the parent's controlled clock.
+function reachedBoundary(path) {
+  let timer;
+  const ready = new Promise((resolve, reject) => {
+    const check = () => { if (existsSync(path)) resolve(); };
+    // Stat polling does not consume the shared Mac's finite native watch handles.
+    watchFile(path, { interval: 50 }, check);
+    timer = realSetTimeout(() => reject(new Error('Native stub was not reached during preparation')), 30_000);
+    check();
+  });
+  return { ready, close() { unwatchFile(path); realClearTimeout(timer); } };
+}
+
 for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
-  test(`the pinned capture queue ${fault === 'none' ? 'completes one move' : `terminates a stalled ${fault} and its subprocess`}`, { skip: process.platform === 'win32' }, async () => {
+  test(`the pinned capture queue ${fault === 'none' ? 'completes one move' : `terminates a stalled ${fault} and its subprocess`}`, { skip: process.platform === 'win32' }, async t => {
     const folder = mkdtempSync(join(tmpdir(), 'reader-capture-'));
     try {
       const events = join(folder, 'events');
@@ -58,15 +74,40 @@ for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
         assert.equal(await driver.read(), 'Unique page probe button');
         await driver.cleanup();
       } else {
-        const start = performance.now();
-        await assert.rejects(enterReaderPage(driver, { timeout: 1500 }), error => {
+        const boundary = reachedBoundary(pid);
+        // Only the supervisor's clock is controlled. The real pinned queue and its
+        // subprocess still execute, crash and get reaped as they do in production.
+        t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+        let settled = false;
+        const result = enterReaderPage(driver, { timeout: 1500 }).finally(() => { settled = true; });
+        const rejected = assert.rejects(result, error => {
           assert.equal(error.name, 'ReaderEntryError');
-          assert.match(error.record.error, fault === 'crash' ? /Reader capture exited 1/ : /Reader cursor capture exceeded/);
+          assert.match(error.record.error, fault === 'crash' ? /Reader capture exited 1/ : /Reader cursor capture exceeded 1500 ms/);
           assert.equal(error.record.status, 'failed');
           return true;
         });
-        assert.ok(performance.now() - start < 2500, 'the 1500 ms capture budget must include collection, plus process-reaping overhead');
-        assert.ok(existsSync(pid), 'the stalled native boundary must actually have been reached');
+        try {
+          await Promise.race([
+            boundary.ready,
+            rejected.then(() => assert.ok(existsSync(pid), 'capture exited before reaching the native stub')),
+          ]);
+          assert.ok(existsSync(pid), 'the stalled native boundary must actually have been reached');
+          if (fault !== 'crash') {
+            assert.equal(settled, false, 'preparation must not consume the capture deadline');
+            t.mock.timers.tick(1499);
+            await Promise.resolve();
+            assert.equal(settled, false, 'the capture must remain pending before its deadline');
+            t.mock.timers.tick(1);
+          }
+          await rejected;
+        } finally {
+          // Also reap the process if preparation or an assertion failed.
+          t.mock.timers.tick(1500);
+          try { await rejected; } finally {
+            boundary.close();
+            t.mock.timers.reset();
+          }
+        }
         const status = spawnSync('ps', ['-p', readFileSync(pid, 'utf8'), '-o', 'stat='], { encoding: 'utf8' }).stdout.trim();
         assert.ok(!status || status.startsWith('Z'), `native subprocess remains alive: ${status}`);
       }
