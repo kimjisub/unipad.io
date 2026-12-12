@@ -1,3 +1,4 @@
+import { expectDocumentLanguage } from './document-language';
 import { test, expect, type PageErrors } from './browser';
 import type { Page } from '@playwright/test';
 
@@ -22,7 +23,7 @@ async function preparePackLink(page: Page, locale: string) {
   });
   await page.goto('/docs/get-started');
   await page.waitForLoadState('networkidle');
-  await expect(page.locator('html')).toHaveAttribute('lang', locale);
+  await expectDocumentLanguage(page, locale);
 }
 
 async function openPackLink(page: Page, locale: string, checkedPage: PageErrors) {
@@ -49,7 +50,7 @@ async function openPackLink(page: Page, locale: string, checkedPage: PageErrors)
     });
   }).toBe(true);
   await expect(page).toHaveURL('/docs/guide#packs');
-  await expect(page.locator('html')).toHaveAttribute('lang', locale);
+  await expectDocumentLanguage(page, locale);
   return started;
 }
 
@@ -154,14 +155,14 @@ for (const locale of ['ko', 'en']) {
           await switchToOther.focus();
           await checkedPage.navigate(() => switchToOther.press('Enter'), { waitForDocument: true });
           await page.waitForLoadState();
-          await expect(page.locator('html')).toHaveAttribute('lang', locale === 'ko' ? 'en' : 'ko');
+          await expectDocumentLanguage(page, locale === 'ko' ? 'en' : 'ko');
           await expect(page).toHaveURL(`/docs/guide#${topic}`);
           await expect.poll(uncovered).toBe(true);
           const switchBack = page.getByRole('button', { name: locale === 'ko' ? '한국어로 전환' : 'Switch to English' });
           await switchBack.focus();
           await checkedPage.navigate(() => switchBack.press('Enter'), { waitForDocument: true });
           await page.waitForLoadState();
-          await expect(page.locator('html')).toHaveAttribute('lang', locale);
+          await expectDocumentLanguage(page, locale);
           await expect(page).toHaveURL(`/docs/guide#${topic}`);
           await expect.poll(uncovered).toBe(true);
         });
