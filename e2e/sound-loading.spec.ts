@@ -337,23 +337,18 @@ for (const locale of ['en', 'ko']) {
     await expect(dialog.getByRole('button', { name: locale === 'ko' ? '뒤로' : 'Back', exact: true })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(scroll).toBeFocused();
-    const waitForScrollToSettle = async () => {
-      let previous: number | undefined;
-      await expect.poll(async () => {
-        const current = await scroll.evaluate(node => node.scrollTop);
-        const settled = current === previous;
-        previous = current;
-        return settled;
-      }, { intervals: [1500] }).toBe(true);
-    };
-    // Compare positions on separate scroll-processing cycles, including after focus.
-    // Two quick reads can match before Chromium finishes a native keyboard scroll.
-    await waitForScrollToSettle();
-    await page.keyboard.press('PageDown');
-    await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-    await waitForScrollToSettle();
-    await page.keyboard.press('End');
-    await expect.poll(() => scroll.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThan(2);
+    const { height, max } = await scroll.evaluate(node => ({ height: node.clientHeight, max: node.scrollHeight - node.clientHeight }));
+    expect(max).toBeGreaterThan(2 * height);
+    // Each key moves this focused region immediately, independent of native smooth scrolling.
+    for (const [key, top] of [
+      ['PageDown', height], ['PageDown', 2 * height], ['PageUp', height],
+      ['Home', 0], ['PageUp', 0], ['End', max], ['PageDown', max],
+      ['PageUp', max - height], ['Home', 0], ['End', max],
+    ] as const) {
+      await page.keyboard.press(key);
+      await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBe(top);
+      await expect(scroll).toBeFocused();
+    }
     await info.attach(`${locale}-long-list-bottom`, { body: await page.screenshot(), contentType: 'image/png' });
     for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
       await page.keyboard.press(key);

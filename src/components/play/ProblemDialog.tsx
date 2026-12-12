@@ -49,6 +49,23 @@ export function ProblemDialog({ title, children, onBack, onDismiss = onBack, act
         </div>
         <div tabIndex={!failure && !compact ? 0 : undefined} role={!failure && !compact ? 'region' : undefined}
           aria-label={!failure && !compact ? title : undefined}
+          onKeyDown={event => {
+            // Leave descendant controls and modified shortcuts to their own handlers.
+            if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
+            const area = event.currentTarget;
+            let top: number;
+            switch (event.key) {
+              case 'PageUp': top = area.scrollTop - area.clientHeight; break;
+              case 'PageDown': top = area.scrollTop + area.clientHeight; break;
+              case 'Home': top = 0; break;
+              case 'End': top = area.scrollHeight - area.clientHeight; break;
+              default: return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            // Native smooth keyboard scrolling can discard the next navigation key.
+            area.scrollTo({ top: Math.max(0, Math.min(top, area.scrollHeight - area.clientHeight)), behavior: 'instant' });
+          }}
           className={failure ? "shrink-0" : "min-h-0 overflow-y-auto flex-1"}>{children}</div>
         {action}
       </div>
