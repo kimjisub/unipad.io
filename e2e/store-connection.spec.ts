@@ -770,16 +770,23 @@ for (const { holdExit, observerDelayMs } of [
       await new Promise(resolve => setTimeout(resolve, Math.max(0, observerDelayMs - elapsed)));
     }
     // Read the late state in one call and answer at once: every further round trip before the
-    // reply eats into the store's connection limit.
+    // reply eats into the store's connection limit. Past that limit the store has already taken
+    // the notice down, so fail on the held reply rather than wait out the whole test for it.
+    const heldPastLimit = `the ${status} reply was held past the store's 5 s connection limit, so the row would rightly say Couldn’t connect`;
+    const replyHeldFor = () => heldSince === undefined ? null : performance.now() - heldSince;
+    expect(replyHeldFor() ?? 0, heldPastLimit).toBeLessThan(5000);
     const activeNotice = await notice.evaluate(element => ({
       opacity: getComputedStyle(element.parentElement!).opacity,
       liveRegions: Array.from(document.querySelectorAll('[role="status"]'), region => region.textContent),
       textCount: document.querySelectorAll('[role="status"] span').length,
       confirmationCount: document.querySelectorAll('[role="alertdialog"][aria-label="Install “Browser Test Pack”"]').length,
       lifetime: Reflect.get(window, 'downloadNoticeLifetime'), observedAt: performance.now(),
-    }));
-    const heldFor = heldSince === undefined ? null : performance.now() - heldSince;
-    expect(heldFor ?? 0, `the ${status} reply was held past the store's 5 s connection limit, so the row would rightly say Couldn’t connect`).toBeLessThan(5000);
+    }), undefined, { timeout: Math.max(1, 5000 - (replyHeldFor() ?? 0)) }).catch((error: unknown) => {
+      expect(replyHeldFor() ?? 0, heldPastLimit).toBeLessThan(5000);
+      throw error;
+    });
+    const heldFor = replyHeldFor();
+    expect(heldFor ?? 0, heldPastLimit).toBeLessThan(5000);
     release();
     await testInfo.attach('active-download-notice-state', { body: JSON.stringify({ shownAt, heldFor, ...activeNotice }), contentType: 'application/json' });
     expect(activeNotice.opacity).toBe('1');
