@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { useIsPresent } from 'framer-motion';
 import { useWindowKeyDown } from './useWindowKeyDown';
-import { isSearchShortcut } from '../components/play/keyboardShortcuts';
+import { isSearchShortcut, isTextEntryTarget } from '../components/play/keyboardShortcuts';
 
 interface ModalEntry {
   element: HTMLElement;
@@ -217,7 +217,7 @@ export function useModalKeyboard({
       const index = targets.indexOf(document.activeElement as HTMLElement);
       const next = event.shiftKey ? (index <= 0 ? targets.length - 1 : index - 1) : (index + 1) % targets.length;
       targets[next]?.focus({ preventScroll: true });
-    } else if (isSearchShortcut(event)) {
+    } else if (isSearchShortcut(event) && !isTextEntryTarget(event)) {
       // Propagation alone does not stop Firefox quick find or native search shortcuts.
       event.preventDefault();
     } else if (event.key === 'Enter') {

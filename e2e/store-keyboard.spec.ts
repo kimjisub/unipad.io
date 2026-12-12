@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import type { BrowserContext, Page } from '@playwright/test';
 import { test, expect, expectPads, stateTimeout } from './browser';
 import { connectStore, startEachPageOnSocket } from './database';
@@ -397,4 +399,66 @@ test.describe('touch device with a hardware keyboard', () => {
     await expect(store(page)).toHaveCount(0);
   });
 
+});
+
+for (const touch of [false, true]) test.describe(`store notices and search, touch=${touch}`, () => {
+  test.use({ hasTouch: touch, viewport: touch ? { width: 740, height: 360 } : { width: 1280, height: 800 } });
+
+  test('a downloaded notice is painted above the open store', async ({ page, context }, info) => {
+    const pack = await readFile(resolve('e2e/fixtures/basic.uni'));
+    await page.route(PACKS[0].url, route => route.fulfill({
+      body: pack,
+      headers: { 'content-type': 'application/zip', 'access-control-allow-origin': '*' },
+    }));
+    await openStore(page, context, touch);
+    await store(page).getByRole('option', { name: `${first} by Browser Test` })
+      .getByRole('button', { name: 'Download', exact: true }).click();
+    const notice = page.getByText(`Downloaded: ${first}`, { exact: true });
+    await expect(notice).toBeVisible();
+    await expect.poll(() => notice.evaluate(element => {
+      // Notices pass pointer input through. Temporarily enable hit testing to check paint order,
+      // then restore the real behaviour even when the store covers the notice.
+      const layer = element.closest<HTMLElement>('.fixed')!;
+      const original = layer.style.pointerEvents;
+      layer.style.pointerEvents = 'auto';
+      try {
+        const box = element.getBoundingClientRect();
+        const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return top === element || element.contains(top);
+      } finally {
+        layer.style.pointerEvents = original;
+      }
+    })).toBe(true);
+    await expect(store(page)).toBeVisible();
+    await info.attach('downloaded-notice-above-store', { body: await page.screenshot(), contentType: 'image/png' });
+  });
+
+  test('search keeps a typed slash and native modified search keys', async ({ page, context }, info) => {
+    const packs = [{ ...PACKS[0], title: 'AC/DC' }, PACKS[1]];
+    const database = await connectStore(context, packs.length, Object.fromEntries(packs.map(pack => [pack.code, pack])));
+    await markFirstPlayDone(page);
+    await database.publish(packs.length);
+    await page.getByRole('button', { name: 'Get a pack', exact: true }).click();
+    await expect(store(page).getByRole('option')).toHaveCount(packs.length, { timeout: stateTimeout });
+    await search(page).click();
+    await page.keyboard.type('AC/DC');
+    await expect(search(page)).toHaveValue('AC/DC');
+    await expect(store(page).getByRole('option')).toHaveCount(1);
+    await expect(store(page).getByRole('option')).toHaveAccessibleName('AC/DC by Browser Test');
+    for (const ctrlKey of [false, true]) {
+      const prevented = await search(page).evaluate((input, ctrl) => {
+        const event = new KeyboardEvent('keydown', { key: 'k', ctrlKey: ctrl, metaKey: !ctrl, bubbles: true, cancelable: true });
+        input.dispatchEvent(event);
+        return event.defaultPrevented;
+      }, ctrlKey);
+      expect(prevented, 'text entry retains native Ctrl/Cmd+K handling').toBe(false);
+    }
+    await info.attach('slash-search-result', { body: await page.screenshot(), contentType: 'image/png' });
+    // Outside a text field, / is still a shortcut to the store search.
+    await page.keyboard.press('Escape');
+    await expect(store(page)).toBeFocused();
+    await page.keyboard.press('/');
+    await expect(search(page)).toBeFocused();
+    await expect(search(page)).toHaveValue('');
+  });
 });
