@@ -686,18 +686,43 @@ test('ends a stalled shared pack download and retries it', async ({ page, contex
   await expect(page.getByRole('button', { name: /Play Downloaded Pack/ })).toBeVisible();
 });
 
-for (const [status, reason] of [[404, 'Pack not found on server.'], [503, 'Store server error']] as const) test(`a shared install that fails takes down its Downloading notice (HTTP ${status})`, async ({ page, context }, testInfo) => {
+for (const holdExit of [false, true]) for (const [status, reason] of [[404, 'Pack not found on server.'], [503, 'Store server error']] as const) test(`a shared install that fails takes down its Downloading notice (HTTP ${status}${holdExit ? ', exit held' : ''})`, async ({ page, context }, testInfo) => {
+  if (holdExit) await page.addInitScript(() => {
+    // Hold only the native exit. State removal must not depend on its completion.
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args: Parameters<typeof animate>) {
+      const animation = animate.apply(this, args);
+      if (this.textContent === 'Downloading “Browser Test Pack”'
+        && (animation.effect as KeyframeEffect)?.getKeyframes().at(-1)?.opacity === '0') {
+        queueMicrotask(() => animation.pause());
+      }
+      return animation;
+    };
+  });
   await connectStore(context);
-  await context.route(STORE_PACK_DOWNLOAD, route => route.fulfill({ status, body: 'Unavailable' }));
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await context.route(STORE_PACK_DOWNLOAD, async route => {
+    await held;
+    await route.fulfill({ status, body: 'Unavailable' });
+  });
   await openNewSharedLink(page);
   await page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
   const row = page.getByRole('dialog', { name: 'Store', exact: true }).locator('[data-store-code="browser-pack"]');
   try {
+    await expect(page.getByText('Downloading “Browser Test Pack”', { exact: true })).toBeVisible();
+    await expect(page.getByRole('status')).toContainText('Downloading “Browser Test Pack”');
+    release();
     await expect(row.getByText(reason, { exact: true })).toBeVisible({ timeout: 6500 });
     // Left alone the notice stays for its own display time (about 3 s), saying the opposite of the row.
     await expect(page.getByText('Downloading “Browser Test Pack”', { exact: true })).toHaveCount(0, { timeout: 1000 });
+    await expect(page.getByRole('status')).not.toContainText('Downloading');
     await expect(page.getByText(reason, { exact: true })).toHaveCount(1);
+    await testInfo.attach('download-notice-state', {
+      body: JSON.stringify({ liveRegion: await page.getByRole('status').textContent() }), contentType: 'application/json',
+    });
   } finally {
+    release();
     await testInfo.attach('failed-shared-install', { body: await page.screenshot(), contentType: 'image/png' });
   }
 });

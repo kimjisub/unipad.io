@@ -186,7 +186,7 @@ test.describe('player page left while its app scripts download', () => {
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
     await page.route(APP_SCRIPTS, async route => {
-      if (!leaving) await held;
+      await held;
       await route.continue().catch(() => {});
     });
     await page.route(url => url.pathname === '/play' || url.pathname === '/docs', async route => {
@@ -199,10 +199,15 @@ test.describe('player page left while its app scripts download', () => {
       leaving = true;
       const started = Date.now();
       await leave(page);
+      if (new URL(page.url()).pathname === '/play') {
+        // Keep the new document's scripts held until its transient loading state is observed.
+        await expect(page.getByText(locales[0].loading, { exact: true })).toBeVisible();
+      }
       expect(Date.now() - started, 'the next page was held').toBeGreaterThanOrEqual(nextPageMs);
     } finally {
       release();
     }
+    await expect(page.locator('#play-opening')).toHaveCount(0);
     return record;
   }
 
@@ -212,7 +217,7 @@ test.describe('player page left while its app scripts download', () => {
     // Chromium keeps the page's downloads until the next page replaces it; WebKit and Firefox stop them.
     if (browserName !== 'chromium') expect(left.scriptErrors, 'the leave stopped the app scripts').toBeGreaterThan(0);
     expect(left.failureShown).toBe(false);
-    await expect(page.getByText(locales[0].loading, { exact: true })).toBeVisible();
+    await expect(page.getByText(locales[0].loading, { exact: true })).toHaveCount(0);
   });
 
   test('a typed address never shows the failure state when the browser announces nothing, as on iPhone', async ({ page, browserName }) => {
