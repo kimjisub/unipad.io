@@ -1,7 +1,9 @@
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import type { BrowserContext, Page } from '@playwright/test';
-import { test, expect, stateTimeout } from './browser';
-import { connectStore } from './database';
-import { markFirstPlayDone } from './saved-packs';
+import { test, expect, expectPads, stateTimeout } from './browser';
+import { connectStore, startEachPageOnSocket } from './database';
+import { markFirstPlayDone, seedSavedPacks } from './saved-packs';
 
 // The store sorts by download count, most first.
 const PACKS = ['First', 'Second', 'Third'].map((title, i) => ({
@@ -18,13 +20,17 @@ const [first, second, third] = PACKS.map((pack) => pack.title);
 const store = (page: Page) => page.getByRole('dialog');
 const search = (page: Page) => store(page).getByRole('textbox');
 
-async function openStore(page: Page, context: BrowserContext) {
+async function openStore(page: Page, context: BrowserContext, touch = false, keyboard = false) {
   const database = await connectStore(context, PACKS.length, Object.fromEntries(PACKS.map((pack) => [pack.code, pack])));
   await markFirstPlayDone(page);
   await database.publish(PACKS.length);
-  await page.getByRole('button', { name: 'Get a pack', exact: true }).click();
+  const opener = page.getByRole('button', { name: 'Get a pack', exact: true });
+  if (keyboard) {
+    await opener.focus();
+    await page.keyboard.press('Enter');
+  } else await opener.click();
   await expect(store(page).getByRole('option')).toHaveCount(PACKS.length, { timeout: stateTimeout });
-  await expect(search(page)).toBeFocused({ timeout: stateTimeout });
+  await expect(touch ? store(page) : search(page)).toBeFocused({ timeout: stateTimeout });
 }
 
 /** Records every pack download the store starts; each one fails at once, so none blocks the next. */
@@ -203,4 +209,256 @@ test('the details panel shows the selected pack after fast arrow presses', async
     const selected = await store(page).getByRole('listbox').locator('[aria-selected="true"]').getAttribute('aria-label');
     await expect(store(page).getByRole('heading', { level: 3 }), `round ${round}`).toHaveText(selected!.replace(' by Browser Test', ''));
   }
+});
+
+
+test.describe('touch store focus', () => {
+  test.use({ hasTouch: true, viewport: { width: 740, height: 360 } });
+
+  test('opening and reloading leaves search for an explicit tap', async ({ page, context }) => {
+    await openStore(page, context, true);
+    await expect(search(page)).not.toBeFocused();
+    await store(page).getByRole('button', { name: 'Reload', exact: true }).click();
+    await expect(store(page).getByRole('option')).toHaveCount(PACKS.length, { timeout: stateTimeout });
+    await expect(search(page)).not.toBeFocused();
+    await search(page).click();
+    await expect(search(page)).toBeFocused();
+    await search(page).fill('Second');
+    await expect(store(page).getByRole('option')).toHaveCount(1);
+    await expect(store(page).getByRole('option')).toHaveAccessibleName(`${second} by Browser Test`);
+    await expect(store(page).getByRole('heading', { level: 3 })).toHaveText(second);
+  });
+
+  test('connection failure and retry never focus search', async ({ page, context }) => {
+    await markFirstPlayDone(page);
+    await page.getByRole('button', { name: 'Get a pack', exact: true }).click();
+    const retry = store(page).getByRole('button', { name: 'Retry', exact: true });
+    await expect(retry).toBeVisible({ timeout: 6500 });
+    expect(await store(page).evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
+    await connectStore(context, PACKS.length, Object.fromEntries(PACKS.map(pack => [pack.code, pack])));
+    await retry.click();
+    await expect(store(page).getByRole('option')).toHaveCount(PACKS.length, { timeout: stateTimeout });
+    await expect(search(page)).not.toBeFocused();
+    expect(await store(page).evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
+  });
+});
+
+test('store keeps Tab inside and returns focus to its keyboard opener', async ({ page, context }) => {
+  await openStore(page, context, false, true);
+  const opener = page.getByRole('button', { name: 'Get a pack', exact: true });
+  const close = store(page).getByRole('button', { name: 'Close', exact: true });
+  const reload = store(page).getByRole('button', { name: 'Reload', exact: true });
+  await reload.focus();
+  await page.keyboard.press('Shift+Tab');
+  expect(await store(page).evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press('Tab');
+  await expect(reload).toBeFocused();
+  await opener.focus();
+  expect(await store(page).evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
+  await close.click();
+  await expect(store(page)).toHaveCount(0);
+  await expect(opener).toBeFocused();
+});
+
+
+for (const locale of ['en', 'ko'] as const) for (const landscape of [true, false]) {
+  test.describe(`touch failure recovery ${locale} ${landscape ? 'landscape' : 'portrait'}`, () => {
+    test.use({ hasTouch: true, viewport: landscape ? { width: 740, height: 332 } : { width: 360, height: 740 } });
+    const labels = locale === 'en'
+      ? { install: 'Install', retry: 'Retry', close: 'Close', reason: 'Pack not found on server.', connection: "Couldn't connect" }
+      : { install: '설치', retry: '다시 시도', close: '닫기', reason: '서버에서 팩을 찾을 수 없습니다.', connection: '연결할 수 없어요' };
+
+    test('failed shared install with saved packs keeps the reason and retry in view before search', async ({ page, context }, info) => {
+      test.slow();
+      const pack = { ...PACKS[0], title: 'A long shared pack title that wraps across the narrow store details panel' };
+      await startEachPageOnSocket(context);
+      const database = await connectStore(context, 1, { [pack.code]: pack });
+      await markFirstPlayDone(page);
+      await database.publish(1);
+      await seedSavedPacks(page, [{ id: 'saved-before-failure', title: 'Saved pack', producerName: 'Browser Test', addedAt: 1 }]);
+      await recordDownloads(page);
+      await page.goto(`/${locale}/play?code=${pack.code}`);
+      await page.getByRole('alertdialog').getByRole('button', { name: labels.install, exact: true }).click();
+      const row = store(page).locator(`[data-store-code="${pack.code}"]`);
+      const reason = row.getByText(labels.reason, { exact: true });
+      const retry = row.getByRole('button', { name: labels.retry, exact: true });
+      await expect(reason).toBeInViewport({ ratio: 1, timeout: stateTimeout });
+      await expect(retry).toBeInViewport({ ratio: 1 });
+      await expect(search(page)).not.toBeFocused();
+      await expect(page.locator('[role="alertdialog"]')).toHaveCount(0);
+      await info.attach('failed-install-before-search', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+      await search(page).click();
+      await expect(search(page)).toBeFocused();
+      await search(page).fill('no matching title');
+      await expect(store(page).getByRole('option')).toHaveCount(0);
+    });
+
+    test('store connection failure keeps retry in view before search', async ({ page }, info) => {
+      await markFirstPlayDone(page, `/${locale}/play`);
+      await page.getByRole('button', { name: locale === 'en' ? 'Get a pack' : '팩 받기', exact: true }).click();
+      const retry = store(page).getByRole('button', { name: labels.retry, exact: true });
+      await expect(retry).toBeInViewport({ ratio: 1, timeout: 6500 });
+      await expect(store(page)).toBeFocused();
+      await info.attach('connection-failed-before-search', { body: await page.screenshot(), contentType: 'image/png' });
+    });
+  });
+}
+
+// Delay the shared-link lookup until the store has opened underneath it.
+async function gatedStore(context: BrowserContext, pack: typeof PACKS[number]) {
+  await context.route('**/firebaseremoteconfig.googleapis.com/**', route => route.fulfill({ json: { entries: {}, state: 'NO_CHANGE' } }));
+  let open = false; const waiting: (() => void)[] = [];
+  await context.routeWebSocket(/firebaseio\.com|firebasedatabase\.app/, socket => {
+    socket.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (message.t !== 'd') return;
+      const { r, a, b } = message.d;
+      const answer = () => {
+        if (a === 'q' && (b.p === '/store' || b.p === '/storeCount')) {
+          const d = b.p === '/store' ? { [pack.code]: pack } : 1;
+          socket.send(JSON.stringify({ t: 'd', d: { a: 'd', b: { p: b.p, d } } }));
+          socket.send(JSON.stringify({ t: 'd', d: { r, b: { s: 'ok', d: '' } } }));
+          return;
+        }
+        socket.send(JSON.stringify({ t: 'd', d: { r, b: { s: 'ok', d: a === 'g' ? (b.p === '/store' ? { [pack.code]: pack } : 1) : '' } } }));
+      };
+      if (open || b?.p === '/storeCount') answer(); else waiting.push(answer);
+    });
+    socket.send(JSON.stringify({ t: 'c', d: { t: 'h', d: { ts: Date.now(), v: '5', h: new URL(socket.url()).hostname, s: 'browser-test-session' } } }));
+  });
+  return () => { open = true; for (const w of waiting.splice(0)) w(); };
+}
+
+
+for (const touch of [false, true]) test.describe(`overlapping store confirmation touch=${touch}`, () => {
+  test.use({ hasTouch: touch, viewport: { width: 1024, height: 768 } });
+  test('a shared install confirmation owns focus and keys above the store', async ({ page, context }, info) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await startEachPageOnSocket(context);
+    const release = await gatedStore(context, PACKS[0]);
+    await markFirstPlayDone(page);
+    await recordDownloads(page);
+    await page.goto(`/play?code=${PACKS[0].code}`);
+    const opener = page.getByRole('button', { name: 'Get a pack', exact: true });
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    await expect(store(page)).toBeFocused();
+    release();
+    const confirm = page.getByRole('alertdialog');
+    await expect(confirm).toBeVisible({ timeout: stateTimeout });
+    await info.attach('confirmation-over-store', { body: await page.screenshot(), contentType: 'image/png' });
+    expect(errors).toEqual([]);
+    await expect(confirm.getByRole('button', { name: 'Install', exact: true })).toBeFocused();
+    // Loading has now ended under the confirmation. Neither it nor a stray focus may steal keys.
+    await search(page).focus();
+    await expect(confirm.getByRole('button', { name: 'Install', exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(confirm.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(confirm.getByRole('button', { name: 'Install', exact: true })).toBeFocused();
+    if (touch) await confirm.getByRole('button', { name: 'Install', exact: true }).tap();
+    else await page.keyboard.press('Escape');
+    await expect(confirm).toHaveCount(0);
+    await expect(store(page)).toBeVisible();
+    // The store was still loading when covered, so restore its previously focused dialog.
+    await expect(store(page)).toBeFocused();
+    await store(page).getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(store(page)).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe('touch device with a hardware keyboard', () => {
+  test.use({ hasTouch: true, viewport: { width: 1024, height: 768 } });
+  test('arrows and Enter download and retry the selected pack without closing the store', async ({ page, context }, info) => {
+    const downloads = await recordDownloads(page);
+    await openStore(page, context, true);
+    await page.keyboard.press('ArrowDown');
+    await expectSelected(page, second);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => downloads).toEqual([PACKS[1].url]);
+    await expect(store(page)).toBeVisible();
+    const row = store(page).locator(`[data-store-code="${PACKS[1].code}"]`);
+    await expect(row.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => downloads).toEqual([PACKS[1].url, PACKS[1].url]);
+    await expect(store(page)).toBeVisible();
+    await info.attach('touch-keyboard-after-enter', { body: await page.screenshot(), contentType: 'image/png' });
+  });
+  test('Enter plays the selected pack after it has downloaded', async ({ page, context }) => {
+    await page.route((url) => url.hostname === 'unipad-browser-test.invalid', route => route.fulfill({ path: 'e2e/fixtures/basic.uni' }));
+    await openStore(page, context, true);
+    await page.keyboard.press('ArrowDown');
+    await expectSelected(page, second);
+    await page.keyboard.press('Enter');
+    await expect(store(page).locator(`[data-store-code="${PACKS[1].code}"]`).getByRole('button', { name: 'Play', exact: true })).toBeVisible({ timeout: stateTimeout });
+    await page.keyboard.press('Enter');
+    await expectPads(page);
+    await expect(store(page)).toHaveCount(0);
+  });
+
+});
+
+for (const touch of [false, true]) test.describe(`store notices and search, touch=${touch}`, () => {
+  test.use({ hasTouch: touch, viewport: touch ? { width: 740, height: 360 } : { width: 1280, height: 800 } });
+
+  test('a downloaded notice is painted above the open store', async ({ page, context }, info) => {
+    const pack = await readFile(resolve('e2e/fixtures/basic.uni'));
+    await page.route(PACKS[0].url, route => route.fulfill({
+      body: pack,
+      headers: { 'content-type': 'application/zip', 'access-control-allow-origin': '*' },
+    }));
+    await openStore(page, context, touch);
+    await store(page).getByRole('option', { name: `${first} by Browser Test` })
+      .getByRole('button', { name: 'Download', exact: true }).click();
+    const notice = page.getByText(`Downloaded: ${first}`, { exact: true });
+    await expect(notice).toBeVisible();
+    await expect.poll(() => notice.evaluate(element => {
+      // Notices pass pointer input through. Temporarily enable hit testing to check paint order,
+      // then restore the real behaviour even when the store covers the notice.
+      const layer = element.closest<HTMLElement>('.fixed')!;
+      const original = layer.style.pointerEvents;
+      layer.style.pointerEvents = 'auto';
+      try {
+        const box = element.getBoundingClientRect();
+        const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return top === element || element.contains(top);
+      } finally {
+        layer.style.pointerEvents = original;
+      }
+    })).toBe(true);
+    await expect(store(page)).toBeVisible();
+    await info.attach('downloaded-notice-above-store', { body: await page.screenshot(), contentType: 'image/png' });
+  });
+
+  test('search keeps a typed slash and native modified search keys', async ({ page, context }, info) => {
+    const packs = [{ ...PACKS[0], title: 'AC/DC' }, PACKS[1]];
+    const database = await connectStore(context, packs.length, Object.fromEntries(packs.map(pack => [pack.code, pack])));
+    await markFirstPlayDone(page);
+    await database.publish(packs.length);
+    await page.getByRole('button', { name: 'Get a pack', exact: true }).click();
+    await expect(store(page).getByRole('option')).toHaveCount(packs.length, { timeout: stateTimeout });
+    await search(page).click();
+    await page.keyboard.type('AC/DC');
+    await expect(search(page)).toHaveValue('AC/DC');
+    await expect(store(page).getByRole('option')).toHaveCount(1);
+    await expect(store(page).getByRole('option')).toHaveAccessibleName('AC/DC by Browser Test');
+    for (const ctrlKey of [false, true]) {
+      const prevented = await search(page).evaluate((input, ctrl) => {
+        const event = new KeyboardEvent('keydown', { key: 'k', ctrlKey: ctrl, metaKey: !ctrl, bubbles: true, cancelable: true });
+        input.dispatchEvent(event);
+        return event.defaultPrevented;
+      }, ctrlKey);
+      expect(prevented, 'text entry retains native Ctrl/Cmd+K handling').toBe(false);
+    }
+    await info.attach('slash-search-result', { body: await page.screenshot(), contentType: 'image/png' });
+    // Outside a text field, / is still a shortcut to the store search.
+    await page.keyboard.press('Escape');
+    await expect(store(page)).toBeFocused();
+    await page.keyboard.press('/');
+    await expect(search(page)).toBeFocused();
+    await expect(search(page)).toHaveValue('');
+  });
 });
