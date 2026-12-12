@@ -5,9 +5,9 @@ import { HomeStartClicks } from '@/components/introduce/HomeStartClicks';
 import { LaunchpadDemo } from '@/components/introduce/LaunchpadDemo';
 import { LARGE_BUTTON_CLASS, StoreButtons } from '@/components/introduce/StoreButtons';
 import { Link } from '@/i18n/navigation';
-import { GET_STARTED_PATH, SCROLL_TOP_AVOID_ATTRIBUTE } from '@/lib/constants';
+import { GET_STARTED_PATH, SCROLL_TOP_AVOID_AREA_ATTRIBUTE } from '@/lib/constants';
 
-const PORTRAIT_SCROLL_AVOID = { [SCROLL_TOP_AVOID_ATTRIBUTE]: '(max-width: 639px) and (orientation: portrait)' };
+const PORTRAIT_SCROLL_AVOID = { [SCROLL_TOP_AVOID_AREA_ATTRIBUTE]: '(max-width: 639px) and (orientation: portrait)' };
 
 /**
  * 첫 화면 윗부분. 제목·설명·세 시작 버튼은 서버에서 그려 움직임 없이 처음부터 보이고,

@@ -450,12 +450,12 @@ for (const locale of ['ko', 'en']) {
           const button = document.querySelector(selector);
           if (!button) return [];
           const box = button.getBoundingClientRect();
-          return [...document.querySelectorAll<HTMLAnchorElement>('#hero a')].filter(link => {
+          return [...document.querySelectorAll<HTMLElement>('#hero h1, #hero h2, #hero p, #hero a, #hero li')].filter(link => {
             const other = link.getBoundingClientRect();
             return box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom;
           }).map(link => link.innerText);
         }, scrollButtonSelector);
-        expect(covered, 'the scroll-to-top button leaves every hero link clear').toEqual([]);
+        expect(covered, 'the scroll-to-top button leaves hero text and actions clear').toEqual([]);
       }
     });
   }

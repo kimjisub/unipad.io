@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowUp } from 'lucide-react';
 
-import { SCROLL_TOP_AVOID_ATTRIBUTE, SCROLL_TOP_AVOID_SELECTOR } from '@/lib/constants';
+import { SCROLL_TOP_AVOID_AREA_ATTRIBUTE, SCROLL_TOP_AVOID_SELECTOR } from '@/lib/constants';
 
 // Matches the button's `right-6 w-10 h-10` and the default `bottom-6`, in rem.
 const EDGE_REM = 1.5;
@@ -39,11 +39,12 @@ function findClearBottom(): number | null {
 	const left = right - size;
 	// The top bar is pinned to the top; keep below where it shows, even while it is slid away.
 	const topLimit = document.getElementById('navigation')?.offsetHeight ?? 0;
-	const targets = [...document.querySelectorAll<HTMLElement>(`${SCROLL_TOP_AVOID_SELECTOR} a, ${SCROLL_TOP_AVOID_SELECTOR} button`)]
+	const areas = [...document.querySelectorAll<HTMLElement>(`[${SCROLL_TOP_AVOID_AREA_ATTRIBUTE}]`)]
 		.filter((el) => {
-			const query = el.closest(SCROLL_TOP_AVOID_SELECTOR)?.getAttribute(SCROLL_TOP_AVOID_ATTRIBUTE);
+			const query = el.getAttribute(SCROLL_TOP_AVOID_AREA_ATTRIBUTE);
 			return !query || window.matchMedia(query).matches;
-		})
+		});
+	const targets = [...document.querySelectorAll<HTMLElement>(`${SCROLL_TOP_AVOID_SELECTOR} a, ${SCROLL_TOP_AVOID_SELECTOR} button`), ...areas]
 		.filter((el) => el.offsetWidth > 0 && el.offsetHeight > 0)
 		.map(layoutRect)
 		// Offsets are whole pixels, and a link's text in another font can be a fraction wider.

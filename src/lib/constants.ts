@@ -20,9 +20,12 @@ export const EXTERNAL_LINKS = {
 	namuWiki: 'https://namu.wiki/w/%EC%9C%A0%EB%8B%88%ED%8C%A8%EB%93%9C',
 } as const;
 
-export const SCROLL_TOP_AVOID_ATTRIBUTE = 'data-scroll-top-avoid';
+const SCROLL_TOP_AVOID_ATTRIBUTE = 'data-scroll-top-avoid';
 
-/** Mark links and buttons to avoid. A nonempty attribute value limits avoidance to that media query. */
+/** Spread on a group whose links and buttons the scroll-to-top button moves away from, such as install links. */
 export const SCROLL_TOP_AVOID = { [SCROLL_TOP_AVOID_ATTRIBUTE]: '' } as const;
 
 export const SCROLL_TOP_AVOID_SELECTOR = `[${SCROLL_TOP_AVOID_ATTRIBUTE}]`;
+
+/** Protect a whole area while the attribute's optional media query matches. */
+export const SCROLL_TOP_AVOID_AREA_ATTRIBUTE = 'data-scroll-top-avoid-area';
