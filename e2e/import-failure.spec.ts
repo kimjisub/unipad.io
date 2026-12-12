@@ -123,7 +123,7 @@ test('an incidental end signature still reaches the existing archive error dialo
   await start(page);
   const before = await counts(page);
   await page.locator(packInput).setInputFiles({ name: 'broken.zip', mimeType: 'application/zip', buffer: Buffer.from([0x50, 0x4b, 0x05, 0x06]) });
-  await expect(page.getByRole('alertdialog', { name: 'Error', exact: true })).toBeVisible();
+  await expect(page.getByRole('alertdialog', { name: "Can't open this pack", exact: true })).toBeVisible();
   expect(await counts(page)).toEqual(before);
 });
 
