@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { runReaderContract } from './voiceover-contract-runner.mjs';
+import { withReaderTestProcesses } from './voiceover-test-processes.mjs';
 
 // A minimal fake child exercises the supervisor without booting Playwright or
 // waiting for a real deadline. It still uses real child exit/IPC/pipe events.
@@ -49,32 +50,35 @@ test('preparation timeout is a failure and reaps the runner before returning', a
   assert.equal(time.timers[0].cleared, true);
 });
 
-test('execution timeout kills the runner and its collector, without extending on later test starts', { skip: process.platform === 'win32' }, async () => {
+test('execution timeout kills the runner and its collector, without extending on later test starts', { skip: process.platform === 'win32' }, async t => {
   const folder = mkdtempSync(join(tmpdir(), 'reader-report-reaping-'));
   try {
-    const pid = join(folder, 'pid');
-    const time = clock();
-    const result = runReaderContract(['-e', `
-      const child = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });
-      require('node:fs').writeFileSync(${JSON.stringify(pid)}, String(child.pid));
-      process.send({ type: 'reader-contract-started' });
-      process.send({ type: 'reader-contract-started' });
-      setInterval(() => {}, 1000);
-    `], time);
-    const rejected = assert.rejects(result, /execution exceeded 30000 ms/);
-    await time.started;
-    assert.equal(time.timers[0].cleared, true, 'preparation finishes before execution begins');
-    time.timers[1].callback();
-    await rejected;
-    assert.equal(time.timers.length, 2, 'later test starts must not renew the execution deadline');
-    assert.equal(time.timers[1].cleared, true);
-    const query = spawnSync('ps', ['-p', readFileSync(pid, 'utf8'), '-o', 'stat='], { encoding: 'utf8' });
-    assert.ifError(query.error);
-    assert.equal(query.signal, null);
-    assert.ok(query.status === 0 || query.status === 1, `process query failed: ${query.stderr}`);
-    assert.equal(query.stderr.trim(), '');
-    const status = query.stdout.trim();
-    assert.ok(query.status === 1 ? status === '' : status.startsWith('Z'), `collector remains alive: ${status}`);
+    await withReaderTestProcesses(t, async () => {
+      const pid = join(folder, 'pid');
+      const time = clock();
+      const result = runReaderContract(['-e', `
+        const child = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });
+        require('node:fs').writeFileSync(${JSON.stringify(pid)}, String(child.pid));
+        process.send({ type: 'reader-contract-started' });
+        process.send({ type: 'reader-contract-started' });
+        setInterval(() => {}, 1000);
+      `], time);
+      const rejected = assert.rejects(result, /execution exceeded 30000 ms/);
+      rejected.catch(() => {});
+      await time.started;
+      assert.equal(time.timers[0].cleared, true, 'preparation finishes before execution begins');
+      time.timers[1].callback();
+      await rejected;
+      assert.equal(time.timers.length, 2, 'later test starts must not renew the execution deadline');
+      assert.equal(time.timers[1].cleared, true);
+      const query = spawnSync('ps', ['-p', readFileSync(pid, 'utf8'), '-o', 'stat='], { encoding: 'utf8' });
+      assert.ifError(query.error);
+      assert.equal(query.signal, null);
+      assert.ok(query.status === 0 || query.status === 1, `process query failed: ${query.stderr}`);
+      assert.equal(query.stderr.trim(), '');
+      const status = query.stdout.trim();
+      assert.ok(query.status === 1 ? status === '' : status.startsWith('Z'), `collector remains alive: ${status}`);
+    });
   } finally { rmSync(folder, { recursive: true }); }
 });
 
