@@ -346,14 +346,22 @@ for (const locale of ['en', 'ko']) {
         return settled;
       }).toBe(true);
     };
-    // Let focus scrolling finish, then wait for two equal positions after PageDown.
-    // Chromium can ignore the next navigation key while a smooth scroll is ending.
+    // Observe each native keyboard scroll before releasing the key: an immediate
+    // keyup can arrive before Chromium has started scrolling the focused region.
+    await page.keyboard.down('PageDown');
+    try {
+      await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+    } finally {
+      await page.keyboard.up('PageDown');
+    }
+    // Chromium can ignore End while the preceding smooth scroll is ending.
     await waitForScrollToSettle();
-    await page.keyboard.press('PageDown');
-    await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-    await waitForScrollToSettle();
-    await page.keyboard.press('End');
-    await expect.poll(() => scroll.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThan(2);
+    await page.keyboard.down('End');
+    try {
+      await expect.poll(() => scroll.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThan(2);
+    } finally {
+      await page.keyboard.up('End');
+    }
     await info.attach(`${locale}-long-list-bottom`, { body: await page.screenshot(), contentType: 'image/png' });
     for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
       await page.keyboard.press(key);
