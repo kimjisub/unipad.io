@@ -439,7 +439,8 @@ for (const locale of ['ko', 'en']) {
       expect(clipped).toEqual([]);
       await info.attach('portrait-large-first-screen', { body: await page.screenshot(), contentType: 'image/png' });
       for (const [index, control] of (await hero.locator('a').all()).entries()) {
-        await control.scrollIntoViewIfNeeded();
+        // scrollIntoViewIfNeeded leaves a link that overhangs the bottom edge by under a pixel where it is.
+        await control.evaluate(link => link.scrollIntoView({ block: 'center', behavior: 'instant' }));
         await waitForButtonAtRest(page);
         expect(await reachable(control)).toEqual({ inside: true, pressable: true });
         // An element capture taller than the viewport resets Chromium's native font size.

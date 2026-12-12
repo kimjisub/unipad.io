@@ -208,8 +208,11 @@
 }
 
 @media (max-width: 359px) and (orientation: portrait) {
+  /* Two store buttons share 140px here: keep each name on one line beside its logo, even in wide fonts. */
   #hero .hero-stores a {
-    padding: .5rem .375rem;
-    gap: 6px;
+    padding: .5rem .25rem;
+    gap: 4px;
+    font-size: .9375rem;
+    letter-spacing: -.01em;
   }
 }
