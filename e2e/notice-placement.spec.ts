@@ -98,16 +98,27 @@ for (const locale of ['en', 'ko']) for (const viewport of [
     await expect(notice).toHaveCSS('opacity', '1');
     if (screen === 'store') await expect(scope.locator(':scope > div').last()).toHaveCSS('transform', 'none');
     await expect(scope.getByRole('option').last()).toHaveCSS('transform', 'none');
-    const measurements = await page.evaluate(() => {
+    // Measure once the layout has held still for several frames, so entrance motion and
+    // smooth scrolling elsewhere on the screen do not show up as a layout difference.
+    const measurements = await page.evaluate(async () => {
       const rect = (element: Element) => { const r = element.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
-      return {
+      const measure = () => ({
         notice: [...document.querySelectorAll('[role="status"] > .fixed')].map(rect),
         inputs: [...document.querySelectorAll('input')].map(rect),
         rows: [...document.querySelectorAll('[role="option"]')].map(rect),
         buttons: [...document.querySelectorAll('button')].map(rect),
         scroll: [...document.querySelectorAll('.overflow-y-auto')].map(e => ({ top: e.scrollTop, height: e.scrollHeight, visibleHeight: e.clientHeight, end: e.scrollHeight - e.clientHeight })),
         hints: [...document.querySelectorAll('kbd')].filter(e => e.textContent === '/').map(e => ({ ...rect(e.parentElement!.parentElement!), visibility: getComputedStyle(e).visibility })),
-      };
+      });
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      let last = JSON.stringify(measure()), still = 0;
+      for (let i = 0; i < 300 && still < 5; i++) {
+        await frame();
+        const next = JSON.stringify(measure());
+        still = next === last ? still + 1 : 0;
+        last = next;
+      }
+      return { ...JSON.parse(last), stillFrames: still };
     });
     await info.attach('long-notice-screen', { body: await page.screenshot(), contentType: 'image/png' });
     await info.attach('long-notice-geometry', { body: JSON.stringify(measurements, null, 2), contentType: 'application/json' });
