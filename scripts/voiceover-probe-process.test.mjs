@@ -7,7 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { watchFile, unwatchFile } from 'node:fs';
-import { setTimeout as realSetTimeout, clearTimeout as realClearTimeout } from 'node:timers';
+import * as timers from 'node:timers';
+
+// Copy these references before enabling timer mocks.
+const realSetTimeout = timers.setTimeout;
+const realClearTimeout = timers.clearTimeout;
 import { runProbeProcess } from '../e2e/voiceover-probe-process.ts';
 import { enterReaderPage, pageEntryDriver } from '../e2e/voiceover-entry.ts';
 
@@ -86,6 +90,7 @@ for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
           assert.equal(error.record.status, 'failed');
           return true;
         });
+        let primaryFailure;
         try {
           await Promise.race([
             boundary.ready,
@@ -100,16 +105,27 @@ for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
             t.mock.timers.tick(1);
           }
           await rejected;
+        } catch (error) {
+          primaryFailure = error;
+          throw error;
         } finally {
           // Also reap the process if preparation or an assertion failed.
           t.mock.timers.tick(1500);
-          try { await rejected; } finally {
+          try {
+            // Reaping must not replace the preparation or assertion failure.
+            await rejected.catch(error => { if (!primaryFailure) throw error; });
+          } finally {
             boundary.close();
             t.mock.timers.reset();
           }
         }
-        const status = spawnSync('ps', ['-p', readFileSync(pid, 'utf8'), '-o', 'stat='], { encoding: 'utf8' }).stdout.trim();
-        assert.ok(!status || status.startsWith('Z'), `native subprocess remains alive: ${status}`);
+        const query = spawnSync('ps', ['-p', readFileSync(pid, 'utf8'), '-o', 'stat='], { encoding: 'utf8' });
+        assert.ifError(query.error);
+        assert.equal(query.signal, null);
+        assert.ok(query.status === 0 || query.status === 1, `process query failed: ${query.stderr}`);
+        assert.equal(query.stderr.trim(), '');
+        const status = query.stdout.trim();
+        assert.ok(query.status === 1 ? status === '' : status.startsWith('Z'), `native subprocess remains alive: ${status}`);
       }
       assert.equal(cleaned, true);
       assert.equal(readFileSync(events, 'utf8'), 'move\n', 'exactly one command, no queued retry after cleanup');

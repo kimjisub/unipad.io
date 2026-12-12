@@ -68,7 +68,61 @@ test('execution timeout kills the runner and its collector, without extending on
     await rejected;
     assert.equal(time.timers.length, 2, 'later test starts must not renew the execution deadline');
     assert.equal(time.timers[1].cleared, true);
-    const status = spawnSync('ps', ['-p', readFileSync(pid, 'utf8'), '-o', 'stat='], { encoding: 'utf8' }).stdout.trim();
-    assert.ok(!status || status.startsWith('Z'), `collector remains alive: ${status}`);
+    const query = spawnSync('ps', ['-p', readFileSync(pid, 'utf8'), '-o', 'stat='], { encoding: 'utf8' });
+    assert.ifError(query.error);
+    assert.equal(query.signal, null);
+    assert.ok(query.status === 0 || query.status === 1, `process query failed: ${query.stderr}`);
+    assert.equal(query.stderr.trim(), '');
+    const status = query.stdout.trim();
+    assert.ok(query.status === 1 ? status === '' : status.startsWith('Z'), `collector remains alive: ${status}`);
   } finally { rmSync(folder, { recursive: true }); }
+});
+
+test('all later test starts are drained without renewing the execution deadline', async () => {
+  const time = clock();
+  const result = await runReaderContract(['-e', `
+    process.send({ type: 'reader-contract-started' }, () => {
+      process.send({ type: 'reader-contract-started' }, () => process.exit(1));
+    });
+  `], time);
+  assert.equal(result.status, 1);
+  // close follows the drained IPC channel, so both start messages were received.
+  assert.equal(time.timers.length, 2);
+  assert.ok(time.timers.every(timer => timer.cleared));
+});
+
+test('a start message delivered after preparation failure cannot restart the deadline', { skip: process.platform === 'win32' }, async t => {
+  // Model a kill whose exit notification is delayed. The real child exits on its
+  // own after delivering its queued start, so this stub leaves no live process.
+  const kills = [];
+  t.mock.method(process, 'kill', (pid, signal) => { kills.push([pid, signal]); return true; });
+  const time = clock();
+  const result = runReaderContract(['-e', `process.send({ type: 'reader-contract-started' }, () => process.exit(1));`], time);
+  const rejected = assert.rejects(result, /preparation exceeded 30000 ms/);
+  time.timers[0].callback();
+  await rejected;
+  assert.equal(kills.length, 1);
+  assert.equal(kills[0][1], 'SIGKILL');
+  assert.equal(time.timers.length, 1, 'a failed runner cannot start an execution timer');
+});
+
+test('a cleanup error reports both the initial timeout and the termination failure', { skip: process.platform === 'win32' }, async t => {
+  const kill = process.kill.bind(process);
+  const cleanupError = new Error('injected termination failure');
+  t.mock.method(process, 'kill', (pid, signal) => {
+    // Really reap this test's process, while reporting a synthetic cleanup error.
+    kill(pid, signal);
+    throw cleanupError;
+  });
+  const time = clock();
+  const result = runReaderContract(['-e', 'setInterval(() => {}, 1000)'], time);
+  const rejected = assert.rejects(result, error => {
+    assert.ok(error instanceof AggregateError);
+    assert.match(error.errors[0].message, /preparation exceeded 30000 ms/);
+    assert.equal(error.errors[1], cleanupError);
+    return true;
+  });
+  time.timers[0].callback();
+  await rejected;
+  assert.equal(time.timers[0].cleared, true);
 });
