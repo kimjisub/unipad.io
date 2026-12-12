@@ -450,6 +450,7 @@ test('a successful checked navigation makes no diagnostic queries or attachments
 });
 
 test.describe('a URL assertion after the checked action', () => {
+  test.describe.configure({ mode: 'serial' });
   let record: { renderer: { status: string; value: string }; lastObservedUrl: string } | undefined;
 
   test('the original URL mismatch remains a failure', async ({ page, checkedPage }, info) => {
@@ -457,17 +458,17 @@ test.describe('a URL assertion after the checked action', () => {
     record = undefined;
     const attach = info.attach.bind(info);
     info.attach = async (name, options) => {
-      if (name === 'navigation-failure') record = JSON.parse(options!.body!.toString());
       await attach(name, options);
+      if (name === 'navigation-failure') record = JSON.parse(options!.body!.toString());
     };
     await checkedPage.navigate(() => page.getByRole('link', { name: 'Leave', exact: true }).click());
     test.fail(true, 'Deliberate URL mismatch exercises fixture teardown; the original failure must remain.');
     await expect(page).toHaveURL('/wrong-destination');
   });
 
-  // Runs after checkedPage teardown. This assertion is independent of the expected
-  // failure above, so a missing or incorrect attachment fails the suite normally.
-  test.afterAll(() => {
+  // A passing test checks after checkedPage teardown. An afterAll failure would
+  // inherit the previous test's expected-failure status and could pass unnoticed.
+  test('the completed URL failure includes diagnostics', () => {
     expect(record, 'teardown attached the URL failure').toBeDefined();
     expect(record!.renderer.status).toBe('responded');
     expect(new URL(record!.renderer.value).pathname).toBe('/destination');
