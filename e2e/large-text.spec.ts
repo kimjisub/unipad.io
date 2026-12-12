@@ -432,15 +432,20 @@ for (const locale of ['ko', 'en']) {
       await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
       await useLargeText(page);
       await page.goto(`/${locale}`);
+      await expect(page.locator('html')).toHaveCSS('font-size', '32px');
       const hero = page.locator('#hero');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
       const clipped = await hero.locator('h1, h2, p, a').evaluateAll(elements => elements.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent));
       expect(clipped).toEqual([]);
-      for (const control of await hero.locator('a').all()) {
+      await info.attach('portrait-large-first-screen', { body: await page.screenshot(), contentType: 'image/png' });
+      for (const [index, control] of (await hero.locator('a').all()).entries()) {
         await control.scrollIntoViewIfNeeded();
         expect(await reachable(control)).toEqual({ inside: true, pressable: true });
+        // An element capture taller than the viewport resets Chromium's native font size.
+        // Capture each action in the unchanged viewport so the evidence keeps the tested size.
+        await info.attach(`portrait-large-action-${index}`, { body: await page.screenshot(), contentType: 'image/png' });
+        await expect(page.locator('html')).toHaveCSS('font-size', '32px');
       }
-      await info.attach('portrait-large-browser-text', { body: await hero.screenshot(), contentType: 'image/png' });
     });
   }
 }
