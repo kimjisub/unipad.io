@@ -126,8 +126,8 @@ test('plays a saved pack and quits to the list when external service responses s
   const heldUrls = () => held.map(route => route.request().url());
   // The configuration request is still unanswered after every step above.
   await expect.poll(() => heldUrls().some(url => new URL(url).hostname === 'firebaseremoteconfig.googleapis.com')).toBe(true);
-  // Store subscription waits for Remote Config initialization, so its transport need not have
-  // started while configuration is held. Keep any database contacts as diagnostics only.
+  // The database socket is accepted but never answers, so the store shows no count. Keep any
+  // database contacts as diagnostics only.
   await expect(page.getByRole('button', { name: /^Store/ })).toHaveText('Store');
   await testInfo.attach('held-requests', { body: JSON.stringify(heldUrls(), null, 2), contentType: 'application/json' });
   await testInfo.attach('database-requests', { body: JSON.stringify(database, null, 2), contentType: 'application/json' });
