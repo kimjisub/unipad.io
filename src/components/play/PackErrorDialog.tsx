@@ -19,6 +19,7 @@ export function PackErrorDialog({ issues, critical, onClose }: PackErrorDialogPr
     </div>
   </ProblemDialog>;
   const groups = new Map<string, PackIssue[]>();
+  const lineNumberWidth = issues.reduce((width, { line }) => Math.max(width, String(line ?? '').length), 3);
   for (const issue of issues) {
     const key = `${issue.file}:${issue.kind}`;
     const group = groups.get(key) ?? [];
@@ -33,7 +34,8 @@ export function PackErrorDialog({ issues, critical, onClose }: PackErrorDialogPr
       {[...groups].map(([key, group]) => <section key={key}>
         <h3 className="text-sm font-medium text-[#4B5260] mb-2 break-words">{t(`kind.${group[0].kind}`, { file: group[0].file })} · {group.length}</h3>
         <ul className="space-y-2">
-          {group.map((issue, index) => <li key={index} className="grid grid-cols-[3ch_minmax(0,1fr)] gap-3 font-mono text-sm items-start">
+          {group.map((issue, index) => <li key={index} className="grid gap-3 font-mono text-sm items-start"
+            style={{ gridTemplateColumns: `${lineNumberWidth}ch minmax(0,1fr)` }}>
             <span className="text-[#4B5260] text-right tabular-nums">{issue.line ?? '—'}</span>
             <span className="break-all whitespace-pre-wrap">{issue.content}</span>
           </li>)}

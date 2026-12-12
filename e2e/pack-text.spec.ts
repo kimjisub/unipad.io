@@ -143,7 +143,7 @@ for (const locale of ['en', 'ko']) for (const width of [390, 844]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 390 });
     await page.context().addCookies([{ name: 'NEXT_LOCALE', value: locale, url: baseURL }]);
     await openBasicWith(page, {
-      keySound: '\n1 1 1 tone.wav\n\n  1 x 1 tone.wav  \n1 2 1 missing.wav\n1 3 1 broken.wav',
+      keySound: '1 1 1 tone.wav\n' + '\n'.repeat(999) + '  1 x 1 tone.wav  \n1 2 1 missing.wav\n1 3 1 broken.wav',
       'sounds/broken.wav': 'not audio',
     });
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
@@ -168,8 +168,14 @@ for (const locale of ['en', 'ko']) for (const width of [390, 844]) {
     await menu.getByRole('button', { name: new RegExp(lines) }).click();
     const list = page.getByRole('dialog', { name: lines, exact: true });
     await expect(list.locator('h3')).toHaveText(ko ? ['keySound 형식이 다른 줄 · 1', '없는 소리 파일 · 1'] : ['keySound lines in wrong format · 1', 'Missing sound file · 1']);
-    await expect(list.getByRole('listitem')).toHaveText(['4  1 x 1 tone.wav  ', '51 2 1 missing.wav']);
-    await expect(list.locator('li > span:first-child')).toHaveText(['4', '5']);
+    await expect(list.locator('li > span:last-child')).toHaveText(['  1 x 1 tone.wav  ', '1 2 1 missing.wav']);
+    await expect(list.locator('li > span:first-child')).toHaveText(['1001', '1002']);
+    // Source line numbers must fit their own column, including four digits.
+    expect(await list.locator('li > span:first-child').evaluateAll(numbers => numbers.every(number => {
+      const range = document.createRange();
+      range.selectNodeContents(number);
+      return range.getBoundingClientRect().width <= number.getBoundingClientRect().width + 0.5;
+    }))).toBe(true);
     await expect(list.locator('h3').first()).toHaveCSS('color', 'rgb(75, 82, 96)');
     await expect(list.locator('li > span:first-child').first()).toHaveCSS('color', 'rgb(75, 82, 96)');
     const link = list.getByRole('link', { name: ko ? '유니팩 만드는 법' : 'How to make a UniPack' });
