@@ -16,13 +16,14 @@ import { StoreModal } from './StoreModal';
 import { SkinImage } from './SkinImage';
 import { LaunchpadSettingsModal } from './LaunchpadSettingsModal';
 import { PackErrorDialog } from './PackErrorDialog';
+import { ProblemMark } from './ProblemDialog';
 import { SoundLoadNotice } from './SoundLoadNotice';
 import { AudioStartNotice } from './AudioStartNotice';
 import { playMenuTitle } from './packTitle';
 import { PlayToast, type PlayToastAction, type PlayToastNotice } from './PlayToast';
 import { markPlayStarted, PLAY_OPEN_FAILED_ID, PLAY_OPEN_RETRY_ATTRIBUTE, PLAY_OPENING_ID } from './playOpenWatchdog';
 import { toastDurationMs } from './toastDuration';
-import { allSoundsFailed, type SoundLoadReport } from '@/lib/unipack/soundLoading';
+import { allSoundsFailed } from '@/lib/unipack/soundLoading';
 import { besidePadsWidth, fitPadUnit, padGroupOffsetX } from './padGroupOffset';
 import { describeStoreError } from './storeError';
 import {
@@ -101,6 +102,8 @@ const PRESSED_BESIDE_AUDIO_START = '[data-player-stage], [data-audio-start-notic
 
 export function PlayPage() {
   const t = useTranslations('play.player');
+  const tIssues = useTranslations('play.packIssues');
+  const tSound = useTranslations('play.soundLoad');
   const tToast = useTranslations('play.toast');
   const tCommon = useTranslations('play.common');
   const tStore = useTranslations('play.store');
@@ -240,7 +243,6 @@ export function PlayPage() {
     window.addEventListener('resize', read);
     return () => window.removeEventListener('resize', read);
   }, []);
-  const prevLoadedRef = useRef(false);
   const prevRecordingRef = useRef(false);
   const prevRecordingPackRef = useRef(state.unipack);
   const currentPackIdRef = useRef<string | null>(null);
@@ -258,8 +260,7 @@ export function PlayPage() {
   const packOpenRevisionRef = useRef(0);
   const fileImportRequestRef = useRef<object | null>(null);
   /** The stored pack a retry after failed sounds opens again. */
-  const retryPackIdRef = useRef<string | null>(null);
-  const [dismissedSoundReport, setDismissedSoundReport] = useState<SoundLoadReport | null>(null);
+  const [retryPackId, setRetryPackId] = useState<string | null>(null);
   const [soundDetailsOpen, setSoundDetailsOpen] = useState(false);
   // From here on the loading screen never turns into "couldn't open the player".
   useEffect(() => { markPlayStarted(); }, []);
@@ -449,12 +450,9 @@ export function PlayPage() {
     };
   }, [downloadingStoreCode]);
 
-  // A refused pack never becomes loaded, but its critical error still needs a visible reason.
+  // Partial warnings stay on the stage as a status, without interrupting the performance.
   useEffect(() => {
-    if ((state.criticalError || (state.loaded && !prevLoadedRef.current)) && state.errors.length > 0) {
-      setErrorDialogShown(true);
-    }
-    prevLoadedRef.current = state.loaded;
+    setErrorDialogShown(state.criticalError && state.errors.length > 0);
   }, [state.loaded, state.criticalError, state.errors]);
 
   const applyLastTheme = useCallback(async (isCurrent: () => boolean) => {
@@ -493,7 +491,7 @@ export function PlayPage() {
       // A footer read must not reopen a player the user quit or replaced while it waited.
       const isCurrent = fileImportRequestRef.current === request && revision === packOpenRevisionRef.current
         ? beginPackOpen() : () => false;
-      if (isCurrent()) retryPackIdRef.current = null;
+      if (isCurrent()) setRetryPackId(null);
       // Not a tap here: the import button's own tap already prepared the audio, and a dropped file has none.
       await prepareAudio(false);
       let buffer: ArrayBuffer;
@@ -537,7 +535,7 @@ export function PlayPage() {
           ledCount: parsed.ledCount,
         });
         // A retry reopens the imported pack from the library.
-        if (isCurrent()) retryPackIdRef.current = id;
+        if (isCurrent()) setRetryPackId(id);
         await refreshLists();
         if (!isCurrent() || opened !== true) return;
         currentPackIdRef.current = id;
@@ -586,7 +584,7 @@ export function PlayPage() {
   const handlePlay = useCallback(
     async (id: string, fromTap: boolean): Promise<boolean | null> => {
       const isCurrent = beginPackOpen();
-      retryPackIdRef.current = id;
+      setRetryPackId(id);
       try {
         await prepareAudio(fromTap);
         if (!isCurrent()) return null;
@@ -744,6 +742,7 @@ export function PlayPage() {
 
   const handleQuit = useCallback(() => {
     packOpenRevisionRef.current++;
+    setRetryPackId(null);
     setOptionPanelOpen(false);
     // A guide asked for again from the menu belongs to the pack that was open.
     setPadGuideReplay(false);
@@ -774,12 +773,14 @@ export function PlayPage() {
     prevRecordingPackRef.current = state.unipack;
   }, [state.loaded, state.recording, state.unipack, showToast, tToast]);
 
-  // The sound notice shows once per open: over the player when some sounds failed, over the pack list
-  // when all of them did and the pack did not open.
+  // A partial sound failure stays available from the status and menu until the pack is reopened.
   const soundReport = state.soundLoadReport;
   const soundLoadFailed = soundReport !== null && allSoundsFailed(soundReport);
-  const soundNoticeShown = soundReport !== null && soundReport !== dismissedSoundReport && !state.loading
+  const soundNoticeShown = soundReport !== null && !state.loading
     && (state.loaded || soundLoadFailed);
+  const packProblemLabel = state.errors.length > 0 ? tIssues('title', { count: state.errors.length }) : '';
+  const soundProblemLabel = soundNoticeShown ? tSound('title', { count: soundReport.failures.length }) : '';
+  const problemLabel = [packProblemLabel, soundProblemLabel].filter(Boolean).join(', ');
 
   // Dialogs over the player own the keyboard: only Escape (to close them) reaches the player.
   const dialogOpen = launchpadSettingsOpen || (errorDialogShown && state.errors.length > 0) || pendingShareItem !== null
@@ -801,7 +802,7 @@ export function PlayPage() {
   // sound notice and the audio start notice come first, and the outline waits for them. It stands over
   // the pads and takes no room of its own, so the pads never move when it comes or goes.
   const firstPadGuideShown = firstPadGuideActive && !state.loading && !optionPanelOpen
-    && !state.hideUI && !dialogOpen && !soundNoticeShown && !audioStartShown && !soundLoadFailed;
+    && !state.hideUI && !dialogOpen && !audioStartShown && !soundLoadFailed;
   const firstPad = firstPadGuideShown ? firstPadTarget : null;
   const firstPadGuideRef = useRef({ shown: false });
   useEffect(() => {
@@ -868,7 +869,8 @@ export function PlayPage() {
       (document.activeElement as HTMLElement)?.blur?.();
       if (soundNoticeShown && soundDetailsOpen) {
         setSoundDetailsOpen(false);
-        setDismissedSoundReport(soundReport);
+      } else if (soundLoadFailed) {
+        return;
       } else if (errorDialogShown) {
         if (!state.criticalError) setErrorDialogShown(false);
       } else if (launchpadSettingsOpen) {
@@ -1347,12 +1349,12 @@ export function PlayPage() {
 
   const dismissSoundNotice = () => {
     setSoundDetailsOpen(false);
-    setDismissedSoundReport(soundReport);
   };
   const soundNotice = soundNoticeShown && (
     <SoundLoadNotice
       report={soundReport}
       failed={soundLoadFailed}
+      canRetry={retryPackId !== null}
       detailsOpen={soundDetailsOpen}
       onDetailsOpenChange={setSoundDetailsOpen}
       onClose={() => {
@@ -1360,10 +1362,9 @@ export function PlayPage() {
         if (soundLoadFailed) handleQuit();
       }}
       onRetry={() => {
+        if (!retryPackId) return;
         dismissSoundNotice();
-        const id = retryPackIdRef.current;
-        if (id) void handlePlay(id, true);
-        else handleQuit();
+        void handlePlay(retryPackId, true);
       }}
     />
   );
@@ -1371,7 +1372,7 @@ export function PlayPage() {
   // The same error dialog is needed when an import fails before the player is mounted.
   const errorDialog = errorDialogShown && state.errors.length > 0 && (
     <PackErrorDialog
-      errors={state.errors}
+      issues={state.unipack?.issues ?? []}
       critical={state.criticalError}
       onClose={() => {
         setErrorDialogShown(false);
@@ -1791,7 +1792,7 @@ export function PlayPage() {
       <h1 ref={playerTitleRef} tabIndex={-1} className="sr-only">{playMenuTitle(unipack.info.title)}</h1>
 
       {/* Top-left status indicators (minimal, Android-like) */}
-      <div className="absolute top-0 left-0 z-30 px-3 pt-2 pointer-events-none">
+      <div className={`absolute top-0 left-0 px-3 pt-2 pointer-events-none ${problemLabel && !dialogOpen && !optionPanelOpen ? 'z-30 max-[599px]:portrait:z-[100]' : 'z-30'}`}>
         <div className="flex items-center gap-2 pointer-events-auto">
           {state.midiConnected && (
             <button
@@ -1814,16 +1815,15 @@ export function PlayPage() {
               {t('rec')}
             </span>
           )}
-          {state.errors.length > 0 && (
-            <button
-              className="flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] text-yellow-400 bg-yellow-500/15 hover:bg-yellow-500/25 transition-colors backdrop-blur-md"
-              onClick={() => setErrorDialogShown(true)}
-              aria-label={t('warnings', { count: state.errors.length })}
-            >
-              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" />
-              </svg>
-              {state.errors.length}
+          {(state.errors.length > 0 || soundNoticeShown) && (
+            <button className="min-w-11 min-h-11 flex items-center justify-center rounded-lg hover:bg-white/10"
+              onClick={() => {
+                if (state.errors.length > 0 && soundNoticeShown) setOptionPanelOpen(true);
+                else if (state.errors.length > 0) setErrorDialogShown(true);
+                else setSoundDetailsOpen(true);
+              }}
+              aria-label={problemLabel} data-pack-problems>
+              <ProblemMark />
             </button>
           )}
         </div>
@@ -1846,6 +1846,7 @@ export function PlayPage() {
         >
           <ControlPanel
             panelBgColor="rgba(0,0,0,0.35)"
+            problemLabel={problemLabel || undefined}
             squareButton={unipack.info.squareButton}
             keyLedExist={unipack.keyLedExist}
             feedbackLight={state.feedbackLight}
@@ -2053,6 +2054,16 @@ export function PlayPage() {
       {/* Option Panel (Android: slide-in from right) */}
       <OptionPanel
         visible={optionPanelOpen}
+        problemActions={<>
+          {state.errors.length > 0 && <button className="w-full min-h-12 flex items-center gap-3 px-6 py-3 text-left text-sm text-panel-ink hover:bg-panel-ink/[0.04]"
+            onClick={() => { setOptionPanelOpen(false); setErrorDialogShown(true); }}>
+            <ProblemMark /><span className="flex-1">{packProblemLabel}</span><span aria-hidden="true">→</span>
+          </button>}
+          {soundNoticeShown && <button className="w-full min-h-12 flex items-center gap-3 px-6 py-3 text-left text-sm text-panel-ink hover:bg-panel-ink/[0.04]"
+            onClick={() => { setOptionPanelOpen(false); setSoundDetailsOpen(true); }}>
+            <ProblemMark /><span className="flex-1">{soundProblemLabel}</span><span aria-hidden="true">→</span>
+          </button>}
+        </>}
         unipackInfo={unipack.info}
         keyLedExist={unipack.keyLedExist}
         autoPlayExists={unipack.autoPlayExist}
@@ -2132,13 +2143,13 @@ export function PlayPage() {
 
       <PlayToast notice={toast} rightInset={optionPanelOpen ? OPTION_PANEL_WIDTH_PX : 0} />
 
-      {/* Portrait orientation hint (below 600px, the phone width class; tablets play in portrait) */}
-      <div className="fixed inset-0 z-[90] bg-black/90 flex-col items-center justify-center gap-4 text-white hidden max-[599px]:portrait:flex">
+      {/* Problem status opens above the rotate hint; its lists and menu replace the hint. */}
+      {!dialogOpen && !optionPanelOpen && <div className="fixed inset-0 z-[90] bg-black/90 flex-col items-center justify-center gap-4 text-white hidden max-[599px]:portrait:flex">
         <svg className="w-12 h-12 text-white/60 animate-[spin_2s_ease-in-out_infinite]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
         </svg>
         <p ref={rotateHintRef} tabIndex={-1} className="text-sm text-white/70">{t('rotateToLandscape')}</p>
-      </div>
+      </div>}
 
       {/* Binary document types enable unregistered .uni files on iPadOS without a media-source menu; archive bytes are validated on import. */}
       <input ref={fileInputRef} type="file" accept=".zip,.uni,application/zip,application/octet-stream" data-unipack-import="" className="hidden" onChange={handleFileInput} />
