@@ -100,4 +100,6 @@ export interface UniPackData {
   soundCount: number;
   ledCount: number;
   errors: string[];
+  /** Source locations for the player; diagnostic strings remain in errors. */
+  issues?: import('./packIssues').PackIssue[];
 }

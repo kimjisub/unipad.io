@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { attachLogsSince, firefoxLogsEnabled, logOffsets, withFirefoxLogs } from './firefox-logs';
 import { prepareStartupCache, withStartupCache } from './firefox-startup-cache';
+import { navigationDiagnostics } from './navigation-diagnostics';
 
 export interface BrowserProbe {
   audio: {
@@ -156,8 +157,23 @@ export const test = base.extend<{ checkedPage: PageErrors; firefoxLogsOnFailure:
     await use();
     if (firefoxLogDir && since && info.status !== info.expectedStatus) await attachLogsSince(info, firefoxLogDir, since);
   }, { auto: true }],
-  checkedPage: [async ({ page, context, baseURL }, use) => {
+  checkedPage: [async ({ page, context, baseURL }, provide, info) => {
     const collected = collectPageErrors(page);
+    const diagnostics = navigationDiagnostics(page, info);
+    const navigate = collected.navigate;
+    let navigating = false;
+    collected.navigate = async (action, options) => {
+      diagnostics.begin();
+      navigating = true;
+      try {
+        return await navigate(action, options);
+      } catch (error) {
+        await diagnostics.attachFailure(error);
+        throw error;
+      } finally {
+        navigating = false;
+      }
+    };
     // Firebase analytics receives inert local responses so its installation
     // promise does not reject when networking is blocked. No requests leave CI.
     await context.route('**/*', route => {
@@ -172,7 +188,15 @@ export const test = base.extend<{ checkedPage: PageErrors; firefoxLogsOnFailure:
     });
     await context.routeWebSocket(/.*/, socket => socket.close());
     await installBrowserProbe(page);
-    await use(collected);
+    try {
+      await provide(collected);
+    } finally {
+      // URL assertions live after navigate() at existing call sites. Diagnose their
+      // original failure at teardown, without changing their wait or retry policy.
+      const urlFailure = info.errors.find(error => error.message?.includes('toHaveURL'));
+      if (urlFailure || navigating) await diagnostics.attachFailure(urlFailure?.message ?? 'Navigation did not complete before the test ended');
+      diagnostics.dispose();
+    }
     expect(collected.errors, 'uncaught browser errors').toEqual([]);
   }, { auto: true }],
 });
@@ -238,11 +262,23 @@ export async function expectSavedPlaybackPack(page: Page) {
   // rather than starting a separate, shorter URL deadline as soon as the pads appear.
   let lastUrl = page.url();
   await expect.poll(async () => {
-    const state = await page.evaluate(() => ({
-      url: location.href,
-      pads: document.querySelectorAll('[data-pad]').length,
-      saved: Boolean(new URL(location.href).searchParams.get('pack')),
-    }));
+    const state = await page.evaluate(async () => {
+      const pack = new URL(location.href).searchParams.get('pack');
+      let remembered: string | null = null;
+      if (pack) remembered = await new Promise<string | null>((resolve, reject) => {
+        const open = indexedDB.open('unipad');
+        open.onupgradeneeded = () => open.transaction!.abort();
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction('settings');
+          const read = tx.objectStore('settings').get('lastUniPackId');
+          tx.oncomplete = () => { db.close(); resolve(read.result?.value ?? null); };
+          tx.onabort = () => { db.close(); reject(tx.error); };
+        };
+      });
+      return { url: location.href, pads: document.querySelectorAll('[data-pad]').length, saved: pack !== null && remembered === pack };
+    });
     lastUrl = state.url;
     return { pads: state.pads, saved: state.saved };
   }, { timeout: stateTimeout }).toEqual({ pads: 64, saved: true }).catch(error => {

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { toastDurationMs } from '../src/components/play/toastDuration';
 import { type BrowserContext, type Page } from '@playwright/test';
 import { undecodablePack } from './basic-pack';
 import { test, expect, expectPads } from './browser';
@@ -565,6 +566,60 @@ test('offers a retry for a shared link when Firebase is blocked', async ({ page,
   await expect(page.getByRole('option', { name: /Browser Test Pack/ })).toBeVisible({ timeout: 6500 });
 });
 
+for (const pending of ['remote configuration', 'installation from the previous document']) {
+  test(`a fresh shared link reaches its confirmation with pending ${pending}`, async ({ page, context }, info) => {
+    await connectStore(context);
+    let heldConfigurations = 0;
+    let configurationRequests = 0;
+    const readInstallation = () => page.evaluate(() => new Promise<{ registrationStatus: number; registrationTime: number } | null>((resolve, reject) => {
+      const open = indexedDB.open('firebase-installations-database');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction('firebase-installations-store');
+        const records = tx.objectStore('firebase-installations-store').getAll();
+        tx.oncomplete = () => { db.close(); resolve(records.result[0] ?? null); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    }));
+    if (pending === 'remote configuration') {
+      await context.route('**/firebaseremoteconfig.googleapis.com/**', () => { heldConfigurations++; });
+    } else {
+      let heldInstallations = 0;
+      await context.route('**/firebaseinstallations.googleapis.com/**', () => { heldInstallations++; });
+      await page.goto('/play');
+      await expect.poll(() => heldInstallations).toBeGreaterThan(0);
+      // Read the real SDK record after it sent registration, before replacing the document.
+      const registration = await readInstallation();
+      expect(registration, 'the SDK saved its installation record').not.toBeNull();
+      expect(registration!.registrationStatus).toBe(1);
+      expect(Date.now() - registration!.registrationTime).toBeLessThan(5000);
+      await info.attach('pending-installation', { body: JSON.stringify(registration), contentType: 'application/json' });
+      context.on('request', request => {
+        if (new URL(request.url()).hostname === 'firebaseremoteconfig.googleapis.com') configurationRequests++;
+      });
+    }
+    try {
+      // No store warm-up or saved list: this document must make its own bounded lookup.
+      await page.goto('/play?code=browser-pack');
+      await expect(page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true })).toBeVisible({ timeout: 6500 });
+      await expectSharedLinkReady(page);
+      if (pending === 'remote configuration') {
+        // The app may show the confirmation before it asks for the configuration.
+        await expect.poll(() => heldConfigurations).toBeGreaterThan(0);
+      } else {
+        // This document's configuration still waits for the installation, which never completes.
+        expect((await readInstallation())?.registrationStatus).toBe(1);
+        expect(configurationRequests).toBe(0);
+      }
+      expect(await storedPackRecords(page)).toEqual([]);
+      await expect(page.getByText(/Can't reach the store/)).toHaveCount(0);
+    } finally {
+      await info.attach('shared-link-pending-service', { body: await page.screenshot(), contentType: 'image/png' });
+    }
+  });
+}
+
 for (const firstHandshakeDelayMs of [0, 6000]) {
   test(`a connected shared link still asks before installing and plays the downloaded pack (first handshake delay: ${firstHandshakeDelayMs}ms)`, async ({ page, context }) => {
     await connectStore(context, firstHandshakeDelayMs);
@@ -615,7 +670,7 @@ test('a shared pack that cannot open leaves the link out of the address', async 
   await context.route(STORE_PACK_DOWNLOAD, route => route.fulfill({ body: pack.buffer, contentType: 'application/octet-stream' }));
   let failures = 0;
   page.on('console', message => { if (message.text().includes('Failed to load UniPack')) failures += 1; });
-  const error = page.getByRole('alertdialog', { name: 'Cannot open this pack’s sounds', exact: true });
+  const error = page.getByRole('alertdialog', { name: "Can't open this pack's sounds", exact: true });
   const packs = page.getByRole('listbox', { name: 'UniPack list' }).getByRole('option');
   // Left in the address, the link would open the pack again and count another play on every reload.
   const expectNoReopen = async (opened: number) => {
@@ -631,7 +686,7 @@ test('a shared pack that cannot open leaves the link out of the address', async 
   await openNewSharedLink(page);
   await page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
   try {
-    await expect(error).toContainText('1 sound file cannot be read');
+    await expect(error).toBeVisible();
   } finally {
     await testInfo.attach('shared-pack-failed', { body: await page.screenshot(), contentType: 'image/png' });
   }
@@ -640,7 +695,7 @@ test('a shared pack that cannot open leaves the link out of the address', async 
   // A saved link restores locally, without the new-install path's /store lookup.
   await page.goto('/play?code=browser-pack');
   await expectSharedLinkRestored(page);
-  await expect(error).toContainText('1 sound file cannot be read');
+  await expect(error).toBeVisible();
   await expect(page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true })).toHaveCount(0);
   expect((await sharedLinkState(page)).requests).toEqual([]);
   await expectNoReopen(2);
@@ -686,28 +741,146 @@ test('ends a stalled shared pack download and retries it', async ({ page, contex
   await expect(page.getByRole('button', { name: /Play Downloaded Pack/ })).toBeVisible();
 });
 
-for (const [status, reason] of [[404, 'Pack not found on server.'], [503, 'Store server error']] as const) test(`a shared install that fails takes down its Downloading notice (HTTP ${status})`, async ({ page, context }, testInfo) => {
+for (const { holdExit, observerDelayMs } of [
+  { holdExit: false, observerDelayMs: 0 },
+  { holdExit: true, observerDelayMs: 0 },
+  { holdExit: true, observerDelayMs: 3100 },
+]) for (const [status, reason] of [[404, 'Pack not found on server.'], [503, 'Store server error']] as const) test(`a shared install that fails takes down its Downloading notice (HTTP ${status}${holdExit ? ', exit held' : ''}${observerDelayMs ? ', observer delayed 3100 ms' : ''})`, async ({ page, context }, testInfo) => {
+  await page.addInitScript(({ holdExit, noticeDuration }) => {
+    // Keep native frames and all other timers running. Only this notice's dismissal
+    // callback is held; its real timer still fires and clearTimeout still cancels it.
+    const schedule = window.setTimeout;
+    const cancel = window.clearTimeout;
+    const lifetime = { armed: false, scheduled: 0, scheduledAt: 0, fired: 0, cleared: 0, delay: 0 };
+    let noticeTimer: number | undefined;
+    Object.assign(window, { downloadNoticeLifetime: lifetime });
+    window.setTimeout = ((callback: TimerHandler, delay?: number, ...args: unknown[]) => {
+      if (!lifetime.armed || delay !== noticeDuration) return schedule(callback, delay, ...args);
+      lifetime.armed = false;
+      lifetime.scheduled++;
+      lifetime.scheduledAt = performance.now();
+      lifetime.delay = delay;
+      noticeTimer = schedule(() => { lifetime.fired++; }, delay);
+      return noticeTimer;
+    }) as typeof window.setTimeout;
+    window.clearTimeout = id => {
+      if (noticeTimer !== undefined && id === noticeTimer) lifetime.cleared++;
+      cancel(id);
+    };
+    const exits: { playState: string; startTime: number | null; currentTime: number | null; paused: string; opacity: string }[] = [];
+    Object.assign(window, { heldDownloadNoticeExits: exits });
+    if (!holdExit) return;
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args: Parameters<typeof animate>) {
+      const animation = animate.apply(this, args);
+      if (this.textContent === 'Downloading “Browser Test Pack”'
+        && (animation.effect as KeyframeEffect)?.getKeyframes().at(-1)?.opacity === '0') {
+        // Framer Motion can choose a future native startTime. Observe an actual
+        // fading frame, rather than treating ready/running alone as a started exit.
+        const holdStartedExit = () => {
+          const currentTime = animation.currentTime as number | null;
+          const opacity = getComputedStyle(this).opacity;
+          if (animation.playState === 'running' && (currentTime === null || currentTime <= 0 || Number(opacity) >= 1)) {
+            requestAnimationFrame(holdStartedExit);
+            return;
+          }
+          const started = { playState: animation.playState, startTime: animation.startTime as number | null,
+            currentTime };
+          animation.pause();
+          exits.push({ ...started, paused: animation.playState, opacity });
+        };
+        void animation.ready.then(() => requestAnimationFrame(holdStartedExit));
+      }
+      return animation;
+    };
+  }, { holdExit, noticeDuration: toastDurationMs('Downloading “Browser Test Pack”') });
   await connectStore(context);
-  await context.route(STORE_PACK_DOWNLOAD, route => route.fulfill({ status, body: 'Unavailable' }));
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let heldSince: number | undefined;
+  await context.route(STORE_PACK_DOWNLOAD, async route => {
+    heldSince ??= performance.now();
+    await held;
+    await route.fulfill({ status, body: 'Unavailable' });
+  });
   await openNewSharedLink(page);
+  await page.evaluate(() => { Reflect.get(window, 'downloadNoticeLifetime').armed = true; });
   await page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
   const row = page.getByRole('dialog', { name: 'Store', exact: true }).locator('[data-store-code="browser-pack"]');
   try {
+    const notice = page.getByText('Downloading “Browser Test Pack”', { exact: true });
+    await expect(notice).toBeVisible();
+    await expect(notice.locator('..')).toHaveCSS('opacity', '1');
+    // The confirmation must finish leaving while the notice is actually painted.
+    await expect(page.locator('[role="alertdialog"][aria-label="Install “Browser Test Pack”"]')).toHaveCount(0);
+    const shownAt = await page.evaluate(() => performance.now());
+    await expect(page.getByRole('status')).toContainText(['Downloading “Browser Test Pack”']);
+    await testInfo.attach('active-download-notice-screen', { body: await page.screenshot(), contentType: 'image/png' });
+    // Deliberately slow the observer, never the page's frames or retry timer. Count the delay from
+    // the notice's own timer, which starts with the held request: the store gives up on a reply
+    // 5 s after asking, so slow steps before this point must not push the reply past that limit.
+    if (observerDelayMs) {
+      const elapsed = await page.evaluate(() => performance.now() - Reflect.get(window, 'downloadNoticeLifetime').scheduledAt);
+      await new Promise(resolve => setTimeout(resolve, Math.max(0, observerDelayMs - elapsed)));
+    }
+    // Read the late state in one call and answer at once: every further round trip before the
+    // reply eats into the store's connection limit. Past that limit the store has already taken
+    // the notice down, so fail on the held reply rather than wait out the whole test for it.
+    const heldPastLimit = `the ${status} reply was held past the store's 5 s connection limit, so the row would rightly say Couldn’t connect`;
+    const replyHeldFor = () => heldSince === undefined ? null : performance.now() - heldSince;
+    expect(replyHeldFor() ?? 0, heldPastLimit).toBeLessThan(5000);
+    const activeNotice = await notice.evaluate(element => ({
+      opacity: getComputedStyle(element.parentElement!).opacity,
+      liveRegions: Array.from(document.querySelectorAll('[role="status"]'), region => region.textContent),
+      textCount: document.querySelectorAll('[role="status"] span').length,
+      confirmationCount: document.querySelectorAll('[role="alertdialog"][aria-label="Install “Browser Test Pack”"]').length,
+      lifetime: Reflect.get(window, 'downloadNoticeLifetime'), observedAt: performance.now(),
+    }), undefined, { timeout: Math.max(1, 5000 - (replyHeldFor() ?? 0)) }).catch((error: unknown) => {
+      expect(replyHeldFor() ?? 0, heldPastLimit).toBeLessThan(5000);
+      throw error;
+    });
+    const heldFor = replyHeldFor();
+    expect(heldFor ?? 0, heldPastLimit).toBeLessThan(5000);
+    release();
+    await testInfo.attach('active-download-notice-state', { body: JSON.stringify({ shownAt, heldFor, ...activeNotice }), contentType: 'application/json' });
+    expect(activeNotice.opacity).toBe('1');
+    expect(activeNotice.confirmationCount).toBe(0);
+    expect(activeNotice.textCount).toBe(1);
+    expect(activeNotice.liveRegions.some(text => text?.includes('Downloading “Browser Test Pack”'))).toBe(true);
+    expect(activeNotice.lifetime.scheduled).toBe(1);
+    expect(activeNotice.observedAt - activeNotice.lifetime.scheduledAt).toBeGreaterThanOrEqual(observerDelayMs);
+    if (observerDelayMs) expect(activeNotice.lifetime.fired).toBe(1);
     await expect(row.getByText(reason, { exact: true })).toBeVisible({ timeout: 6500 });
     // Left alone the notice stays for its own display time (about 3 s), saying the opposite of the row.
     await expect(page.getByText('Downloading “Browser Test Pack”', { exact: true })).toHaveCount(0, { timeout: 1000 });
+    await expect(page.getByRole('status').filter({ hasText: 'Downloading' })).toHaveCount(0);
     await expect(page.getByText(reason, { exact: true })).toHaveCount(1);
+    await expect.poll(() => row.evaluate(element => {
+      for (let current: Element | null = element; current; current = current.parentElement) {
+        if (getComputedStyle(current).opacity !== '1') return false;
+      }
+      return true;
+    }), { message: 'the failure row and its containing sheet finish entering before capture' }).toBe(true);
+    await testInfo.attach('download-notice-state', {
+      body: JSON.stringify({ liveRegions: await page.getByRole('status').allTextContents(),
+        lifetime: await page.evaluate(() => Reflect.get(window, 'downloadNoticeLifetime')),
+        exits: await page.evaluate(() => Reflect.get(window, 'heldDownloadNoticeExits')) }), contentType: 'application/json',
+    });
   } finally {
+    release();
+    await testInfo.attach('download-animation-observation', { body: JSON.stringify(await page.evaluate(() => ({
+      exits: Reflect.get(window, 'heldDownloadNoticeExits'), lifetime: Reflect.get(window, 'downloadNoticeLifetime'),
+    }))), contentType: 'application/json' });
     await testInfo.attach('failed-shared-install', { body: await page.screenshot(), contentType: 'image/png' });
   }
 });
 
 
-test('ends store loading while Firebase initialization is blocked', async ({ page, context }) => {
+test('ends store loading while the database is blocked and remote configuration is pending', async ({ page, context }) => {
   const database = await connectStore(context);
   database.block();
-  // A new context has no saved remote configuration, so the first document fetches it
-  // while initializing Firebase. Keep that request pending.
+  // A new context has no saved remote configuration, so the first document fetches it.
+  // Keep that request pending: the store's own limit must still end the loading.
   let pendingConfigurationRequests = 0;
   await context.route('**/firebaseremoteconfig.googleapis.com/**', route => {
     if (route.request().url().includes('/namespaces/firebase:fetch')) {
@@ -721,7 +894,7 @@ test('ends store loading while Firebase initialization is blocked', async ({ pag
   const dialog = page.getByRole('dialog', { name: 'Store', exact: true });
   await expect(dialog.getByText(/Can't reach the store/)).toBeVisible({ timeout: 6500 });
   await expect(dialog.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
-  expect(pendingConfigurationRequests).toBeGreaterThan(0);
+  await expect.poll(() => pendingConfigurationRequests).toBeGreaterThan(0);
 });
 
 

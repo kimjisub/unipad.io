@@ -5,6 +5,12 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { logEvent } from 'firebase/analytics';
 import { initFirebaseServices } from '@/lib/firebase';
 
+/** Analytics keeps its start after Remote Config activation, as before the store stopped waiting for it. */
+const initAnalyticsServices = () => initFirebaseServices().then(async (services) => {
+  await services?.remoteConfigActivation;
+  return services;
+});
+
 export function FirebaseAnalytics() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -13,7 +19,7 @@ export function FirebaseAnalytics() {
     let detached = false;
     let cleanup: (() => void) | null = null;
 
-    initFirebaseServices().then((services) => {
+    initAnalyticsServices().then((services) => {
       if (detached || !services?.analytics) return;
 
       const analytics = services.analytics;
@@ -55,7 +61,7 @@ export function FirebaseAnalytics() {
   }, []);
 
   useEffect(() => {
-    initFirebaseServices().then((services) => {
+    initAnalyticsServices().then((services) => {
       if (!services?.analytics) return;
 
       const query = searchParams.toString();
