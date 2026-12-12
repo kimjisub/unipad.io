@@ -344,7 +344,7 @@ for (const locale of ['en', 'ko']) {
         const settled = current === previous;
         previous = current;
         return settled;
-      }, { intervals: [500] }).toBe(true);
+      }, { intervals: [1500] }).toBe(true);
     };
     // Compare positions on separate scroll-processing cycles, including after focus.
     // Two quick reads can match before Chromium finishes a native keyboard scroll.
