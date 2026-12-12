@@ -8,8 +8,6 @@ import { pad } from './touch';
 // Which sounds a pack loads is decided by reading each file before decoding it, under limits shared
 // with the Android and iOS apps. What did not load is told once, by cause, with each file on request.
 
-const messages = (locale: string) => JSON.parse(readFileSync(resolve(`src/i18n/messages/${locale}.json`), 'utf8')).play.soundLoad;
-
 /** 8-bit mono PCM whose samples, and so its last byte, all equal `mark`. */
 function wave(rate: number, frames: number, mark: number): Uint8Array {
   const b = Buffer.alloc(44 + frames, mark);
@@ -56,124 +54,143 @@ const everyCause = async () => ({
   'sounds/tone.wav': await basicTone(),
 });
 
-const notice = (page: Page) => page.getByRole('status').filter({ has: page.getByRole('button', { name: 'Details' }) });
-const failure = (page: Page) => page.getByRole('alertdialog', { name: 'Cannot open this pack’s sounds', exact: true });
-const details = (page: Page) => page.getByRole('dialog', { name: 'Details', exact: true });
+const status = (page: Page) => page.getByRole('button', { name: "4 sounds didn't load", exact: true });
+const details = (page: Page) => page.getByRole('dialog', { name: "4 sounds didn't load", exact: true });
 
-test('some sounds left out or failed: the pack plays the rest and tells each cause once', async ({ page }, info) => {
+async function captureProblem(page: Page, info: import('@playwright/test').TestInfo, name: string) {
+  await info.attach(name, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+  const measured = await page.locator('[role="dialog"], [role="alertdialog"]').evaluateAll(panels => panels.map(panel => ({
+    title: panel.getAttribute('aria-label'), paragraphs: panel.querySelectorAll('p').length,
+    headings: [...panel.querySelectorAll('h2,h3')].map(node => node.textContent),
+    controls: [...panel.querySelectorAll('button,a')].map(node => ({ text: node.textContent, name: node.getAttribute('aria-label'), height: node.getBoundingClientRect().height })),
+    overflow: panel.scrollWidth > panel.clientWidth,
+  })));
+  for (const panel of measured) {
+    expect(panel.paragraphs).toBe(0);
+    expect(panel.overflow).toBe(false);
+    for (const control of panel.controls) expect(control.height).toBeGreaterThanOrEqual(44);
+  }
+  await info.attach(`${name}-measurements`, { body: JSON.stringify(measured), contentType: 'application/json' });
+}
+
+test('some sounds fail: the remaining pads play with one status and grouped file names', async ({ page }, info) => {
   await injectDecodeFailures(page);
-  // Files are read on a worker, so a long one cannot freeze the page; reading in place is only a fallback.
   const workers: string[] = [];
   const inPlace: string[] = [];
   page.on('worker', worker => workers.push(worker.url()));
   page.on('console', message => { if (message.text().includes('Reading sound files on the page')) inPlace.push(message.text()); });
   await openBasicWith(page, await everyCause(), ['keyLED', 'autoPlay']);
-  await expect(notice(page).locator('p')).toHaveText([
-    '1 sound is too long or large and will not play',
-    '1 sound file cannot be read',
-    '1 sound cannot be played',
-    'Device memory is low. 1 sound could not be loaded. Close other apps and reopen the pack.',
-  ]);
-  await info.attach('partial-notice', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+  await expect(status(page)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await info.attach('partial-status', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
   expect(workers.length, 'the files were read on a worker').toBe(1);
   expect(inPlace).toEqual([]);
-  // Only the admitted files reached the decoder, and the one that decoded is the only one that plays.
   await expect.poll(() => page.evaluate(() => window.browserProbe.audio.decoded)).toEqual([0.1]);
   for (const silent of ['0,0', '1,0', '2,0', '3,0']) {
-    await pad(page, silent).hover();
-    await page.mouse.down();
-    await page.mouse.up();
+    await pad(page, silent).click();
   }
   await page.waitForTimeout(200);
   expect(await page.evaluate(() => window.browserProbe.audio.starts.length)).toBe(0);
-  await pad(page, '4,0').hover();
-  await page.mouse.down();
-  await page.mouse.up();
+  await pad(page, '4,0').click();
   await expect.poll(() => page.evaluate(() => window.browserProbe.audio.starts.length)).toBe(1);
-
-  await notice(page).getByRole('button', { name: 'Details' }).click();
-  await expect(details(page).getByRole('listitem')).toHaveText([
-    'long.wavToo long or too large',
-    'broken.wavFile cannot be read',
-    'refused.wavSound cannot be played',
-    'large.wavInsufficient device memory',
+  await status(page).click();
+  await expect(details(page).locator('h3')).toHaveText([
+    'Too long or too large · 1', "Can't be read · 1", "Can't be played · 1", 'Not enough memory · 1',
   ]);
-  await info.attach('partial-details', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
-  await details(page).getByRole('button', { name: 'Close' }).click();
-  // Closing the list goes back to playing; the notice is not shown again for this open.
+  await expect(details(page).getByRole('listitem')).toHaveText(['long.wav', 'broken.wav', 'refused.wav', 'large.wav']);
+  await captureProblem(page, info, 'partial-details');
+  // The list traps focus, blocks pad shortcuts, and returns to the same persistent status.
+  await page.keyboard.press('Tab');
+  await expect(details(page).getByRole('button', { name: 'Back', exact: true })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(details(page).getByRole('button', { name: 'Try again', exact: true })).toBeFocused();
+  await page.keyboard.press('KeyQ');
+  expect(await page.evaluate(() => window.browserProbe.audio.starts.length)).toBe(1);
+  await page.keyboard.press('Escape');
   await expect(details(page)).toHaveCount(0);
-  await expect(notice(page)).toHaveCount(0);
-  await expectPads(page);
+  await expect(status(page)).toBeFocused();
+  const openMenu = page.getByRole('button', { name: 'Open menu', exact: true });
+  await expect(openMenu).toHaveAccessibleDescription("4 sounds didn't load");
+  await openMenu.click();
+  const menu = page.getByRole('dialog', { name: 'Menu', exact: true });
+  await menu.getByRole('button', { name: /4 sounds didn't load/ }).click();
+  await expect(details(page)).toBeVisible();
+  await details(page).getByRole('button', { name: 'Try again', exact: true }).click();
+  const confirmation = page.getByRole('dialog', { name: 'Try again', exact: true });
+  await expect(confirmation).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.browserProbe.audio.decoded)).toEqual([0.1]);
+  await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(details(page)).toBeVisible();
+  await details(page).getByRole('button', { name: 'Try again', exact: true }).click();
+  await confirmation.getByRole('button', { name: 'Load again', exact: true }).click();
+  await expect(details(page)).toHaveCount(0);
+  await expect(status(page)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.browserProbe.audio.decoded)).toEqual([0.1, 0.1]);
 });
 
-test('the Korean notice and file list use the approved wording', async ({ page, baseURL }, info) => {
-  await page.context().addCookies([{ name: 'NEXT_LOCALE', value: 'ko', url: baseURL }]);
-  await injectDecodeFailures(page);
-  await openBasicWith(page, await everyCause(), ['keyLED', 'autoPlay']);
-  const ko = messages('ko');
-  const status = page.getByRole('status').filter({ has: page.getByRole('button', { name: ko.details }) });
-  await expect(status.locator('p')).toHaveText([
-    '너무 길거나 큰 소리 1개는 재생하지 않습니다',
-    '소리 1개의 파일을 읽을 수 없습니다',
-    '소리 1개를 재생할 수 없습니다',
-    '기기 메모리가 부족해 소리 1개를 불러오지 못했습니다. 다른 앱을 닫고 팩을 다시 열어 보세요',
-  ]);
-  await info.attach('ko-partial-notice', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
-  await status.getByRole('button', { name: '자세히 보기' }).click();
-  const list = page.getByRole('dialog', { name: '자세히 보기', exact: true });
-  await expect(list.getByRole('listitem')).toHaveText([
-    'long.wav너무 길거나 큰 소리', 'broken.wav파일을 읽을 수 없습니다', 'refused.wav재생할 수 없습니다', 'large.wav기기 메모리 부족',
-  ]);
-  await info.attach('ko-partial-details', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
-  await list.getByRole('button', { name: '닫기' }).click();
-  await expect(list).toHaveCount(0);
-});
-
-test('a pack whose sounds all fail stays out of the player with details, retry and the pack list', async ({ page }, info) => {
-  await injectDecodeFailures(page);
-  const opens: string[] = [];
-  page.on('console', message => { if (message.text().includes('Failed to load UniPack')) opens.push(message.text()); });
-  await page.goto('/play');
-  const { default: JSZip } = await import('jszip');
-  const zip = await JSZip.loadAsync(readFileSync(resolve('e2e/fixtures/basic.uni')));
-  zip.remove('keyLED');
-  zip.remove('autoPlay');
-  zip.file('keySound', '1 1 1 refused.wav\n1 1 2 broken.wav\n');
-  zip.file('sounds/refused.wav', wave(8000, 800, DECODE_FAILS));
-  zip.file('sounds/broken.wav', 'not audio');
-  zip.remove('sounds/tone.wav');
-  await page.locator('input[data-unipack-import]').setInputFiles({
-    name: 'pack.uni', mimeType: 'application/zip', buffer: await zip.generateAsync({ type: 'nodebuffer' }),
+for (const locale of ['ko', 'en']) for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+  test(`${locale} ${viewport.width}: sound problems stay reachable and all-failed packs offer only retry and list`, async ({ page, baseURL }, info) => {
+    await page.setViewportSize(viewport);
+    await page.context().addCookies([{ name: 'NEXT_LOCALE', value: locale, url: baseURL }]);
+    await injectDecodeFailures(page);
+    const ko = locale === 'ko';
+    let failedOpens = 0;
+    page.on('console', message => { if (message.text().includes('Failed to load UniPack')) failedOpens++; });
+    const title = ko ? '소리 4개 준비 실패' : "4 sounds didn't load";
+    await openBasicWith(page, await everyCause(), ['keyLED', 'autoPlay']);
+    await page.getByRole('button', { name: title, exact: true }).click();
+    const list = page.getByRole('dialog', { name: title, exact: true });
+    await expect(list.getByRole('listitem')).toHaveText(['long.wav', 'broken.wav', 'refused.wav', 'large.wav']);
+    if (ko) await expect(list.locator('h3')).toHaveText(['너무 길거나 큰 소리 · 1', '읽을 수 없는 파일 · 1', '재생할 수 없는 소리 · 1', '기기 메모리 부족 · 1']);
+    await captureProblem(page, info, `${locale}-${viewport.width}-partial-details`);
+    await list.getByRole('listitem').last().scrollIntoViewIfNeeded();
+    await expect(list.getByRole('listitem').last()).toBeVisible();
+    await captureProblem(page, info, `${locale}-${viewport.width}-partial-details-bottom`);
+    await list.getByRole('button', { name: ko ? '다시 시도' : 'Try again', exact: true }).click();
+    const confirmation = page.getByRole('dialog', { name: ko ? '다시 시도' : 'Try again', exact: true });
+    await expect(confirmation).toBeVisible();
+    await expect(confirmation.getByRole('button')).toHaveText(ko ? ['취소', '다시 준비'] : ['Cancel', 'Load again']);
+    for (const control of await confirmation.getByRole('button').all()) {
+      expect((await control.boundingBox())!.height, 'confirmation labels fit on one line').toBeLessThan(60);
+    }
+    await captureProblem(page, info, `${locale}-${viewport.width}-retry-confirmation`);
+    await page.keyboard.press('Tab');
+    await expect(confirmation.getByRole('button', { name: ko ? '취소' : 'Cancel', exact: true })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(list).toBeVisible();
+    await list.getByRole('button', { name: ko ? '뒤로' : 'Back', exact: true }).click();
+    await expect(list).toHaveCount(0);
+    await expect(page.getByRole('button', { name: title, exact: true })).toBeVisible();
+    await page.reload();
+    await expectPads(page);
+    await page.locator('input[data-unipack-import]').setInputFiles(await (async () => {
+      const { default: JSZip } = await import('jszip');
+      const zip = await JSZip.loadAsync(readFileSync(resolve('e2e/fixtures/basic.uni')));
+      zip.file('sounds/tone.wav', 'not audio');
+      return { name: 'failed.uni', mimeType: 'application/zip', buffer: await zip.generateAsync({ type: 'nodebuffer' }) };
+    })());
+    const failed = page.getByRole('alertdialog', { name: ko ? '이 팩의 소리를 열 수 없어요' : "Can't open this pack's sounds", exact: true });
+    await expect(failed).toBeVisible();
+    await expect(failed.getByRole('button')).toHaveText(ko ? ['다시 시도', '팩 목록'] : ['Try again', 'Pack list']);
+    await expect(failed).not.toContainText('tone.wav');
+    await expect(page.locator('[data-pad]')).toHaveCount(0);
+    await captureProblem(page, info, `${locale}-${viewport.width}-all-failed`);
+    await expect.poll(() => failedOpens).toBe(1);
+    await failed.getByRole('button', { name: ko ? '다시 시도' : 'Try again', exact: true }).click();
+    await expect.poll(() => failedOpens).toBe(2);
+    await expect(failed).toBeVisible();
+    await expect(page.locator('[data-pad]')).toHaveCount(0);
+    await failed.getByRole('button', { name: ko ? '팩 목록' : 'Pack list', exact: true }).click();
+    await expect(failed).toHaveCount(0);
+    expect(new URL(page.url()).searchParams.has('pack')).toBe(false);
+    await expect(page.getByRole('listbox')).toBeVisible();
   });
-  await expect(failure(page)).toContainText('1 sound file cannot be read1 sound cannot be played');
-  await expect(page.locator('[data-pad]')).toHaveCount(0);
-  expect(new URL(page.url()).searchParams.has('pack')).toBe(false);
-  await info.attach('all-failed', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+}
 
-  await failure(page).getByRole('button', { name: 'Details' }).click();
-  await expect(details(page).getByRole('listitem')).toHaveText(['refused.wavSound cannot be played', 'broken.wavFile cannot be read']);
-  await info.attach('all-failed-details', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
-  await details(page).getByRole('button', { name: 'Close' }).click();
-  await expect(failure(page)).toBeVisible();
-
-  // Retry opens the stored pack again from the start, and it fails the same way.
-  await expect(page.getByRole('listbox', { name: 'UniPack list' }).getByRole('option')).toHaveCount(1);
-  await expect.poll(() => opens.length).toBe(1);
-  await failure(page).getByRole('button', { name: 'Retry' }).click();
-  await expect.poll(() => opens.length).toBe(2);
-  await expect(failure(page)).toContainText('1 sound file cannot be read1 sound cannot be played');
-  await expect(page.locator('[data-pad]')).toHaveCount(0);
-
-  await failure(page).getByRole('button', { name: 'Pack list' }).click();
-  await expect(failure(page)).toHaveCount(0);
-  await expect(page.getByRole('listbox', { name: 'UniPack list' }).getByRole('option')).toHaveCount(1);
-  await expect(page.locator('[data-pad]')).toHaveCount(0);
-  expect(await page.evaluate(() => window.browserProbe.audio.starts.length)).toBe(0);
-});
-
-test('a pack of lights only opens without a sound notice', async ({ page }) => {
+test('a pack of lights only opens without a sound problem indicator', async ({ page }) => {
   await openBasicWith(page, { keySound: '' }, ['autoPlay']);
-  await expect(page.getByRole('status').filter({ has: page.getByRole('button', { name: 'Details' }) })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /sounds didn't load/ })).toHaveCount(0);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
 });
 
@@ -235,3 +252,110 @@ test('an unreadable import source keeps playing and can be imported again', asyn
   await page.reload();
   await expectPads(page);
 });
+
+for (const saveResult of ['fails', 'succeeds'] as const) test(`a retry waits for the imported source to be saved when saving ${saveResult}`, async ({ page }, info) => {
+  await page.addInitScript(saveResult => {
+    const read = File.prototype.arrayBuffer;
+    const reads = new WeakMap<File, number>();
+    Object.assign(window, { settleSourceSave: undefined });
+    File.prototype.arrayBuffer = function () {
+      const count = (reads.get(this) ?? 0) + 1;
+      reads.set(this, count);
+      if (count === 2) return new Promise<ArrayBuffer>((resolve, reject) => {
+        Object.assign(window, { settleSourceSave: () => {
+          if (saveResult === 'fails') reject(new DOMException('Source file disappeared', 'NotReadableError'));
+          else resolve(Reflect.apply(read, this, []));
+        } });
+      });
+      return Reflect.apply(read, this, []);
+    };
+  }, saveResult);
+  await openBasicWith(page, { keySound: '1 1 1 tone.wav\n1 2 1 broken.wav', 'sounds/broken.wav': 'not audio' });
+  await expect.poll(() => page.evaluate(() => typeof (window as unknown as { settleSourceSave: unknown }).settleSourceSave)).toBe('function');
+  await page.getByRole('button', { name: "1 sound didn't load", exact: true }).click();
+  const list = page.getByRole('dialog', { name: "1 sound didn't load", exact: true });
+  const retry = list.getByRole('button', { name: 'Try again', exact: true });
+  await info.attach('saving-source-retry', { body: await page.screenshot(), contentType: 'image/png' });
+  await expect(retry).toBeDisabled();
+  await page.evaluate(() => (window as unknown as { settleSourceSave: () => void }).settleSourceSave());
+  if (saveResult === 'succeeds') {
+    await expect(retry).toBeEnabled();
+    await retry.click();
+    await page.getByRole('button', { name: 'Load again', exact: true }).click();
+    await expectPads(page);
+    await expect.poll(() => page.evaluate(() => window.browserProbe.audio.decoded)).toEqual([0.1, 0.1]);
+    return;
+  }
+  await expect(page.getByText('Could not install that pack', { exact: true })).toBeVisible();
+  await expect(retry).toBeDisabled();
+  await info.attach('failed-source-retry', { body: await page.screenshot(), contentType: 'image/png' });
+  await list.getByRole('button', { name: 'Back', exact: true }).click();
+  await expectPads(page);
+  await pad(page, '0,0').click();
+  await expect.poll(() => page.evaluate(() => window.browserProbe.audio.starts.length)).toBe(1);
+});
+
+for (const locale of ['en', 'ko']) {
+  for (const width of [390, 844]) test(`${locale} ${width}: unread-lines guide opens separately and keeps the pack playable`, async ({ page, context, baseURL }, info) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 390 });
+    await context.addCookies([{ name: 'NEXT_LOCALE', value: locale, url: baseURL }]);
+    await openBasicWith(page, { keySound: '1 1 1 tone.wav\n1 x 1 missing.wav' });
+    await expect(page).toHaveURL(/\/play\?pack=/);
+    const playerUrl = page.url();
+    await page.locator('[data-pack-problems]').click();
+    const dialog = page.getByRole('dialog', { name: locale === 'ko' ? '읽지 못한 줄 1' : '1 line not read', exact: true });
+    await captureProblem(page, info, 'before-guide');
+    await dialog.getByRole('link', { name: locale === 'ko' ? '유니팩 만드는 법' : 'How to make a UniPack', exact: true }).click();
+    await captureProblem(page, info, 'after-guide');
+    await expect(page).toHaveURL(playerUrl);
+    await expectPads(page);
+    await expect.poll(() => context.pages().length).toBe(2);
+    const guide = context.pages().find(opened => opened !== page)!;
+    await expect(guide).toHaveURL(new URL('/docs/unipack/key-sound', baseURL).href);
+    expect(await guide.evaluate(() => window.opener === null)).toBe(true);
+    await guide.close();
+    await dialog.getByRole('button', { name: locale === 'ko' ? '뒤로' : 'Back', exact: true }).click();
+    // At phone width the portrait overlay covers the pads, so use the same landscape
+    // player to confirm the already-loaded sound still starts without reimporting.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await pad(page, '0,0').click();
+    await expect.poll(() => page.evaluate(() => window.browserProbe.audio.starts.length)).toBe(1);
+    await expect.poll(() => page.evaluate(() => window.browserProbe.audio.decoded)).toEqual([0.1]);
+  });
+
+  test(`${locale}: keyboard scrolls unread lines and keeps focus inside the list`, async ({ page, baseURL }, info) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.context().addCookies([{ name: 'NEXT_LOCALE', value: locale, url: baseURL }]);
+    await openBasicWith(page, { keySound: '1 1 1 tone.wav\n' + Array.from({ length: 80 }, (_, i) => `1 x 1 missing${i}.wav`).join('\n') });
+    const status = page.locator('[data-pack-problems]');
+    await status.click();
+    const title = locale === 'ko' ? '읽지 못한 줄 80' : '80 lines not read';
+    const dialog = page.getByRole('dialog', { name: title, exact: true });
+    const scroll = dialog.locator('div.overflow-y-auto');
+    await info.attach(`${locale}-long-list-before-scroll`, { body: await page.screenshot(), contentType: 'image/png' });
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('button', { name: locale === 'ko' ? '뒤로' : 'Back', exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(scroll).toBeFocused();
+    const { height, max } = await scroll.evaluate(node => ({ height: node.clientHeight, max: node.scrollHeight - node.clientHeight }));
+    expect(max).toBeGreaterThan(2 * height);
+    // Each key moves this focused region immediately, independent of native smooth scrolling.
+    for (const [key, top] of [
+      ['PageDown', height], ['PageDown', 2 * height], ['PageUp', height],
+      ['Home', 0], ['PageUp', 0], ['End', max], ['PageDown', max],
+      ['PageUp', max - height], ['Home', 0], ['End', max],
+    ] as const) {
+      await page.keyboard.press(key);
+      await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBe(top);
+      await expect(scroll).toBeFocused();
+    }
+    await info.attach(`${locale}-long-list-bottom`, { body: await page.screenshot(), contentType: 'image/png' });
+    for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+      await page.keyboard.press(key);
+      expect(await dialog.evaluate(node => node.contains(document.activeElement))).toBe(true);
+    }
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(status).toBeFocused();
+  });
+}

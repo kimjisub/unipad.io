@@ -77,12 +77,23 @@ for (const [name, edit, reason] of [
   ['missing grid size', async (zip: JSZip) => zip.file('info', (await zip.file('info')!.async('string')).replace(/^buttonX=.*\n/m, '')), /buttonX.*missing/],
   ['invalid chain count', async (zip: JSZip) => zip.file('info', (await zip.file('info')!.async('string')).replace(/chain=\d+/, 'chain=25')), /chain out of range/],
 ] as const) {
-  test(`explains why it refuses ${name}`, async ({ page }, info) => {
+  test(`records why it refuses ${name} without showing developer errors`, async ({ page }, info) => {
+    const errors: string[] = [];
+    page.on('console', async message => {
+      if (!message.text().includes('Failed to load UniPack')) return;
+      // Firefox's text preview says only "Error"; read the actual logged object's message.
+      const values = await Promise.all(message.args().map(argument => argument.evaluate(value => (
+        value && typeof value === 'object' && 'message' in value ? String(value.message) : String(value)
+      ))));
+      errors.push(values.join(' '));
+    });
     await importPack(page, await fixture(async zip => { await edit(zip); }));
-    await expect(page.getByRole('alertdialog', { name: 'Error', exact: true })).toContainText(reason);
+    await expect(page.getByRole('alertdialog', { name: "Can't open this pack", exact: true })).toBeVisible();
+    await expect.poll(() => errors.join(' ')).toMatch(reason);
+    await expect(page.getByRole('alertdialog')).not.toContainText(reason);
     await expect(page.locator('[data-pad]')).toHaveCount(0);
     await capture(page, info, 'refused');
-    await page.getByRole('button', { name: 'Quit', exact: true }).click();
+    await page.getByRole('button', { name: 'Pack list', exact: true }).click();
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'No UniPacks installed', exact: true })).toBeVisible();
     await page.locator('input[data-unipack-import]').setInputFiles(await fixture(() => {}));
