@@ -1,6 +1,7 @@
 'use client';
 
 import { AnimatePresence, motion } from 'framer-motion';
+import { useLayoutEffect } from 'react';
 
 /** One button that undoes what the notice reports. */
 export interface PlayToastAction {
@@ -17,6 +18,16 @@ interface PlayToastProps {
   notice: PlayToastNotice | null;
   /** Width in px taken by a sheet on the right edge (the open menu); the notice centres in the space left of it. */
   rightInset?: number;
+  onPresenceChange?: (present: boolean) => void;
+}
+
+/** Mounted inside the retained notice, so removal follows the real exit animation. */
+function ToastPresence({ onPresenceChange }: Pick<PlayToastProps, 'onPresenceChange'>) {
+  useLayoutEffect(() => {
+    onPresenceChange?.(true);
+    return () => onPresenceChange?.(false);
+  }, [onPresenceChange]);
+  return null;
 }
 
 /**
@@ -28,7 +39,7 @@ interface PlayToastProps {
  * elsewhere on it reach the pads and buttons under it while it is shown. Its region is a
  * status, so screen readers read each notice.
  */
-export function PlayToast({ notice, rightInset = 0 }: PlayToastProps) {
+export function PlayToast({ notice, rightInset = 0, onPresenceChange }: PlayToastProps) {
   return (
     // The region stays in place while notices come and go, so each new one is read.
     <div role="status" aria-live="polite" aria-atomic="true">
@@ -42,6 +53,7 @@ export function PlayToast({ notice, rightInset = 0 }: PlayToastProps) {
             exit={{ opacity: 0, x: '-50%', y: 8, scale: 0.98 }}
             transition={{ duration: 0.2 }}
           >
+            <ToastPresence onPresenceChange={onPresenceChange} />
             <span>{notice.message}</span>
             {notice.action && (
               <button

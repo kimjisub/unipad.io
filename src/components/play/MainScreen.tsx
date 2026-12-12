@@ -21,6 +21,7 @@ interface MainScreenProps {
   activeThemeId?: string | null;
   lastPlayedPackId?: string | null;
   keyboardDisabled?: boolean;
+  shortcutHintsHidden?: boolean;
   onPlay: (id: string) => void;
   onOpenStore: () => void;
   /** The empty screen's one action; opens the store as the start of a first play. Defaults to onOpenStore. */
@@ -50,6 +51,7 @@ export function MainScreen({
   activeThemeId,
   lastPlayedPackId,
   keyboardDisabled = false,
+  shortcutHintsHidden = false,
   onPlay,
   onOpenStore,
   onGetPack,
@@ -482,7 +484,7 @@ export function MainScreen({
         </div>
 
         {savedPacks.length > 0 && (
-        <div className="shrink-0 px-4 py-3 text-[10px] text-white/20 hidden md:flex items-center justify-center gap-4 border-t border-white/[0.04]">
+        <div style={{ visibility: shortcutHintsHidden ? 'hidden' : undefined }} className="shrink-0 px-4 py-3 text-[10px] text-white/20 hidden md:flex items-center justify-center gap-4 border-t border-white/[0.04]">
           <KeyHint keys="↑↓" label={t('keyHintSelect')} />
           <KeyHint keys="Enter" label={t('keyHintPlay')} />
           <KeyHint keys="Del" label={t('keyHintDelete')} />
