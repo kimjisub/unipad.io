@@ -22,7 +22,7 @@ export function delayImportStages({ readMs = 8000, settingMs = 8000, settingStar
     const request = put.apply(this, args);
     if (this.transaction.db.name === 'unipad' && this.name === 'settings' && args[0]?.key === 'lastUniPackId') {
       IDBObjectStore.prototype.put = put;
-      const store = this;
+      const store = request.source as IDBObjectStore;
       let started: number | undefined;
       if (settingStartEvent) window.addEventListener(settingStartEvent, () => { started = performance.now(); }, { once: true });
       request.addEventListener('success', () => {

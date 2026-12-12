@@ -232,7 +232,7 @@ for (const opening of ['import', 'saved'] as const) for (const abort of [false, 
         const request = put.apply(this, args);
         if (!transaction && this.transaction.db.name === 'unipad' && this.name === 'settings' && args[0]?.key === 'lastUniPackId') {
           transaction = this.transaction;
-          const store = this;
+          const store = request.source as IDBObjectStore;
           mark('write-start');
           request.addEventListener('success', () => {
             mark('put-success');
