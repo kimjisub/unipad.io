@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useRef } from 'react';
+import { memo, useId, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import type { ThemeColors } from '@/lib/unipack';
 import type { PlayMode } from './useUniPadEngine';
@@ -69,6 +69,7 @@ export const ControlPanel = memo(function ControlPanel({
   onClearTraceLog,
 }: ControlPanelProps) {
   const t = useTranslations('play.control');
+  const problemDescriptionId = useId();
   const cbColor = themeColors?.checkbox || '#a6b4c9';
   const showFeedback = squareButton;
   const showLed = squareButton && keyLedExist;
@@ -91,7 +92,8 @@ export const ControlPanel = memo(function ControlPanel({
         <button
           className="relative flex items-center justify-center p-1.5 rounded-md hover:bg-white/10 transition-colors"
           onClick={onOpenMenu}
-          aria-label={problemLabel ? `${t('openMenu')}, ${problemLabel}` : t('openMenu')}
+          aria-label={t('openMenu')}
+          aria-describedby={problemLabel ? problemDescriptionId : undefined}
           title={t('menu')}
         >
           {problemLabel && <span className="absolute -right-1 -top-2 scale-75"><ProblemMark /></span>}
@@ -99,6 +101,7 @@ export const ControlPanel = memo(function ControlPanel({
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
           </svg>
         </button>
+        {problemLabel && <span id={problemDescriptionId} className="sr-only">{problemLabel}</span>}
         <div className="h-px bg-white/15 mx-2 my-1" />
         {showFeedback && (
           <CheckItem label={t('feedback')} checked={feedbackLight} color={cbColor} onClick={onToggleFeedbackLight} />

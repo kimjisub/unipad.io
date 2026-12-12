@@ -260,7 +260,7 @@ export function PlayPage() {
   const packOpenRevisionRef = useRef(0);
   const fileImportRequestRef = useRef<object | null>(null);
   /** The stored pack a retry after failed sounds opens again. */
-  const retryPackIdRef = useRef<string | null>(null);
+  const [retryPackId, setRetryPackId] = useState<string | null>(null);
   const [soundDetailsOpen, setSoundDetailsOpen] = useState(false);
   // From here on the loading screen never turns into "couldn't open the player".
   useEffect(() => { markPlayStarted(); }, []);
@@ -491,7 +491,7 @@ export function PlayPage() {
       // A footer read must not reopen a player the user quit or replaced while it waited.
       const isCurrent = fileImportRequestRef.current === request && revision === packOpenRevisionRef.current
         ? beginPackOpen() : () => false;
-      if (isCurrent()) retryPackIdRef.current = null;
+      if (isCurrent()) setRetryPackId(null);
       // Not a tap here: the import button's own tap already prepared the audio, and a dropped file has none.
       await prepareAudio(false);
       let buffer: ArrayBuffer;
@@ -535,7 +535,7 @@ export function PlayPage() {
           ledCount: parsed.ledCount,
         });
         // A retry reopens the imported pack from the library.
-        if (isCurrent()) retryPackIdRef.current = id;
+        if (isCurrent()) setRetryPackId(id);
         await refreshLists();
         if (!isCurrent() || opened !== true) return;
         currentPackIdRef.current = id;
@@ -584,7 +584,7 @@ export function PlayPage() {
   const handlePlay = useCallback(
     async (id: string, fromTap: boolean): Promise<boolean | null> => {
       const isCurrent = beginPackOpen();
-      retryPackIdRef.current = id;
+      setRetryPackId(id);
       try {
         await prepareAudio(fromTap);
         if (!isCurrent()) return null;
@@ -742,6 +742,7 @@ export function PlayPage() {
 
   const handleQuit = useCallback(() => {
     packOpenRevisionRef.current++;
+    setRetryPackId(null);
     setOptionPanelOpen(false);
     // A guide asked for again from the menu belongs to the pack that was open.
     setPadGuideReplay(false);
@@ -1353,6 +1354,7 @@ export function PlayPage() {
     <SoundLoadNotice
       report={soundReport}
       failed={soundLoadFailed}
+      canRetry={retryPackId !== null}
       detailsOpen={soundDetailsOpen}
       onDetailsOpenChange={setSoundDetailsOpen}
       onClose={() => {
@@ -1360,10 +1362,9 @@ export function PlayPage() {
         if (soundLoadFailed) handleQuit();
       }}
       onRetry={() => {
+        if (!retryPackId) return;
         dismissSoundNotice();
-        const id = retryPackIdRef.current;
-        if (id) void handlePlay(id, true);
-        else handleQuit();
+        void handlePlay(retryPackId, true);
       }}
     />
   );

@@ -110,7 +110,9 @@ test('some sounds fail: the remaining pads play with one status and grouped file
   await page.keyboard.press('Escape');
   await expect(details(page)).toHaveCount(0);
   await expect(status(page)).toBeFocused();
-  await page.getByRole('button', { name: /Open menu,/ }).click();
+  const openMenu = page.getByRole('button', { name: 'Open menu', exact: true });
+  await expect(openMenu).toHaveAccessibleDescription("4 sounds didn't load");
+  await openMenu.click();
   const menu = page.getByRole('dialog', { name: 'Menu', exact: true });
   await menu.getByRole('button', { name: /4 sounds didn't load/ }).click();
   await expect(details(page)).toBeVisible();
@@ -250,3 +252,75 @@ test('an unreadable import source keeps playing and can be imported again', asyn
   await page.reload();
   await expectPads(page);
 });
+
+for (const saveResult of ['fails', 'succeeds'] as const) test(`a retry waits for the imported source to be saved when saving ${saveResult}`, async ({ page }, info) => {
+  await page.addInitScript(saveResult => {
+    const read = File.prototype.arrayBuffer;
+    const reads = new WeakMap<File, number>();
+    Object.assign(window, { settleSourceSave: undefined });
+    File.prototype.arrayBuffer = function () {
+      const count = (reads.get(this) ?? 0) + 1;
+      reads.set(this, count);
+      if (count === 2) return new Promise<ArrayBuffer>((resolve, reject) => {
+        Object.assign(window, { settleSourceSave: () => {
+          if (saveResult === 'fails') reject(new DOMException('Source file disappeared', 'NotReadableError'));
+          else resolve(Reflect.apply(read, this, []));
+        } });
+      });
+      return Reflect.apply(read, this, []);
+    };
+  }, saveResult);
+  await openBasicWith(page, { keySound: '1 1 1 tone.wav\n1 2 1 broken.wav', 'sounds/broken.wav': 'not audio' });
+  await expect.poll(() => page.evaluate(() => typeof (window as unknown as { settleSourceSave: unknown }).settleSourceSave)).toBe('function');
+  await page.getByRole('button', { name: "1 sound didn't load", exact: true }).click();
+  const list = page.getByRole('dialog', { name: "1 sound didn't load", exact: true });
+  const retry = list.getByRole('button', { name: 'Try again', exact: true });
+  await info.attach('saving-source-retry', { body: await page.screenshot(), contentType: 'image/png' });
+  await expect(retry).toBeDisabled();
+  await page.evaluate(() => (window as unknown as { settleSourceSave: () => void }).settleSourceSave());
+  if (saveResult === 'succeeds') {
+    await expect(retry).toBeEnabled();
+    await retry.click();
+    await page.getByRole('button', { name: 'Load again', exact: true }).click();
+    await expectPads(page);
+    await expect.poll(() => page.evaluate(() => window.browserProbe.audio.decoded)).toEqual([0.1, 0.1]);
+    return;
+  }
+  await expect(page.getByText('Could not install that pack', { exact: true })).toBeVisible();
+  await expect(retry).toBeDisabled();
+  await info.attach('failed-source-retry', { body: await page.screenshot(), contentType: 'image/png' });
+  await list.getByRole('button', { name: 'Back', exact: true }).click();
+  await expectPads(page);
+  await pad(page, '0,0').click();
+  await expect.poll(() => page.evaluate(() => window.browserProbe.audio.starts.length)).toBe(1);
+});
+
+for (const locale of ['en', 'ko']) {
+  test(`${locale}: keyboard scrolls unread lines and keeps focus inside the list`, async ({ page, baseURL }, info) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.context().addCookies([{ name: 'NEXT_LOCALE', value: locale, url: baseURL }]);
+    await openBasicWith(page, { keySound: '1 1 1 tone.wav\n' + Array.from({ length: 80 }, (_, i) => `1 x 1 missing${i}.wav`).join('\n') });
+    const status = page.locator('[data-pack-problems]');
+    await status.click();
+    const title = locale === 'ko' ? '읽지 못한 줄 80' : '80 lines not read';
+    const dialog = page.getByRole('dialog', { name: title, exact: true });
+    const scroll = dialog.locator('div.overflow-y-auto');
+    await info.attach(`${locale}-long-list-before-scroll`, { body: await page.screenshot(), contentType: 'image/png' });
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('button', { name: locale === 'ko' ? '뒤로' : 'Back', exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(scroll).toBeFocused();
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+    await page.keyboard.press('End');
+    await expect.poll(() => scroll.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThan(2);
+    await info.attach(`${locale}-long-list-bottom`, { body: await page.screenshot(), contentType: 'image/png' });
+    for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+      await page.keyboard.press(key);
+      expect(await dialog.evaluate(node => node.contains(document.activeElement))).toBe(true);
+    }
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(status).toBeFocused();
+  });
+}

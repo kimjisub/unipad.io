@@ -30,14 +30,15 @@ export function ProblemDialog({ title, children, onBack, onDismiss = onBack, act
         onKeyDown={event => {
           if (event.key === 'Escape' && onDismiss) { event.preventDefault(); event.stopPropagation(); onDismiss(); }
           if (event.key !== 'Tab') return;
-          const controls = panel.current?.querySelectorAll<HTMLElement>('button, a[href]');
+          const controls = panel.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [tabindex="0"]');
           if (!controls?.length) { event.preventDefault(); return; }
-          const first = controls[0], last = controls[controls.length - 1];
-          if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) {
-            event.preventDefault(); last.focus();
-          } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === panel.current)) {
-            event.preventDefault(); first.focus();
-          }
+          // WebKit can skip links and leave the dialog with its native Tab order.
+          // Include the scroll area and cycle explicitly in both directions.
+          event.preventDefault();
+          const index = Array.from(controls).indexOf(document.activeElement as HTMLElement);
+          const next = index < 0 ? (event.shiftKey ? controls.length - 1 : 0)
+            : (index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
+          controls[next].focus();
         }}>
         <div className={failure ? "flex flex-col items-center gap-6 mt-4 text-center shrink-0" : "flex items-center gap-2 shrink-0"}>
           {failure && <span aria-hidden="true" className="inline-flex w-12 h-12 rounded-full items-center justify-center bg-[#FF6B4E] text-[#161E2B] text-3xl font-bold">!</span>}
@@ -46,7 +47,9 @@ export function ProblemDialog({ title, children, onBack, onDismiss = onBack, act
           </button>}
           <h2 className={`${failure ? 'text-xl' : 'text-base'} leading-snug font-medium`}>{title}</h2>
         </div>
-        <div className={failure ? "shrink-0" : "min-h-0 overflow-y-auto flex-1"}>{children}</div>
+        <div tabIndex={!failure && !compact ? 0 : undefined} role={!failure && !compact ? 'region' : undefined}
+          aria-label={!failure && !compact ? title : undefined}
+          className={failure ? "shrink-0" : "min-h-0 overflow-y-auto flex-1"}>{children}</div>
         {action}
       </div>
     </div>
