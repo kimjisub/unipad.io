@@ -1,3 +1,4 @@
+import { PackIssues } from './packIssues';
 import { rememberChainOrigin } from './autoPlayChainOrigin';
 import { soundByNum } from './soundQueue';
 import JSZip from 'jszip';
@@ -69,13 +70,13 @@ async function parseArchive(
 ): Promise<UniPackData> {
   onPhase?.('Reading archive...');
   const zip = await openArchive(zipData);
-  const errors: string[] = [];
+  const errors = new PackIssues();
 
   const rootPrefix = findRootPrefix(zip);
 
   onPhase?.('Loading info...');
   const info = await parseInfo(zip, rootPrefix, errors);
-  if (!info) throw new Error(`Invalid UniPack: ${getFile(zip, rootPrefix, 'info') ? errors.join('; ') : 'missing info file'}`);
+  if (!info) throw new Error(`Invalid UniPack: ${getFile(zip, rootPrefix, 'info') ? errors.messages.join('; ') : 'missing info file'}`);
 
   onPhase?.('Loading sounds...');
   const { soundTable, soundFiles } = await parseKeySound(
@@ -126,7 +127,8 @@ async function parseArchive(
     autoPlayExist: autoPlay !== null,
     soundCount,
     ledCount,
-    errors,
+    errors: errors.messages,
+    issues: errors.issues,
   };
 }
 
@@ -146,7 +148,7 @@ async function openArchive(zipData: ArrayBuffer): Promise<JSZip> {
 /** Reconstruct only the old original for snapshot identity checks. Never used for playback. */
 export async function readLegacyAutoPlaySnapshot(zipData: ArrayBuffer, pack: Pick<UniPackData, 'info' | 'soundTable'>): Promise<AutoPlay | null> {
   const zip = await openArchive(zipData);
-  return parseAutoPlay(zip, findRootPrefix(zip), pack.info, pack.soundTable, [], 0);
+  return parseAutoPlay(zip, findRootPrefix(zip), pack.info, pack.soundTable, new PackIssues(), 0);
 }
 
 /** Older Windows ZIP writers used backslashes for directory separators. */
@@ -210,11 +212,11 @@ function getDir(zip: JSZip, prefix: string, name: string): string | null {
 async function parseInfo(
   zip: JSZip,
   prefix: string,
-  errors: string[],
+  errors: PackIssues,
 ): Promise<UniPackInfo | null> {
   const file = getFile(zip, prefix, 'info');
   if (!file) {
-    errors.push("info doesn't exist");
+    errors.add("info doesn't exist", { section: 'info', kind: 'missingInfo', file: 'info', line: null, content: 'info' });
     return null;
   }
 
@@ -249,21 +251,21 @@ async function parseInfo(
     }
   }
 
-  if (!info.title) errors.push('info: title was missing');
-  if (!info.producerName) errors.push('info: producerName was missing');
-  if (!info.buttonX) errors.push('info: buttonX was missing');
-  if (!info.buttonY) errors.push('info: buttonY was missing');
-  if (!info.chain) errors.push('info: chain was missing');
+  if (!info.title) errors.add('info: title was missing', { section: 'info', kind: 'missingInfo', file: 'info', line: null, content: 'title' });
+  if (!info.producerName) errors.add('info: producerName was missing', { section: 'info', kind: 'missingInfo', file: 'info', line: null, content: 'producerName' });
+  if (!info.buttonX) errors.add('info: buttonX was missing', { section: 'info', kind: 'missingInfo', file: 'info', line: null, content: 'buttonX' });
+  if (!info.buttonY) errors.add('info: buttonY was missing', { section: 'info', kind: 'missingInfo', file: 'info', line: null, content: 'buttonY' });
+  if (!info.chain) errors.add('info: chain was missing', { section: 'info', kind: 'missingInfo', file: 'info', line: null, content: 'chain' });
   if (!keys.has('buttonX') || !keys.has('buttonY')) return null;
   // NaN passes every `<`/`>` comparison, so a chain of "abc" used to reach the table allocation.
   if (!Number.isInteger(info.chain) || info.chain < 1 || info.chain > 24) {
-    errors.push('info: chain out of range');
+    errors.add('info: chain out of range', { section: 'info', kind: 'range', file: 'info', line: null, content: 'chain' });
     return null;
   }
   // Same bound as iOS: a negative value or a 100000-wide grid is rejected instead of allocating.
   if (!Number.isInteger(info.buttonX) || !Number.isInteger(info.buttonY)
     || info.buttonX < 0 || info.buttonX > 64 || info.buttonY < 0 || info.buttonY > 64) {
-    errors.push('info: buttonX/buttonY out of range');
+    errors.add('info: buttonX/buttonY out of range', { section: 'info', kind: 'range', file: 'info', line: null, content: 'buttonX/buttonY' });
     return null;
   }
 
@@ -274,7 +276,7 @@ async function parseKeySound(
   zip: JSZip,
   prefix: string,
   info: UniPackInfo,
-  errors: string[],
+  errors: PackIssues,
   extractSounds: boolean,
 ): Promise<{ soundTable: (Sound[] | null)[][][]; soundFiles: Map<string, ArrayBuffer> }> {
   const table: (Sound[] | null)[][][] = Array.from({ length: info.chain }, () =>
@@ -304,14 +306,14 @@ async function parseKeySoundFromFile(
   info: UniPackInfo,
   table: (Sound[] | null)[][][],
   soundFiles: Map<string, ArrayBuffer>,
-  errors: string[],
+  errors: PackIssues,
   extractSounds: boolean,
 ): Promise<{ soundTable: (Sound[] | null)[][][]; soundFiles: Map<string, ArrayBuffer> }> {
   const text = await readText(file);
   const findSoundFile = soundFileFinder(zip, prefix);
   const readSounds = new Set<string>();
 
-  for (const line of splitLines(text)) {
+  for (const [lineIndex, line] of splitLines(text).entries()) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     const parts = trimmed.split(/\s+/);
@@ -329,34 +331,34 @@ async function parseKeySoundFromFile(
     // and a NaN loop/wormhole later set the chain to NaN and silenced every pad.
     if (!Number.isFinite(c) || !Number.isFinite(x) || !Number.isFinite(y) || typeof soundURL !== 'string' || soundURL.length === 0
       || !Number.isFinite(loop) || !Number.isFinite(wormhole)) {
-      errors.push(`keySound: [${trimmed}] format is incorrect`);
+      errors.add(`keySound: [${trimmed}] format is incorrect`, { section: 'keySound', kind: 'format', file: file.name.slice(prefix.length), line: lineIndex + 1, content: line });
       continue;
     }
 
     // A move to a chain the pack lacks goes to the nearest one: the autoPlay order built from it
     // otherwise made practice wait for a chain button that does not exist.
     if (wormhole !== NO_WORMHOLE && (wormhole < 0 || wormhole >= info.chain)) {
-      errors.push(`keySound: [${trimmed}] wormhole is incorrect`);
+      errors.add(`keySound: [${trimmed}] wormhole is incorrect`, { section: 'keySound', kind: 'range', file: file.name.slice(prefix.length), line: lineIndex + 1, content: line });
       wormhole = Math.max(0, Math.min(wormhole, info.chain - 1));
     }
 
     if (c < 0 || c >= info.chain) {
-      errors.push(`keySound: [${trimmed}] chain is incorrect`);
+      errors.add(`keySound: [${trimmed}] chain is incorrect`, { section: 'keySound', kind: 'range', file: file.name.slice(prefix.length), line: lineIndex + 1, content: line });
       continue;
     }
     if (x < 0 || x >= info.buttonX) {
-      errors.push(`keySound: [${trimmed}] x is incorrect`);
+      errors.add(`keySound: [${trimmed}] x is incorrect`, { section: 'keySound', kind: 'range', file: file.name.slice(prefix.length), line: lineIndex + 1, content: line });
       continue;
     }
     if (y < 0 || y >= info.buttonY) {
-      errors.push(`keySound: [${trimmed}] y is incorrect`);
+      errors.add(`keySound: [${trimmed}] y is incorrect`, { section: 'keySound', kind: 'range', file: file.name.slice(prefix.length), line: lineIndex + 1, content: line });
       continue;
     }
 
     // Find sound file in zip
     const soundPath = findSoundFile(soundURL);
     if (!soundPath) {
-      errors.push(`keySound: [${trimmed}] sound was not found`);
+      errors.add(`keySound: [${trimmed}] sound was not found`, { section: 'keySound', kind: 'missingSound', file: file.name.slice(prefix.length), line: lineIndex + 1, content: line });
       continue;
     }
 
@@ -477,7 +479,7 @@ async function parseKeyLed(
   zip: JSZip,
   prefix: string,
   info: UniPackInfo,
-  errors: string[],
+  errors: PackIssues,
 ): Promise<(LedAnimation[] | null)[][][] | null> {
   const keyLedDir = getDir(zip, prefix, 'keyLed') || getDir(zip, prefix, 'keyled');
   if (!keyLedDir) return null;
@@ -514,30 +516,30 @@ async function parseKeyLed(
     // A field that is not a whole number is a format error, as Android and iOS report it; only a
     // number outside the pack is a range error.
     if (![c, x, y, loop].every(Number.isFinite)) {
-      errors.push(`keyLed: [${fileName}] format is incorrect`);
+      errors.add(`keyLed: [${fileName}] format is incorrect`, { section: 'keyLed', kind: 'format', file: path.slice(prefix.length), line: null, content: fileName });
       continue;
     }
     if (c < 0 || c >= info.chain) {
-      errors.push(`keyLed: [${fileName}] chain is incorrect`);
+      errors.add(`keyLed: [${fileName}] chain is incorrect`, { section: 'keyLed', kind: 'range', file: path.slice(prefix.length), line: null, content: fileName });
       continue;
     }
     if (x < 0 || x >= info.buttonX) {
-      errors.push(`keyLed: [${fileName}] x is incorrect`);
+      errors.add(`keyLed: [${fileName}] x is incorrect`, { section: 'keyLed', kind: 'range', file: path.slice(prefix.length), line: null, content: fileName });
       continue;
     }
     if (y < 0 || y >= info.buttonY) {
-      errors.push(`keyLed: [${fileName}] y is incorrect`);
+      errors.add(`keyLed: [${fileName}] y is incorrect`, { section: 'keyLed', kind: 'range', file: path.slice(prefix.length), line: null, content: fileName });
       continue;
     }
     if (loop < 0) {
-      errors.push(`keyLed: [${fileName}] loop is incorrect`);
+      errors.add(`keyLed: [${fileName}] loop is incorrect`, { section: 'keyLed', kind: 'range', file: path.slice(prefix.length), line: null, content: fileName });
       continue;
     }
 
     const text = await readText(file);
     const ledEvents: LedEvent[] = [];
 
-    for (const line of splitLines(text)) {
+    for (const [lineIndex, line] of splitLines(text).entries()) {
       const trimmed = line.trim();
       if (!trimmed) continue;
       const split = trimmed.split(/\s+/);
@@ -554,7 +556,7 @@ async function parseKeyLed(
 
           if (ROUND_TOKENS.has(xToken)) {
             if (split.length !== 4 && split.length !== 5) {
-              errors.push(`keyLed: [${fileName}].[${trimmed}] format is incorrect`);
+              errors.add(`keyLed: [${fileName}].[${trimmed}] format is incorrect`, { section: 'keyLed', kind: 'format', file: path.slice(prefix.length), line: lineIndex + 1, content: line });
               continue;
             }
             ledX = -1;
@@ -580,7 +582,7 @@ async function parseKeyLed(
             if (AUTO_TOKENS.has(colorTokens[0])) {
               // Android throws on a palette index outside 0..127 and drops the event.
               if (!(ledVelocity >= 0 && ledVelocity < LAUNCHPAD_ARGB.length)) {
-                errors.push(`keyLed: [${fileName}].[${trimmed}] format is incorrect`);
+                errors.add(`keyLed: [${fileName}].[${trimmed}] format is incorrect`, { section: 'keyLed', kind: 'format', file: path.slice(prefix.length), line: lineIndex + 1, content: line });
                 continue;
               }
               ledColor = LAUNCHPAD_ARGB[ledVelocity] ?? 0;
@@ -588,11 +590,11 @@ async function parseKeyLed(
               ledColor = strictHex(colorTokens[0]) + 0xFF000000;
             }
           } else {
-            errors.push(`keyLed: [${fileName}].[${trimmed}] format is incorrect`);
+            errors.add(`keyLed: [${fileName}].[${trimmed}] format is incorrect`, { section: 'keyLed', kind: 'format', file: path.slice(prefix.length), line: lineIndex + 1, content: line });
             continue;
           }
           if (!Number.isFinite(ledY) || (ledX !== -1 && !Number.isFinite(ledX)) || !Number.isFinite(ledColor) || !Number.isFinite(ledVelocity)) {
-            errors.push(`keyLed: [${fileName}].[${trimmed}] format is incorrect`);
+            errors.add(`keyLed: [${fileName}].[${trimmed}] format is incorrect`, { section: 'keyLed', kind: 'format', file: path.slice(prefix.length), line: lineIndex + 1, content: line });
             continue;
           }
 
@@ -617,7 +619,7 @@ async function parseKeyLed(
             ledY = strictInt(split[2]) - 1;
           }
           if (!Number.isFinite(ledY) || (ledX !== -1 && !Number.isFinite(ledX))) {
-            errors.push(`keyLed: [${fileName}].[${trimmed}] format is incorrect`);
+            errors.add(`keyLed: [${fileName}].[${trimmed}] format is incorrect`, { section: 'keyLed', kind: 'format', file: path.slice(prefix.length), line: lineIndex + 1, content: line });
             continue;
           }
           ledEvents.push({ type: 'off', x: ledX, y: ledY });
@@ -629,7 +631,7 @@ async function parseKeyLed(
           // becomes <= currTime again); Android drops the event.
           const delay = strictInt(split[1]);
           if (!Number.isFinite(delay)) {
-            errors.push(`keyLed: [${fileName}].[${trimmed}] format is incorrect`);
+            errors.add(`keyLed: [${fileName}].[${trimmed}] format is incorrect`, { section: 'keyLed', kind: 'format', file: path.slice(prefix.length), line: lineIndex + 1, content: line });
             continue;
           }
           ledEvents.push({ type: 'delay', delay });
@@ -639,14 +641,14 @@ async function parseKeyLed(
         case 'c': {
           const chain = strictInt(split[1]) - 1;
           if (!Number.isFinite(chain)) {
-            errors.push(`keyLed: [${fileName}].[${trimmed}] format is incorrect`);
+            errors.add(`keyLed: [${fileName}].[${trimmed}] format is incorrect`, { section: 'keyLed', kind: 'format', file: path.slice(prefix.length), line: lineIndex + 1, content: line });
             continue;
           }
           ledEvents.push({ type: 'chain', chain });
           break;
         }
         default:
-          errors.push(`keyLed: [${fileName}].[${trimmed}] format is incorrect`);
+          errors.add(`keyLed: [${fileName}].[${trimmed}] format is incorrect`, { section: 'keyLed', kind: 'format', file: path.slice(prefix.length), line: lineIndex + 1, content: line });
       }
     }
 
@@ -662,7 +664,7 @@ async function parseAutoPlay(
   prefix: string,
   info: UniPackInfo,
   soundTable: (Sound[] | null)[][][],
-  errors: string[],
+  errors: PackIssues,
   wormholeDelayMs: 0 | 100 = 100,
 ): Promise<AutoPlay | null> {
   const file = getFile(zip, prefix, 'autoPlay') || getFile(zip, prefix, 'autoplay');
@@ -711,7 +713,7 @@ async function parseAutoPlay(
     }
   }
 
-  for (const line of splitLines(text)) {
+  for (const [lineIndex, line] of splitLines(text).entries()) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     const split = trimmed.split(/\s+/);
@@ -744,19 +746,19 @@ async function parseAutoPlay(
         delay = strictInt(split[1]);
         break;
       default:
-        errors.push(`autoPlay: [${trimmed}] format is incorrect`);
+        errors.add(`autoPlay: [${trimmed}] format is incorrect`, { section: 'autoPlay', kind: 'format', file: file.name.slice(prefix.length), line: lineIndex + 1, content: line });
         continue;
     }
     if (![x, y, chain, delay].every(Number.isFinite)) {
-      errors.push(`autoPlay: [${trimmed}] format is incorrect`);
+      errors.add(`autoPlay: [${trimmed}] format is incorrect`, { section: 'autoPlay', kind: 'format', file: file.name.slice(prefix.length), line: lineIndex + 1, content: line });
       continue;
     }
     if (hasCoordinates && (x < 0 || x >= info.buttonX || y < 0 || y >= info.buttonY)) {
-      errors.push(`autoPlay: [${trimmed}] coordinate is incorrect`);
+      errors.add(`autoPlay: [${trimmed}] coordinate is incorrect`, { section: 'autoPlay', kind: 'range', file: file.name.slice(prefix.length), line: lineIndex + 1, content: line });
       continue;
     }
     if (hasChain && (chain < 0 || chain >= info.chain)) {
-      errors.push(`autoPlay: [${trimmed}] chain is incorrect`);
+      errors.add(`autoPlay: [${trimmed}] chain is incorrect`, { section: 'autoPlay', kind: 'range', file: file.name.slice(prefix.length), line: lineIndex + 1, content: line });
       continue;
     }
 
