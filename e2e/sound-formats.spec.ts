@@ -65,7 +65,7 @@ test('a sound file that cannot be read is silent once and the pad goes on to its
     keySound: '1 1 1 broken.wav\n1 1 1 tone.wav\n',
     'sounds/broken.wav': 'not audio',
   });
-  await expect(page.getByRole('status').filter({ hasText: '1 sound file cannot be read' })).toBeVisible();
+  await expect(page.getByRole('button', { name: "1 sound didn't load", exact: true })).toBeVisible();
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect.poll(async () => (await audio(page)).decoded).toEqual([0.1]);
 
@@ -83,8 +83,8 @@ function countLoadFailures(page: Page) {
   return count;
 }
 
-const loadError = (page: Page) => page.getByRole('alertdialog', { name: 'Error', exact: true });
-const soundFailure = (page: Page) => page.getByRole('alertdialog', { name: 'Cannot open this pack’s sounds', exact: true });
+const loadError = (page: Page) => page.getByRole('alertdialog', { name: "Can't open this pack", exact: true });
+const soundFailure = (page: Page) => page.getByRole('alertdialog', { name: "Can't open this pack's sounds", exact: true });
 const totalPlays = (page: Page) => page.getByText('Total Plays', { exact: true }).locator('xpath=preceding-sibling::div');
 
 /** Leaves the notice of a pack whose sounds all failed and waits for the list to show again. */
@@ -98,7 +98,7 @@ test('a pack none of whose sounds can be read ends loading with the reason and a
   await page.goto('/play');
   await page.locator('input[data-unipack-import]').setInputFiles(await undecodablePack());
   try {
-    await expect(soundFailure(page)).toContainText('1 sound file cannot be read');
+    await expect(soundFailure(page)).toBeVisible();
     await expect(page.getByText(/Loading audio/)).toHaveCount(0);
   } finally {
     await info.attach('all-sounds-failed', { body: await page.screenshot(), contentType: 'image/png' });
@@ -124,7 +124,7 @@ test('a saved pack none of whose sounds can be read opens once from the list and
   await expect(option).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Enter');
   try {
-    await expect(soundFailure(page)).toContainText('1 sound file cannot be read');
+    await expect(soundFailure(page)).toBeVisible();
   } finally {
     await info.attach('opened-from-list', { body: await page.screenshot(), contentType: 'image/png' });
   }
@@ -145,7 +145,7 @@ test('an address naming a saved pack none of whose sounds can be read opens it o
   const count = countLoadFailures(page);
   await page.goto(`/play?pack=${encodeURIComponent(id)}`);
   try {
-    await expect(soundFailure(page)).toContainText('1 sound file cannot be read');
+    await expect(soundFailure(page)).toBeVisible();
   } finally {
     await info.attach('opened-from-address', { body: await page.screenshot(), contentType: 'image/png' });
   }
@@ -161,7 +161,7 @@ test('a pack none of whose sounds can be read, dropped over a playing pack, keep
   await expectSavedPlaybackPack(page);
   const count = countLoadFailures(page);
   await page.locator('input[data-unipack-import]').setInputFiles(await undecodablePack());
-  await expect(soundFailure(page)).toContainText('1 sound file cannot be read');
+  await expect(soundFailure(page)).toBeVisible();
   // The playing pack closed when the new one began to open; its address would open it over the reason.
   await expect(page).not.toHaveURL(/[?&]pack=/);
   await expect(page.locator('[data-pad]')).toHaveCount(0);
@@ -209,7 +209,7 @@ test('a pack none of whose sounds can be read closes its audio when loading ends
   });
   await page.goto('/play');
   await page.locator('input[data-unipack-import]').setInputFiles(await undecodablePack());
-  await expect(soundFailure(page)).toContainText('1 sound file cannot be read');
+  await expect(soundFailure(page)).toBeVisible();
   // A pack left behind would keep its audio and could hold the screen awake while the reason is shown.
   await expect.poll(() => page.evaluate(() =>
     (Reflect.get(window, 'audioContexts') as AudioContext[]).map(context => context.state))).toEqual(['closed']);

@@ -34,6 +34,7 @@ const panelStyle = (colors: OptionPanelColors): React.CSSProperties => ({
 
 interface OptionPanelProps {
   visible: boolean;
+  problemActions?: React.ReactNode;
   unipackInfo: UniPackInfo;
   keyLedExist: boolean;
   autoPlayExists: boolean;
@@ -89,6 +90,7 @@ interface OptionPanelProps {
 
 export function OptionPanel({
   visible,
+  problemActions,
   unipackInfo,
   keyLedExist,
   autoPlayExists,
@@ -193,6 +195,7 @@ export function OptionPanel({
 
         {/* Scrollable content */}
         <div className="flex-1 overflow-y-auto min-h-0">
+        {problemActions}
         {/* UniPack Info — collapsed by default; expanded reveals producer, links, dimensions */}
         <div className="mx-6 mt-2 mb-2 rounded-xl bg-[color:var(--panel-card)]">
           <button

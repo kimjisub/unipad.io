@@ -230,7 +230,8 @@
       "open": "Open",
       "loading": "Loading...",
       "install": "Install",
-      "openFailed": "Couldn't open the player"
+      "openFailed": "Couldn't open the player",
+      "back": "Back"
     },
     "playMode": {
       "auto": "Auto",
@@ -430,11 +431,6 @@
       "midiOn": "MIDI ON",
       "practice": "Practice",
       "rec": "REC",
-      "error": "Error",
-      "warning": "Warning",
-      "quit": "Quit",
-      "ok": "OK",
-      "warnings": "{count} warnings",
       "confirmInstall": "Install “{title}”",
       "confirmAutoMapping": "Fit autoplay to sound lengths?",
       "confirmAutoMappingAction": "Fit",
@@ -477,21 +473,16 @@
       "undo": "Undo"
     },
     "soundLoad": {
-      "limit": "{count, plural, one {# sound is too long or large and will not play} other {# sounds are too long or large and will not play}}",
-      "unreadable": "{count, plural, one {# sound file cannot be read} other {# sound files cannot be read}}",
-      "decode": "{count, plural, one {# sound cannot be played} other {# sounds cannot be played}}",
-      "memory": "{count, plural, one {Device memory is low. # sound could not be loaded. Close other apps and reopen the pack.} other {Device memory is low. # sounds could not be loaded. Close other apps and reopen the pack.}}",
-      "failedTitle": "Cannot open this pack’s sounds",
-      "details": "Details",
-      "close": "Close",
-      "retry": "Retry",
+      "failedTitle": "Can't open this pack's sounds",
+      "retry": "Try again",
       "packList": "Pack list",
       "reason": {
         "limit": "Too long or too large",
-        "unreadable": "File cannot be read",
-        "decode": "Sound cannot be played",
-        "memory": "Insufficient device memory"
-      }
+        "unreadable": "Can't be read",
+        "decode": "Can't be played",
+        "memory": "Not enough memory"
+      },
+      "title": "{count, plural, one {# sound didn't load} other {# sounds didn't load}}"
     },
     "audioStart": {
       "preparing": "Preparing audio",
@@ -499,6 +490,18 @@
       "retry": "Try again",
       "cancel": "Cancel",
       "dismiss": "Dismiss"
+    },
+    "packIssues": {
+      "title": "{count, plural, one {# line not read} other {# lines not read}}",
+      "failedTitle": "Can't open this pack",
+      "packList": "Pack list",
+      "guide": "How to make a UniPack",
+      "kind": {
+        "format": "{file} lines in wrong format",
+        "range": "{file} values outside the pack",
+        "missingSound": "Missing sound file",
+        "missingInfo": "Missing info value"
+      }
     }
   }
 }
