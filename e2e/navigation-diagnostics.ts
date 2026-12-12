@@ -1,6 +1,7 @@
 import type { Page, Request, TestInfo } from '@playwright/test';
 
 const probeTimeout = 750;
+// Event elapsedMs uses the worker's monotonic clock; probe elapsedMs is a duration.
 const stamp = () => ({ at: new Date().toISOString(), elapsedMs: performance.now() });
 
 /** Event records only while a checked action is current; no page round trips on success. */

@@ -1,6 +1,10 @@
 import { test, expect } from './browser';
 import type { Page, Route } from '@playwright/test';
 
+declare global {
+  interface Window { reportNavigationBusy?: () => Promise<void> }
+}
+
 const REMOTE_CONFIG = 'https://firebaseremoteconfig.googleapis.com/v1/projects/test/namespaces/firebase:fetch';
 const OTHER_SERVICE = 'https://service.example.test/data';
 const accessDenied = (url: string) => `${url.slice(url.indexOf(':/') + 2)} due to access control checks.`;
@@ -378,39 +382,88 @@ for (const navigation of ['stay', 'language switch'] as const) {
 for (const occupied of [false, true]) {
   test(`navigation failure records ${occupied ? 'an unresponsive page' : 'a responsive unchanged page'}`, async ({ page, checkedPage }, info) => {
     await openLinkPage(page);
-    // Keep the renderer occupied beyond the URL assertion and diagnostic deadlines,
-    // but let it recover so normal browser teardown remains possible.
-    await page.evaluate(occupied => document.querySelector('a')!.addEventListener('click', event => {
-      event.preventDefault();
-      if (occupied) setTimeout(() => {
-        const until = performance.now() + 10_000;
-        while (performance.now() < until) { /* deliberately occupy this renderer */ }
-      }, 50);
-    }), occupied);
-    let failed = false;
+    await page.evaluate(() => document.querySelector('a')!.addEventListener('click', event => event.preventDefault()));
+    let clickReturnedAtMs: number | undefined;
+    let busyReportedAtMs: number | undefined;
+    let urlFailedAtMs: number | undefined;
+    let diagnosedAtMs: number | undefined;
+    let closeRequestedAtMs: number | undefined;
+    let busySettledAtMs: number | undefined;
+    let busyCommand: Promise<void> | undefined;
+    let started!: () => void;
+    let startFailed!: (error: unknown) => void;
+    const busyStarted = new Promise<void>((resolve, reject) => { started = resolve; startFailed = reject; });
+    if (occupied) await page.exposeFunction('reportNavigationBusy', () => {
+      busyReportedAtMs = performance.now();
+      started();
+    });
     try {
-      await checkedPage.navigate(async () => {
-        await page.getByRole('link', { name: 'Leave', exact: true }).click();
-        // The normal URL matcher executes in the renderer and can return only after
-        // the busy loop ends. Check the cached host URL so this synthetic failure
-        // reaches diagnostics while that renderer is still occupied.
-        await expect.poll(() => page.url(), { timeout: 5_000 }).toBe(new URL('/destination', page.url()).href);
-      });
-    } catch {
-      failed = true;
+      let failed = false;
+      try {
+        await checkedPage.navigate(async () => {
+          await page.getByRole('link', { name: 'Leave', exact: true }).click();
+          clickReturnedAtMs = performance.now();
+          if (occupied) {
+            // Start only after click() has returned. The binding reports entry to
+            // the host without awaiting a reply or yielding the renderer's stack.
+            // The host closes this page in finally; no timer can end the loop early.
+            busyCommand = page.evaluate(() => {
+              void window.reportNavigationBusy!();
+              for (;;) { /* Occupied until the host closes this page. */ }
+            }).then(() => {
+              busySettledAtMs = performance.now();
+              startFailed(new Error('The busy loop unexpectedly returned'));
+            }, error => {
+              busySettledAtMs = performance.now();
+              startFailed(error);
+            });
+            await busyStarted;
+          }
+          // The normal URL matcher needs the renderer. Check its cached host URL
+          // so this failure can be observed while page JavaScript is still blocked.
+          try {
+            await expect.poll(() => page.url(), { timeout: 5_000 }).toBe(new URL('/destination', page.url()).href);
+          } catch (error) {
+            urlFailedAtMs = performance.now();
+            throw error;
+          }
+        });
+      } catch {
+        failed = true;
+      }
+      expect(failed, 'the failed navigation must remain a failure').toBe(true);
+      expect(clickReturnedAtMs, 'the click returned before the synthetic failure').toBeDefined();
+      expect(urlFailedAtMs, 'the URL check itself failed').toBeDefined();
+      if (occupied) {
+        expect(busyReportedAtMs, 'the host observed entry to the busy loop').toBeDefined();
+        expect(busyReportedAtMs!).toBeGreaterThanOrEqual(clickReturnedAtMs!);
+        expect(urlFailedAtMs!).toBeGreaterThanOrEqual(busyReportedAtMs!);
+        expect(busySettledAtMs, 'the loop remains blocked until host cleanup').toBeUndefined();
+      }
+      const attachment = info.attachments.find(item => item.name === 'navigation-failure');
+      expect(attachment, 'failed navigations include one-shot diagnostics').toBeDefined();
+      const record = JSON.parse(attachment!.body!.toString());
+      diagnosedAtMs = record.failure.elapsedMs;
+      expect(diagnosedAtMs!).toBeGreaterThanOrEqual(urlFailedAtMs!);
+      expect(record.renderer.status).toBe(occupied ? 'no response' : 'responded');
+      if (!occupied) expect(record.renderer.value).toBe(page.url());
+      expect(record.renderer.elapsedMs).toBeGreaterThanOrEqual(0);
+      expect(record.browser.status).toBe('responded');
+      expect(record.fromUrl).toBe(page.url());
+      expect(record.lastObservedUrl).toBe(page.url());
+      expect(record.requests).toEqual([]);
+      expect(Date.parse(record.failure.at)).toBeGreaterThanOrEqual(Date.parse(record.action.at));
+    } finally {
+      if (busyCommand) {
+        closeRequestedAtMs = performance.now();
+        await page.close();
+        await busyCommand;
+      }
+      await info.attach('navigation-control-order', { contentType: 'application/json', body: JSON.stringify({
+        occupied, clock: 'host performance.now()', clickReturnedAtMs, busyReportedAtMs,
+        urlFailedAtMs, diagnosedAtMs, closeRequestedAtMs, busySettledAtMs,
+      }) });
     }
-    expect(failed, 'the failed navigation must remain a failure').toBe(true);
-    const attachment = info.attachments.find(item => item.name === 'navigation-failure');
-    expect(attachment, 'failed navigations include one-shot diagnostics').toBeDefined();
-    const record = JSON.parse(attachment!.body!.toString());
-    expect(record.renderer.status).toBe(occupied ? 'no response' : 'responded');
-    if (!occupied) expect(record.renderer.value).toBe(page.url());
-    expect(record.renderer.elapsedMs).toBeGreaterThanOrEqual(0);
-    expect(record.browser.status).toBe('responded');
-    expect(record.fromUrl).toBe(page.url());
-    expect(record.lastObservedUrl).toBe(page.url());
-    expect(record.requests).toEqual([]);
-    expect(Date.parse(record.failure.at)).toBeGreaterThanOrEqual(Date.parse(record.action.at));
   });
 }
 
@@ -431,22 +484,37 @@ test('a navigation failure retains the document request start and end', async ({
   expect(record.renderer).toMatchObject({ status: 'responded', value: page.url() });
 });
 
-test('a successful checked navigation makes no diagnostic queries or attachments', async ({ page, context, checkedPage }, info) => {
-  await openLinkPage(page);
-  let queries = 0;
-  const evaluate = page.evaluate;
-  const cookies = context.cookies;
-  page.evaluate = (...args: Parameters<typeof evaluate>) => { queries++; return evaluate.apply(page, args); };
-  context.cookies = (...args) => { queries++; return cookies.apply(context, args); };
-  try {
+test.describe('successful checked navigation', () => {
+  test.describe.configure({ mode: 'serial' });
+  let observed: { queries: () => number; attachments: () => { name: string }[]; restore: () => void } | undefined;
+
+  test('makes no diagnostic queries or attachments', async ({ page, context, checkedPage }, info) => {
+    await openLinkPage(page);
+    let queries = 0;
+    const evaluate = page.evaluate;
+    const cookies = context.cookies;
+    page.evaluate = (...args: Parameters<typeof evaluate>) => { queries++; return evaluate.apply(page, args); };
+    context.cookies = (...args) => { queries++; return cookies.apply(context, args); };
+    // Keep the counters installed through checkedPage teardown, then inspect them
+    // in a separate passing test after both fixtures have finished.
+    observed = {
+      queries: () => queries,
+      attachments: () => info.attachments,
+      restore: () => { page.evaluate = evaluate; context.cookies = cookies; },
+    };
     await checkedPage.navigate(() => page.getByRole('link', { name: 'Leave', exact: true }).click());
     await expect(page).toHaveURL('/destination');
-    expect(queries).toBe(0);
-    expect(info.attachments.filter(item => item.name === 'navigation-failure')).toEqual([]);
-  } finally {
-    page.evaluate = evaluate;
-    context.cookies = cookies;
-  }
+  });
+
+  test('also makes no diagnostic queries or attachments during teardown', () => {
+    try {
+      expect(observed).toBeDefined();
+      expect(observed!.queries()).toBe(0);
+      expect(observed!.attachments().filter(item => item.name === 'navigation-failure')).toEqual([]);
+    } finally {
+      observed?.restore();
+    }
+  });
 });
 
 test.describe('a URL assertion after the checked action', () => {
