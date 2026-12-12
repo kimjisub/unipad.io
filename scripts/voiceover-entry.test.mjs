@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createRequire } from 'node:module';
 import { enterReaderPage } from '../e2e/voiceover-entry.ts';
+
+test('the fake entry contract does not load native screen-reader drivers', () => {
+  const require = createRequire(import.meta.url);
+  assert.equal(Boolean(require.cache[require.resolve('@guidepup/guidepup')]), false,
+    'native driver loading belongs to page preparation, outside the fake reporting contract');
+});
 
 function reader({ missed = 0, outside = false } = {}) {
   let time = 0;
