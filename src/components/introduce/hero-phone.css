@@ -161,6 +161,9 @@
     fill: var(--muted-foreground);
     color: var(--muted-foreground);
   }
+}
+
+@media (min-width: 320px) and (max-width: 639px) and (orientation: portrait) {
   #navigation[data-home] > div {
     padding-left: 16px;
     padding-right: 4px;
