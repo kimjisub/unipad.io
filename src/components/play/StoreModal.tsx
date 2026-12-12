@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useTranslations } from 'next-intl';
 import { useClientReady } from '@/hooks/useClientReady';
-import { useWindowKeyDown } from '@/hooks/useWindowKeyDown';
+import { useModalKeyboard } from '@/hooks/useModalKeyboard';
 import type { StoreItem } from '@/lib/store';
 import { isComposingKey, listboxTargetIndex, targetHandlesOwnKeys } from './listboxNavigation';
 import { isSearchShortcut, isTextEntryTarget } from './keyboardShortcuts';
@@ -12,7 +12,7 @@ import { isSearchShortcut, isTextEntryTarget } from './keyboardShortcuts';
 const STORE_UI_PREF_KEY = 'store_ui_pref_v1';
 
 /**
- * The store keeps focus in its search field, so only up and down move the selection;
+ * Up and down move the store selection, including while search has focus;
  * Home and End stay with the text caret.
  */
 function storeTargetIndex(key: string, current: number, count: number): number | null {
@@ -75,7 +75,6 @@ export function StoreModal({
   const tBadge = useTranslations('play.badge');
   const reduceMotion = useReducedMotion();
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedCode, setSelectedCode] = useState<string | null>(() => (
     visible ? items.find((item) => item.code === preferredCode)?.code ?? items[0]?.code ?? null : null
@@ -123,37 +122,6 @@ export function StoreModal({
       }
     }
   }
-
-  const focusInitialControl = useCallback(() => {
-    // A touch keyboard would cover the pack's failure and Retry before search was requested.
-    const target = window.matchMedia('(pointer: coarse)').matches
-      ? (closeButtonRef.current?.disabled ? null : closeButtonRef.current)
-      : searchInputRef.current;
-    (target ?? dialogRef.current)?.focus({ preventScroll: true });
-  }, []);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!visible || !dialog) return;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    focusInitialControl();
-    const keepFocus = (event: FocusEvent) => {
-      if (!dialog.contains(event.target as Node)) focusInitialControl();
-    };
-    window.addEventListener('focusin', keepFocus);
-    return () => {
-      window.removeEventListener('focusin', keepFocus);
-      if (opener?.isConnected) opener.focus({ preventScroll: true });
-    };
-  }, [visible, focusInitialControl]);
-
-  useEffect(() => {
-    if (!visible) return;
-    const dialog = dialogRef.current;
-    // Loading and retries can remove the focused control. Keep an explicit choice if it remains.
-    if (document.activeElement !== dialog && dialog?.contains(document.activeElement)) return;
-    focusInitialControl();
-  }, [visible, loading, error, focusInitialControl]);
 
   const visibleItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -244,21 +212,41 @@ export function StoreModal({
     else onDownload(selectedItem);
   }, [visibleItems, selectedIndex, selectedItem, downloadingCode, failedCode, downloadedCodes, onPlayDownloaded, onRetryFailed, onDownload]);
 
-  useWindowKeyDown((event) => {
-    const isTextInput = isTextEntryTarget(event);
+  const { focusInitial } = useModalKeyboard({
+    dialogRef,
+    layerRef: dialogRef,
+    initialFocusRef: dialogRef,
+    enabled: visible,
+    initialFocusTarget: () => (
+      // Enter on the initial target must not activate Close when a hardware keyboard is attached.
+      window.matchMedia('(pointer: coarse)').matches ? dialogRef.current : searchInputRef.current
+    ),
+    onEscape: () => { if (!downloadingCode) onClose(); },
+    onKeyDown: (event) => {
+      const isTextInput = isTextEntryTarget(event);
+      if (isSearchShortcut(event) && !isTextInput) {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+        return true;
+      }
+      if (event.target === searchInputRef.current && event.key === 'Escape') {
+        event.preventDefault();
+        setSearch('');
+        dialogRef.current?.focus({ preventScroll: true });
+        return true;
+      }
+      if (!isTextInput || event.target === searchInputRef.current) handleSelectionKey(event);
+      return event.defaultPrevented;
+    },
+  });
 
-    if (isSearchShortcut(event) && !isTextInput) {
-      event.preventDefault();
-      searchInputRef.current?.focus();
-      return;
-    }
-
-    if (event.key === 'Escape' && !downloadingCode) {
-      onClose();
-      return;
-    }
-    if (!isTextInput) handleSelectionKey(event);
-  }, { enabled: visible });
+  useEffect(() => {
+    if (!visible) return;
+    const dialog = dialogRef.current;
+    // Loading can remove a focused control; only the top dialog may recover focus.
+    if (document.activeElement !== dialog && dialog?.contains(document.activeElement)) return;
+    focusInitial();
+  }, [visible, loading, error, focusInitial]);
 
   const failedItem = failedCode ? items.find((item) => item.code === failedCode) : undefined;
   const canceledItem = canceledCode ? items.find((item) => item.code === canceledCode) : undefined;
@@ -282,17 +270,6 @@ export function StoreModal({
           role="dialog"
           aria-modal="true"
           aria-label={t('ariaLabel')}
-          onKeyDown={(event) => {
-            if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
-            const targets = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
-              'button:not(:disabled):not([tabindex="-1"]), input:not(:disabled), [href], [tabindex="0"]',
-            ));
-            const index = targets.indexOf(document.activeElement as HTMLElement);
-            if (index === -1 || (event.shiftKey ? index === 0 : index === targets.length - 1)) {
-              event.preventDefault();
-              (event.shiftKey ? targets.at(-1) : targets[0])?.focus({ preventScroll: true });
-            }
-          }}
         >
           <motion.div
             className="absolute inset-0 bg-black/70 backdrop-blur-sm"
@@ -336,7 +313,6 @@ export function StoreModal({
                 {tCommon('reload')}
               </button>
               <button
-                ref={closeButtonRef}
                 className="px-3 py-1 rounded-lg text-xs text-white/60 bg-white/[0.06] hover:bg-white/10 disabled:opacity-50 transition-colors"
                 onClick={onClose}
                 disabled={Boolean(downloadingCode)}
@@ -403,16 +379,6 @@ export function StoreModal({
                 ref={searchInputRef}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setSearch('');
-                    searchInputRef.current?.blur();
-                    return;
-                  }
-                  handleSelectionKey(e.nativeEvent);
-                }}
                 placeholder={t('searchPlaceholder')}
                 className="w-full px-3 py-1.5 rounded-lg bg-white/[0.04] text-xs text-white placeholder:text-white/25 outline-none border border-transparent focus:border-accent/30 focus:bg-white/[0.07] transition-colors"
               />

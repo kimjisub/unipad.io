@@ -223,10 +223,10 @@ for (const loading of [false, true]) test(`touch store opens without text entry,
   coarsePointer = true;
   const props = { ...storeProps, visible: true };
   const view = render(wrapped(StoreModal, { ...props, loading }));
-  const close = view.getByRole('button', { name: 'Close', exact: true });
-  assert.equal(document.activeElement === close, true);
+  const dialog = view.getByRole('dialog');
+  assert.equal(document.activeElement === dialog, true);
   view.rerender(wrapped(StoreModal, props));
-  assert.equal(document.activeElement === close, true);
+  assert.equal(document.activeElement === dialog, true);
   const search = view.getByRole('textbox');
   search.focus();
   fireEvent.change(search, { target: { value: 'Second' } });
@@ -239,12 +239,12 @@ test('touch connection failure and retry keep focus on a non-input control', () 
   coarsePointer = true;
   const props = { ...storeProps, visible: true };
   const view = render(wrapped(StoreModal, { ...props, error: "Couldn't connect" }));
-  assert.equal(document.activeElement === view.getByRole('button', { name: 'Close', exact: true }), true);
+  assert.equal(document.activeElement === view.getByRole('dialog'), true);
   view.getByRole('button', { name: 'Retry', exact: true }).focus();
   view.rerender(wrapped(StoreModal, { ...props, loading: true }));
-  assert.equal(document.activeElement === view.getByRole('button', { name: 'Close', exact: true }), true);
+  assert.equal(document.activeElement === view.getByRole('dialog'), true);
   view.rerender(wrapped(StoreModal, props));
-  assert.equal(document.activeElement === view.getByRole('button', { name: 'Close', exact: true }), true);
+  assert.equal(document.activeElement === view.getByRole('dialog'), true);
 });
 
 test('a touch store whose Close is disabled focuses the dialog without opening text entry', () => {

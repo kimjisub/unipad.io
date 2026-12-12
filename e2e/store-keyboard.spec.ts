@@ -1,5 +1,5 @@
 import type { BrowserContext, Page } from '@playwright/test';
-import { test, expect, stateTimeout } from './browser';
+import { test, expect, expectPads, stateTimeout } from './browser';
 import { connectStore, startEachPageOnSocket } from './database';
 import { markFirstPlayDone, seedSavedPacks } from './saved-packs';
 
@@ -28,7 +28,7 @@ async function openStore(page: Page, context: BrowserContext, touch = false, key
     await page.keyboard.press('Enter');
   } else await opener.click();
   await expect(store(page).getByRole('option')).toHaveCount(PACKS.length, { timeout: stateTimeout });
-  await expect(touch ? store(page).getByRole('button', { name: 'Close', exact: true }) : search(page)).toBeFocused({ timeout: stateTimeout });
+  await expect(touch ? store(page) : search(page)).toBeFocused({ timeout: stateTimeout });
 }
 
 /** Records every pack download the store starts; each one fails at once, so none blocks the next. */
@@ -296,8 +296,105 @@ for (const locale of ['en', 'ko'] as const) for (const landscape of [true, false
       await page.getByRole('button', { name: locale === 'en' ? 'Get a pack' : '팩 받기', exact: true }).click();
       const retry = store(page).getByRole('button', { name: labels.retry, exact: true });
       await expect(retry).toBeInViewport({ ratio: 1, timeout: 6500 });
-      await expect(store(page).getByRole('button', { name: labels.close, exact: true })).toBeFocused();
+      await expect(store(page)).toBeFocused();
       await info.attach('connection-failed-before-search', { body: await page.screenshot(), contentType: 'image/png' });
     });
   });
 }
+
+// Delay the shared-link lookup until the store has opened underneath it.
+async function gatedStore(context: BrowserContext, pack: typeof PACKS[number]) {
+  await context.route('**/firebaseremoteconfig.googleapis.com/**', route => route.fulfill({ json: { entries: {}, state: 'NO_CHANGE' } }));
+  let open = false; const waiting: (() => void)[] = [];
+  await context.routeWebSocket(/firebaseio\.com|firebasedatabase\.app/, socket => {
+    socket.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (message.t !== 'd') return;
+      const { r, a, b } = message.d;
+      const answer = () => {
+        if (a === 'q' && (b.p === '/store' || b.p === '/storeCount')) {
+          const d = b.p === '/store' ? { [pack.code]: pack } : 1;
+          socket.send(JSON.stringify({ t: 'd', d: { a: 'd', b: { p: b.p, d } } }));
+          socket.send(JSON.stringify({ t: 'd', d: { r, b: { s: 'ok', d: '' } } }));
+          return;
+        }
+        socket.send(JSON.stringify({ t: 'd', d: { r, b: { s: 'ok', d: a === 'g' ? (b.p === '/store' ? { [pack.code]: pack } : 1) : '' } } }));
+      };
+      if (open || b?.p === '/storeCount') answer(); else waiting.push(answer);
+    });
+    socket.send(JSON.stringify({ t: 'c', d: { t: 'h', d: { ts: Date.now(), v: '5', h: new URL(socket.url()).hostname, s: 'browser-test-session' } } }));
+  });
+  return () => { open = true; for (const w of waiting.splice(0)) w(); };
+}
+
+
+for (const touch of [false, true]) test.describe(`overlapping store confirmation touch=${touch}`, () => {
+  test.use({ hasTouch: touch, viewport: { width: 1024, height: 768 } });
+  test('a shared install confirmation owns focus and keys above the store', async ({ page, context }, info) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await startEachPageOnSocket(context);
+    const release = await gatedStore(context, PACKS[0]);
+    await markFirstPlayDone(page);
+    await recordDownloads(page);
+    await page.goto(`/play?code=${PACKS[0].code}`);
+    const opener = page.getByRole('button', { name: 'Get a pack', exact: true });
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    await expect(store(page)).toBeFocused();
+    release();
+    const confirm = page.getByRole('alertdialog');
+    await expect(confirm).toBeVisible({ timeout: stateTimeout });
+    await info.attach('confirmation-over-store', { body: await page.screenshot(), contentType: 'image/png' });
+    expect(errors).toEqual([]);
+    await expect(confirm.getByRole('button', { name: 'Install', exact: true })).toBeFocused();
+    // Loading has now ended under the confirmation. Neither it nor a stray focus may steal keys.
+    await search(page).focus();
+    await expect(confirm.getByRole('button', { name: 'Install', exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(confirm.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(confirm.getByRole('button', { name: 'Install', exact: true })).toBeFocused();
+    if (touch) await confirm.getByRole('button', { name: 'Install', exact: true }).tap();
+    else await page.keyboard.press('Escape');
+    await expect(confirm).toHaveCount(0);
+    await expect(store(page)).toBeVisible();
+    // The store was still loading when covered, so restore its previously focused dialog.
+    await expect(store(page)).toBeFocused();
+    await store(page).getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(store(page)).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe('touch device with a hardware keyboard', () => {
+  test.use({ hasTouch: true, viewport: { width: 1024, height: 768 } });
+  test('arrows and Enter download and retry the selected pack without closing the store', async ({ page, context }, info) => {
+    const downloads = await recordDownloads(page);
+    await openStore(page, context, true);
+    await page.keyboard.press('ArrowDown');
+    await expectSelected(page, second);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => downloads).toEqual([PACKS[1].url]);
+    await expect(store(page)).toBeVisible();
+    const row = store(page).locator(`[data-store-code="${PACKS[1].code}"]`);
+    await expect(row.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => downloads).toEqual([PACKS[1].url, PACKS[1].url]);
+    await expect(store(page)).toBeVisible();
+    await info.attach('touch-keyboard-after-enter', { body: await page.screenshot(), contentType: 'image/png' });
+  });
+  test('Enter plays the selected pack after it has downloaded', async ({ page, context }) => {
+    await page.route((url) => url.hostname === 'unipad-browser-test.invalid', route => route.fulfill({ path: 'e2e/fixtures/basic.uni' }));
+    await openStore(page, context, true);
+    await page.keyboard.press('ArrowDown');
+    await expectSelected(page, second);
+    await page.keyboard.press('Enter');
+    await expect(store(page).locator(`[data-store-code="${PACKS[1].code}"]`).getByRole('button', { name: 'Play', exact: true })).toBeVisible({ timeout: stateTimeout });
+    await page.keyboard.press('Enter');
+    await expectPads(page);
+    await expect(store(page)).toHaveCount(0);
+  });
+
+});
