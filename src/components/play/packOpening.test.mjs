@@ -237,6 +237,31 @@ for (const phase of ['themeSetting', 'themeRead', 'themeLoad']) {
   }
 }
 
+for (const source of ['saved', 'import']) for (const reject of [false, true]) {
+  test(`${source} opens its address and theme without waiting for ${reject ? 'failed' : 'slow'} last-pack persistence`, async () => {
+    const view = await mount();
+    storage.set('lastThemeId', 'skin');
+    const writing = hold('lastWrite');
+    let opened;
+    try {
+      await flush(() => {
+        if (source === 'saved') main.onPlay('A').then(result => { opened = result; });
+        else fireEvent.change(view.container.querySelector('input[data-unipack-import]'), { target: { files: [importFile()] } });
+        return writing.entered.promise;
+      });
+      await flush();
+      assert.equal(currentUrlPack(), source === 'saved' ? 'A' : 'Imported');
+      assert.deepEqual(themes, ['saved-theme']);
+      if (source === 'saved') assert.equal(opened, true, 'a pending preference write cannot leave an opened pack unfinished');
+    } finally {
+      await flush(() => reject ? writing.reject(new Error('Preference write aborted')) : writing.resolve());
+    }
+    assert.equal(currentUrlPack(), source === 'saved' ? 'A' : 'Imported');
+    assert.deepEqual(themes, ['saved-theme']);
+    if (source === 'saved') assert.equal(opened, true);
+  });
+}
+
 test('a last-pack write that finishes late cannot overwrite the newer successful open', async () => {
   await mount();
   const writing = hold('lastWrite');
@@ -244,7 +269,7 @@ test('a last-pack write that finishes late cannot overwrite the newer successful
   await flush(() => { first = main.onPlay('A'); return writing.entered.promise; });
   await flush(() => { second = main.onPlay('B'); });
   await flush(() => { writing.resolve(); return Promise.all([first, second]); });
-  assert.equal(await first, null);
+  assert.equal(await first, true, 'the first open already finished before its preference write');
   assert.equal(await second, true);
   assert.equal(storage.get('lastUniPackId'), 'B');
   assert.equal(currentUrlPack(), 'B');
@@ -330,7 +355,7 @@ test('a last-pack write stays ordered across page unmount and remount', async ()
   await flush();
   await flush(() => { second = main.onPlay('B'); });
   await flush(() => { writing.resolve(); return Promise.all([first, second]); });
-  assert.equal(await first, null);
+  assert.equal(await first, true, 'the open finished before unmounting');
   assert.equal(storage.get('lastUniPackId'), 'B');
   assert.equal(currentUrlPack(), 'B');
 });
@@ -511,8 +536,10 @@ test('the tap that installs a shared pack prepares sound before the download sta
   assert.ok(install, 'the shared link asks before installing');
   assert.equal(install.label, 'confirmInstall', 'the dialog is named by its title');
   assert.equal(install.confirmText, 'install', 'the button says what it does');
-  install.onConfirm();
-  assert.equal(audioPreparations, 1, 'sound is prepared within the tap, not after the download');
+  act(() => {
+    install.onConfirm();
+    assert.equal(audioPreparations, 1, 'sound is prepared within the tap, not after the download');
+  });
   await flush();
 });
 
