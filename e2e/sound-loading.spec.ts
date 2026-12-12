@@ -344,24 +344,16 @@ for (const locale of ['en', 'ko']) {
         const settled = current === previous;
         previous = current;
         return settled;
-      }).toBe(true);
+      }, { intervals: [500] }).toBe(true);
     };
-    // Observe each native keyboard scroll before releasing the key: an immediate
-    // keyup can arrive before Chromium has started scrolling the focused region.
-    await page.keyboard.down('PageDown');
-    try {
-      await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-    } finally {
-      await page.keyboard.up('PageDown');
-    }
-    // Chromium can ignore End while the preceding smooth scroll is ending.
+    // Compare positions on separate scroll-processing cycles, including after focus.
+    // Two quick reads can match before Chromium finishes a native keyboard scroll.
     await waitForScrollToSettle();
-    await page.keyboard.down('End');
-    try {
-      await expect.poll(() => scroll.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThan(2);
-    } finally {
-      await page.keyboard.up('End');
-    }
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+    await waitForScrollToSettle();
+    await page.keyboard.press('End');
+    await expect.poll(() => scroll.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThan(2);
     await info.attach(`${locale}-long-list-bottom`, { body: await page.screenshot(), contentType: 'image/png' });
     for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
       await page.keyboard.press(key);
