@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { mainScreenCallbacks, require, stub } from './mainScreenTestPage.mjs';
 
+// Capture the real clock before any test enables mocked timers.
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+const HISTORY_TRAVERSAL_TIMEOUT_MS = 10_000;
+
 const React = await import('react');
 const { render, cleanup, fireEvent, act, within, waitFor } = await import('@testing-library/react');
 stub('../../lib/unipack/storage.ts', { getSetting: async () => null, setSetting: async () => {} });
@@ -100,12 +105,51 @@ for (const closeLowerFirst of [false, true]) test(`only the newest confirmation 
   }
 });
 
-for (const helpFirst of [true, false]) test(`help and confirmation share focus, keys and visible order (help first: ${helpFirst})`, async () => {
+for (const expireWhileWaiting of [false, true]) for (const helpFirst of [true, false]) test(`help and confirmation share focus, keys and visible order (help first: ${helpFirst}, deadline during waitFor: ${expireWhileWaiting})`, async t => {
   const opener = document.createElement('button');
   document.body.append(opener);
   opener.focus();
   const calls = [];
   const returnFocusRef = { current: opener };
+  const historyBefore = window.history.state;
+  let helpEntry;
+  async function waitForClosed(target) {
+    // Start the existing deadline first, then expire it before jsdom can run
+    // any remaining history task. A close that still needs popstate must fail.
+    if (expireWhileWaiting) t.mock.timers.enable({ apis: ['setTimeout'] });
+    let closed;
+    try {
+      closed = waitFor(() => assert.equal(target.isConnected, false));
+      if (expireWhileWaiting) t.mock.timers.tick(1000);
+    } finally {
+      if (expireWhileWaiting) t.mock.timers.reset();
+    }
+    await closed;
+  }
+  async function pressEscape(target) {
+    await act(async () => {
+      let onPopState, historyDeadline;
+      const traversed = target.getAttribute('role') === 'dialog' ? new Promise((resolve, reject) => {
+        onPopState = resolve;
+        window.addEventListener('popstate', onPopState, { once: true });
+        historyDeadline = realSetTimeout(() => reject(new Error(
+          `Connection help did not emit popstate within ${HISTORY_TRAVERSAL_TIMEOUT_MS} ms after Escape`,
+        )), HISTORY_TRAVERSAL_TIMEOUT_MS);
+      }) : null;
+      try {
+        fireEvent.keyDown(document.body, { key: 'Escape' });
+        if (traversed) {
+          assert.equal(target.isConnected, true, 'help stays mounted until history traversal');
+          assert.equal(window.history.state?.connectionHelp, helpEntry, 'this help history entry is still current');
+          assert.equal(calls.includes('help'), false, 'onClose waits for popstate');
+          await traversed;
+        }
+      } finally {
+        realClearTimeout(historyDeadline);
+        if (onPopState) window.removeEventListener('popstate', onPopState);
+      }
+    });
+  }
   function Screen() {
     const [both, setBoth] = React.useState(false);
     const [help, setHelp] = React.useState(true);
@@ -129,22 +173,27 @@ for (const helpFirst of [true, false]) test(`help and confirmation share focus, 
     const errors = listenerErrors(() => fireEvent.click(view.getByText('Open second')));
     assert.deepEqual(errors, [], 'mixed dialogs must not fight for focus');
     const upper = view.getByRole(helpFirst ? 'alertdialog' : 'dialog');
+    helpEntry = window.history.state?.connectionHelp;
+    assert.ok(helpEntry, 'help owns a history entry');
     assert.ok(upper.contains(document.activeElement), 'the newest dialog owns focus');
     assert.ok(Number(upper.parentElement.style.zIndex) > Number(lower.parentElement.style.zIndex), 'keyboard order matches visible order');
     for (const shiftKey of [false, true]) {
       assert.deepEqual(listenerErrors(() => fireEvent.keyDown(document.activeElement, { key: 'Tab', shiftKey })), []);
       assert.ok(upper.contains(document.activeElement));
     }
-    fireEvent.keyDown(document.body, { key: 'Escape' });
-    await waitFor(() => assert.equal(upper.isConnected, false));
+    await pressEscape(upper);
+    await waitForClosed(upper);
     assert.deepEqual(calls, [helpFirst ? 'confirmation' : 'help']);
     assert.equal(document.activeElement, previous, 'closing the upper dialog restores the lower selection');
-    fireEvent.keyDown(document.body, { key: 'Escape' });
-    await waitFor(() => assert.equal(lower.isConnected, false));
+    await pressEscape(lower);
+    await waitForClosed(lower);
+    assert.deepEqual(calls, helpFirst ? ['confirmation', 'help'] : ['help', 'confirmation']);
+    assert.equal(Boolean(window.history.state?.connectionHelp), false);
     assert.equal(document.activeElement, opener);
   } finally {
     cleanup();
-    await waitFor(() => assert.equal(Boolean(window.history.state?.connectionHelp), false));
+    // Restore the fixture even when closing fails, without masking its error.
+    window.history.replaceState(historyBefore, '');
     opener.remove();
   }
 });
