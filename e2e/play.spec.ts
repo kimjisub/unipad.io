@@ -223,7 +223,8 @@ for (const { value: profile } of LAUNCHPAD_PROFILE_OPTIONS) {
 
 test('setting observation prepares its connection before the choice and reads only committed values', async ({ page }, info) => {
   // Keep app startup out of this native IndexedDB probe. Only delivery of the observer's first
-  // open is held; writes, transaction commits and value reads still use the real browser database.
+  // open is delayed beyond the unchanged five-second assertion deadline. Writes, transaction
+  // commits and value reads still use the real browser database.
   await page.route('**/setting-observer', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Setting observer</title>' }));
   await page.goto('/setting-observer');
   const probe = await page.evaluateHandle(async () => {
@@ -236,7 +237,6 @@ test('setting observation prepares its connection before the choice and reads on
       open.onsuccess = () => resolve(open.result);
       open.onerror = () => reject(open.error);
     });
-    let release = () => {};
     let holdNextOpen = true;
     indexedDB.open = (...args: Parameters<IDBFactory['open']>) => {
       mark('open-start');
@@ -246,7 +246,9 @@ test('setting observation prepares its connection before the choice and reads on
       Object.defineProperty(request, 'onsuccess', { set(handler: (event: Event) => void) {
         request.addEventListener('success', event => {
           mark('open-held');
-          release = () => { mark('open-delivered'); handler.call(request, event); };
+          // Reproduce setup crossing the observed five-second poll deadline, without relying on
+          // the runner to happen to stall. This delay belongs only to the regression stimulus.
+          setTimeout(() => { mark('open-delivered'); handler.call(request, event); }, 6_000);
         }, { once: true });
       } });
       return request;
@@ -260,7 +262,6 @@ test('setting observation prepares its connection before the choice and reads on
     };
     return {
       events,
-      release: () => release(),
       write: (value: string, abort = false) => new Promise<void>((resolve, reject) => {
         mark('write-start');
         const tx = writer.transaction('settings', 'readwrite');
@@ -272,30 +273,26 @@ test('setting observation prepares its connection before the choice and reads on
       close: () => writer.close(),
     };
   });
-  const checking = withStoredSetting(page, 'midiProfile', async read => {
-    await probe.evaluate(p => p.write('matrix'));
-    await expect.poll(read).toBe('matrix');
-    await probe.evaluate(p => p.write('auto'));
-    await expect.poll(read).toBe('auto');
-    await probe.evaluate(p => p.write('none', true));
-    expect(await read()).toBe('auto');
-  });
   try {
-    await expect.poll(() => probe.evaluate(p => p.events.map(e => e.phase))).toContain('open-held');
-    // An assertion that opens on its first poll starts the choice before this preparation ends.
-    expect(await probe.evaluate(p => p.events.map(e => e.phase))).not.toContain('write-start');
+    await withStoredSetting(page, 'midiProfile', async read => {
+      await probe.evaluate(p => p.write('matrix'));
+      await expect.poll(read).toBe('matrix');
+      await probe.evaluate(p => p.write('auto'));
+      await expect.poll(read).toBe('auto');
+      await probe.evaluate(p => p.write('none', true));
+      expect(await read()).toBe('auto');
+    });
+    const phases = await probe.evaluate(p => p.events.map(e => e.phase));
+    expect(phases.filter(phase => phase === 'open-start')).toHaveLength(1);
+    expect(phases.filter(phase => phase === 'read-success')).toHaveLength(3);
+    expect(phases.filter(phase => phase === 'write-complete')).toHaveLength(2);
+    expect(phases.filter(phase => phase === 'write-abort')).toHaveLength(1);
   } finally {
-    await probe.evaluate(p => p.release());
     try {
-      await checking;
-      const phases = await probe.evaluate(p => p.events.map(e => e.phase));
-      expect(phases.filter(phase => phase === 'open-start')).toHaveLength(1);
-      expect(phases.filter(phase => phase === 'read-success')).toHaveLength(3);
-      expect(phases.filter(phase => phase === 'write-complete')).toHaveLength(2);
-      expect(phases.filter(phase => phase === 'write-abort')).toHaveLength(1);
-    }
-    finally {
+      // Preserve the late read as well when the old algorithm's assertion already timed out.
+      await expect.poll(() => probe.evaluate(p => p.events.map(e => e.phase))).toContain('read-success');
       await info.attach('setting-storage-phases', { body: JSON.stringify(await probe.evaluate(p => p.events)), contentType: 'application/json' });
+    } finally {
       await probe.evaluate(p => p.close());
       await probe.dispose();
     }
