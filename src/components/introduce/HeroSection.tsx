@@ -5,7 +5,9 @@ import { HomeStartClicks } from '@/components/introduce/HomeStartClicks';
 import { LaunchpadDemo } from '@/components/introduce/LaunchpadDemo';
 import { LARGE_BUTTON_CLASS, StoreButtons } from '@/components/introduce/StoreButtons';
 import { Link } from '@/i18n/navigation';
-import { GET_STARTED_PATH } from '@/lib/constants';
+import { GET_STARTED_PATH, SCROLL_TOP_AVOID_ATTRIBUTE } from '@/lib/constants';
+
+const PORTRAIT_SCROLL_AVOID = { [SCROLL_TOP_AVOID_ATTRIBUTE]: '(max-width: 639px) and (orientation: portrait)' };
 
 /**
  * 첫 화면 윗부분. 제목·설명·세 시작 버튼은 서버에서 그려 움직임 없이 처음부터 보이고,
@@ -18,7 +20,7 @@ export const HeroSection = () => {
 	const tCta = useTranslations('cta');
 
 	return (
-		<section id="hero" aria-labelledby="hero-title" className="overflow-x-clip">
+		<section id="hero" aria-labelledby="hero-title" className="overflow-x-clip" {...PORTRAIT_SCROLL_AVOID}>
 			<div className="hero-layout mx-auto grid max-w-6xl items-center gap-11 px-5 pb-14 pt-7 md:px-8 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-16 lg:pb-24 lg:pt-[5.5rem]">
 				<div className="hero-copy min-w-0">
 					<p className="hero-badge inline-flex items-center gap-2 text-sm text-muted-foreground">

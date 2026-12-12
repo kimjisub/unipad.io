@@ -440,11 +440,22 @@ for (const locale of ['ko', 'en']) {
       await info.attach('portrait-large-first-screen', { body: await page.screenshot(), contentType: 'image/png' });
       for (const [index, control] of (await hero.locator('a').all()).entries()) {
         await control.scrollIntoViewIfNeeded();
+        await waitForButtonAtRest(page);
         expect(await reachable(control)).toEqual({ inside: true, pressable: true });
         // An element capture taller than the viewport resets Chromium's native font size.
         // Capture each action in the unchanged viewport so the evidence keeps the tested size.
         await info.attach(`portrait-large-action-${index}`, { body: await page.screenshot(), contentType: 'image/png' });
         await expect(page.locator('html')).toHaveCSS('font-size', '32px');
+        const covered = await page.evaluate(selector => {
+          const button = document.querySelector(selector);
+          if (!button) return [];
+          const box = button.getBoundingClientRect();
+          return [...document.querySelectorAll<HTMLAnchorElement>('#hero a')].filter(link => {
+            const other = link.getBoundingClientRect();
+            return box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom;
+          }).map(link => link.innerText);
+        }, scrollButtonSelector);
+        expect(covered, 'the scroll-to-top button leaves every hero link clear').toEqual([]);
       }
     });
   }
