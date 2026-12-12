@@ -1,6 +1,6 @@
 'use client';
 
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 
 /** One button that undoes what the notice reports. */
 export interface PlayToastAction {
@@ -30,31 +30,28 @@ interface PlayToastProps {
  */
 export function PlayToast({ notice, rightInset = 0 }: PlayToastProps) {
   return (
-    // The region stays in place while notices come and go, so each new one is read.
+    // Keep the live region, but remove obsolete text immediately without waiting for an exit animation.
     <div role="status" aria-live="polite" aria-atomic="true">
-      <AnimatePresence>
-        {notice && (
-          <motion.div
-            className="pointer-events-none fixed bottom-6 z-[200] w-max flex items-center gap-3 px-4 py-2 rounded-2xl bg-black/80 text-xs text-center text-white border border-white/15"
-            style={{ left: `calc(50% - ${rightInset / 2}px)`, maxWidth: `calc(100% - ${rightInset}px - 2rem)` }}
-            initial={{ opacity: 0, x: '-50%', y: 10, scale: 0.97 }}
-            animate={{ opacity: 1, x: '-50%', y: 0, scale: 1 }}
-            exit={{ opacity: 0, x: '-50%', y: 8, scale: 0.98 }}
-            transition={{ duration: 0.2 }}
-          >
-            <span>{notice.message}</span>
-            {notice.action && (
-              <button
-                type="button"
-                className="pointer-events-auto -my-1.5 -mr-2 shrink-0 rounded-xl px-2 py-1.5 font-semibold text-sky-300 hover:bg-white/10 transition-colors"
-                onClick={notice.action.onPress}
-              >
-                {notice.action.label}
-              </button>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {notice && (
+        <motion.div
+          className="pointer-events-none fixed bottom-6 z-[200] w-max flex items-center gap-3 px-4 py-2 rounded-2xl bg-black/80 text-xs text-center text-white border border-white/15"
+          style={{ left: `calc(50% - ${rightInset / 2}px)`, maxWidth: `calc(100% - ${rightInset}px - 2rem)` }}
+          initial={{ opacity: 0, x: '-50%', y: 10, scale: 0.97 }}
+          animate={{ opacity: 1, x: '-50%', y: 0, scale: 1 }}
+          transition={{ duration: 0.2 }}
+        >
+          <span>{notice.message}</span>
+          {notice.action && (
+            <button
+              type="button"
+              className="pointer-events-auto -my-1.5 -mr-2 shrink-0 rounded-xl px-2 py-1.5 font-semibold text-sky-300 hover:bg-white/10 transition-colors"
+              onClick={notice.action.onPress}
+            >
+              {notice.action.label}
+            </button>
+          )}
+        </motion.div>
+      )}
     </div>
   );
 }
