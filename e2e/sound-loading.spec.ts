@@ -337,8 +337,21 @@ for (const locale of ['en', 'ko']) {
     await expect(dialog.getByRole('button', { name: locale === 'ko' ? '뒤로' : 'Back', exact: true })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(scroll).toBeFocused();
+    const waitForScrollToSettle = async () => {
+      let previous: number | undefined;
+      await expect.poll(async () => {
+        const current = await scroll.evaluate(node => node.scrollTop);
+        const settled = current === previous;
+        previous = current;
+        return settled;
+      }).toBe(true);
+    };
+    // Let focus scrolling finish, then wait for two equal positions after PageDown.
+    // Chromium can ignore the next navigation key while a smooth scroll is ending.
+    await waitForScrollToSettle();
     await page.keyboard.press('PageDown');
     await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+    await waitForScrollToSettle();
     await page.keyboard.press('End');
     await expect.poll(() => scroll.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThan(2);
     await info.attach(`${locale}-long-list-bottom`, { body: await page.screenshot(), contentType: 'image/png' });
