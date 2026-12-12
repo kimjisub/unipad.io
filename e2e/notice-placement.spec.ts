@@ -56,7 +56,7 @@ for (const locale of ['en', 'ko']) for (const viewport of [
     await startEachPageOnSocket(context);
     const item = { code: 'notice-long', title: 'Martin Garrix ft. Dua Lipa - _Scared_To_Be_Lonely (Beau Collins Remix)', producerName: 'Browser Tests', url: 'https://unipack.unipad.io/store/notice-long.zip', downloadCount: 1 };
     // Hold only the notice expiry for static layout captures; state-transition tests use real timers.
-    await page.addInitScript(duration => {
+    await page.addInitScript(({ duration, url }) => {
       let armed = false;
       Object.assign(window, { holdNoticeForGeometry: () => { armed = true; } });
       const schedule = window.setTimeout;
@@ -64,53 +64,65 @@ for (const locale of ['en', 'ko']) for (const viewport of [
         if (armed && delay === duration) { armed = false; return schedule(callback, 60_000, ...args); }
         return schedule(callback, delay, ...args);
       }) as typeof window.setTimeout;
-    }, toastDurationMs(t.toast.downloadingPack.replace('{title}', item.title)));
+      // Keep the pending transfer alive instead of triggering the real five-second idle deadline.
+      const fetch = window.fetch;
+      window.fetch = async (input, init) => {
+        if (String(input) !== url) return fetch(input, init);
+        let transfer: ReturnType<typeof setInterval>;
+        return new Response(new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array(16));
+            transfer = setInterval(() => controller.enqueue(new Uint8Array(16)), 250);
+            init?.signal?.addEventListener('abort', () => {
+              clearInterval(transfer);
+              controller.error(new DOMException('Canceled', 'AbortError'));
+            }, { once: true });
+          },
+          cancel() { clearInterval(transfer); },
+        }), { headers: { 'Content-Type': 'application/zip', 'Content-Length': '1000000' } });
+      };
+    }, { duration: toastDurationMs(t.toast.downloadingPack.replace('{title}', item.title)), url: item.url });
     const items = Object.fromEntries([item, ...Array.from({ length: 14 }, (_, i) => ({ ...item, code: `notice-extra-${i}`, title: `ZZ Test Pack ${i}`, downloadCount: 0 }))].map(pack => [pack.code, pack]));
     await connectStore(context, 15, items);
-    let release!: () => void;
-    const held = new Promise<void>(resolve => { release = resolve; });
-    await context.route(item.url, async route => { await held; await route.fulfill({ status: 404, body: 'Not found' }); });
-    try {
-      await page.goto('/play?no_analytics=1');
-      await seedSavedPacks(page, Array.from({ length: 14 }, (_, i) => ({ id: `notice-saved-${i}`, title: `Browser Test Pack ${i}`, producerName: 'UniPad Tests', addedAt: i + 1 })));
-      await page.goto('/play?code=notice-long&no_analytics=1');
-      await page.evaluate(() => Reflect.get(window, 'holdNoticeForGeometry')());
-      await page.getByRole('alertdialog').getByRole('button', { name: t.common.install, exact: true }).click();
-      await expect(page.getByRole('alertdialog', { includeHidden: true })).toHaveCount(0);
-      if (screen === 'store') await page.getByRole('button', { name: t.main.store }).click();
-      const scope = screen === 'store' ? page.getByRole('dialog', { name: t.store.ariaLabel, exact: true }) : page.locator('body');
-      const hint = scope.getByText(t[screen].keyHintSearch, { exact: true }).first().locator('../..');
-      const notice = page.locator('[role="status"] > .fixed');
-      await expect(notice).toContainText('_Scared_To_Be_Lonely');
-      await expect(notice).toHaveCSS('opacity', '1');
-      if (screen === 'store') await expect(scope.locator(':scope > div').last()).toHaveCSS('transform', 'none');
-      await expect(scope.getByRole('option').last()).toHaveCSS('transform', 'none');
-      const measurements = await page.evaluate(() => {
-        const rect = (element: Element) => { const r = element.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
-        return {
-          notice: [...document.querySelectorAll('[role="status"] > .fixed')].map(rect),
-          inputs: [...document.querySelectorAll('input')].map(rect),
-          rows: [...document.querySelectorAll('[role="option"]')].map(rect),
-          buttons: [...document.querySelectorAll('button')].map(rect),
-          scroll: [...document.querySelectorAll('.overflow-y-auto')].map(e => ({ top: e.scrollTop, height: e.scrollHeight, visibleHeight: e.clientHeight, end: e.scrollHeight - e.clientHeight })),
-          hints: [...document.querySelectorAll('kbd')].filter(e => e.textContent === '/').map(e => ({ ...rect(e.parentElement!.parentElement!), visibility: getComputedStyle(e).visibility })),
-        };
-      });
-      await info.attach('long-notice-screen', { body: await page.screenshot(), contentType: 'image/png' });
-      await info.attach('long-notice-geometry', { body: JSON.stringify(measurements, null, 2), contentType: 'application/json' });
-      await expect(hint).toHaveCSS('visibility', 'hidden', { timeout: 500 });
-      for (const key of ['/', 'Control+k', 'Meta+k']) {
-        await scope.getByRole('textbox').evaluate(input => (input as HTMLElement).blur());
-        await page.keyboard.press(key);
-        await expect(scope.getByRole('textbox')).toBeFocused();
-      }
-      const probe = await page.evaluate(() => {
-        const p = Reflect.get(window, 'noticeHintProbe');
-        return { frames: p.frames, overlaps: p.overlaps };
-      });
-      expect(probe.frames).toBeGreaterThan(0);
-      expect(probe.overlaps).toEqual([]);
-    } finally { release(); }
+    await page.goto('/play?no_analytics=1');
+    await seedSavedPacks(page, Array.from({ length: 14 }, (_, i) => ({ id: `notice-saved-${i}`, title: `Browser Test Pack ${i}`, producerName: 'UniPad Tests', addedAt: i + 1 })));
+    await page.goto('/play?code=notice-long&no_analytics=1');
+    await page.evaluate(() => Reflect.get(window, 'holdNoticeForGeometry')());
+    await page.getByRole('alertdialog').getByRole('button', { name: t.common.install, exact: true }).click();
+    await expect(page.getByRole('alertdialog', { includeHidden: true })).toHaveCount(0);
+    if (screen === 'store') await page.getByRole('button', { name: t.main.store }).click();
+    const scope = screen === 'store' ? page.getByRole('dialog', { name: t.store.ariaLabel, exact: true }) : page.locator('body');
+    const hint = scope.getByText(t[screen].keyHintSearch, { exact: true }).first().locator('../..');
+    const notice = page.locator('[role="status"] > .fixed');
+    await expect(notice).toContainText('_Scared_To_Be_Lonely');
+    await expect(notice).toHaveCSS('opacity', '1');
+    if (screen === 'store') await expect(scope.locator(':scope > div').last()).toHaveCSS('transform', 'none');
+    await expect(scope.getByRole('option').last()).toHaveCSS('transform', 'none');
+    const measurements = await page.evaluate(() => {
+      const rect = (element: Element) => { const r = element.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
+      return {
+        notice: [...document.querySelectorAll('[role="status"] > .fixed')].map(rect),
+        inputs: [...document.querySelectorAll('input')].map(rect),
+        rows: [...document.querySelectorAll('[role="option"]')].map(rect),
+        buttons: [...document.querySelectorAll('button')].map(rect),
+        scroll: [...document.querySelectorAll('.overflow-y-auto')].map(e => ({ top: e.scrollTop, height: e.scrollHeight, visibleHeight: e.clientHeight, end: e.scrollHeight - e.clientHeight })),
+        hints: [...document.querySelectorAll('kbd')].filter(e => e.textContent === '/').map(e => ({ ...rect(e.parentElement!.parentElement!), visibility: getComputedStyle(e).visibility })),
+      };
+    });
+    await info.attach('long-notice-screen', { body: await page.screenshot(), contentType: 'image/png' });
+    await info.attach('long-notice-geometry', { body: JSON.stringify(measurements, null, 2), contentType: 'application/json' });
+    await expect(hint).toHaveCSS('visibility', 'hidden', { timeout: 500 });
+    for (const key of ['/', 'Control+k', 'Meta+k']) {
+      await scope.getByRole('textbox').evaluate(input => (input as HTMLElement).blur());
+      await page.keyboard.press(key);
+      await expect(scope.getByRole('textbox')).toBeFocused();
+    }
+    const probe = await page.evaluate(() => {
+      const p = Reflect.get(window, 'noticeHintProbe');
+      return { frames: p.frames, overlaps: p.overlaps };
+    });
+    expect(probe.frames).toBeGreaterThan(0);
+    expect(probe.overlaps).toEqual([]);
   });
 }
 
