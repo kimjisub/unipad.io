@@ -103,7 +103,8 @@ export function initFirebaseServices(): Promise<FirebaseServices | null> {
           fetchTimeoutMillis: 10 * 1000,
         };
         remoteConfig.defaultConfig = {};
-        await fetchAndActivate(remoteConfig).catch(() => false);
+        // Store lookups must not wait for installation registration or remote settings.
+        void fetchAndActivate(remoteConfig).catch(() => false);
       } catch {
         remoteConfig = null;
       }

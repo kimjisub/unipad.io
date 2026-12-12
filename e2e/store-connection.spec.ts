@@ -566,6 +566,46 @@ test('offers a retry for a shared link when Firebase is blocked', async ({ page,
   await expect(page.getByRole('option', { name: /Browser Test Pack/ })).toBeVisible({ timeout: 6500 });
 });
 
+for (const pending of ['remote configuration', 'installation from the previous document']) {
+  test(`a fresh shared link reaches its confirmation with pending ${pending}`, async ({ page, context }, info) => {
+    await connectStore(context);
+    let pendingRequests = 0;
+    if (pending === 'remote configuration') {
+      await context.route('**/firebaseremoteconfig.googleapis.com/**', () => { pendingRequests++; });
+    } else {
+      await context.route('**/firebaseinstallations.googleapis.com/**', () => { pendingRequests++; });
+      await page.goto('/play');
+      await expect.poll(() => pendingRequests).toBeGreaterThan(0);
+      // Read the real SDK record after it sent registration, before replacing the document.
+      const registration = await page.evaluate(() => new Promise<{ registrationStatus: number; registrationTime: number }>((resolve, reject) => {
+        const open = indexedDB.open('firebase-installations-database');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction('firebase-installations-store');
+          const records = tx.objectStore('firebase-installations-store').getAll();
+          tx.oncomplete = () => { db.close(); resolve(records.result[0]); };
+          tx.onabort = () => { db.close(); reject(tx.error); };
+        };
+      }));
+      expect(registration.registrationStatus).toBe(1);
+      expect(Date.now() - registration.registrationTime).toBeLessThan(5000);
+      await info.attach('pending-installation', { body: JSON.stringify(registration), contentType: 'application/json' });
+    }
+    try {
+      // No store warm-up or saved list: this document must make its own bounded lookup.
+      await page.goto('/play?code=browser-pack');
+      await expect(page.getByRole('alertdialog', { name: 'Install “Browser Test Pack”', exact: true })).toBeVisible({ timeout: 6500 });
+      await expectSharedLinkReady(page);
+      expect(pendingRequests).toBeGreaterThan(0);
+      expect(await storedPackRecords(page)).toEqual([]);
+      await expect(page.getByText(/Can't reach the store/)).toHaveCount(0);
+    } finally {
+      await info.attach('shared-link-pending-service', { body: await page.screenshot(), contentType: 'image/png' });
+    }
+  });
+}
+
 for (const firstHandshakeDelayMs of [0, 6000]) {
   test(`a connected shared link still asks before installing and plays the downloaded pack (first handshake delay: ${firstHandshakeDelayMs}ms)`, async ({ page, context }) => {
     await connectStore(context, firstHandshakeDelayMs);
