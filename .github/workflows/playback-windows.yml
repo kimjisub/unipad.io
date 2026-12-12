@@ -24,6 +24,7 @@ on:
           - multi-touch-edge
           - multi-touch-together
           - playback-preferences
+          - midi-model
 
 permissions:
   contents: read
@@ -67,7 +68,7 @@ jobs:
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Expected a full lowercase commit SHA'; exit 1; }
           [[ "$COMPARISON" != true ]] || { echo 'Choose isolation or audio comparison, not both'; exit 1; }
           case "$ISOLATED_CASE" in
-            ''|home-analytics|multi-touch-edge|multi-touch-together|playback-preferences) ;;
+            ''|home-analytics|multi-touch-edge|multi-touch-together|playback-preferences|midi-model) ;;
             *) echo 'Unknown isolated case'; exit 1 ;;
           esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -153,6 +154,10 @@ jobs:
               'playback-preferences' {
                 $testFile = 'e2e/playback-settings.spec.ts'
                 $testTitle = 'pack opening reads all playback preferences through one database connection'
+              }
+              'midi-model' {
+                $testFile = 'e2e/play.spec.ts'
+                $testTitle = 'the matrix model is selectable and survives reload$'
               }
               default { throw 'Unknown isolated case' }
             }
