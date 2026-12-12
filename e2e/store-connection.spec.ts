@@ -716,10 +716,10 @@ for (const holdExit of [false, true]) for (const [status, reason] of [[404, 'Pac
     await expect(row.getByText(reason, { exact: true })).toBeVisible({ timeout: 6500 });
     // Left alone the notice stays for its own display time (about 3 s), saying the opposite of the row.
     await expect(page.getByText('Downloading “Browser Test Pack”', { exact: true })).toHaveCount(0, { timeout: 1000 });
-    await expect(page.getByRole('status')).not.toContainText('Downloading');
+    await expect(page.getByRole('status').filter({ hasText: 'Downloading' })).toHaveCount(0);
     await expect(page.getByText(reason, { exact: true })).toHaveCount(1);
     await testInfo.attach('download-notice-state', {
-      body: JSON.stringify({ liveRegion: await page.getByRole('status').textContent() }), contentType: 'application/json',
+      body: JSON.stringify({ liveRegions: await page.getByRole('status').allTextContents() }), contentType: 'application/json',
     });
   } finally {
     release();
