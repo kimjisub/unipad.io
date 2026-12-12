@@ -60,7 +60,7 @@ async function readHome(page: Page, context: BrowserContext, baseURL: string | u
     for (const [index, target] of targets.entries()) {
       const link = hero.locator(`[data-start-link="${target.key}"]`);
       if (index === 0) await link.focus();
-      else await page.keyboard.press('Tab');
+      else await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
       await expect(link).toBeFocused();
       await expect(link).toHaveAccessibleName(new RegExp(target.name));
       const item = dry ? await focusedName(page) : await capturePageProbe(stateTimeout);
