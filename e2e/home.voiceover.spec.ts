@@ -56,6 +56,7 @@ async function readHome(page: Page, context: BrowserContext, baseURL: string | u
     throw error;
   }
   const observations: { key: string; name: string; item: string; spoken: string[] }[] = [];
+  const walk: string[] = [];
   const links = targets.map(target => hero.locator(`[data-start-link="${target.key}"]`));
   // The keyboard reaches the three links in this order.
   for (const [index, link] of links.entries()) {
@@ -65,15 +66,21 @@ async function readHome(page: Page, context: BrowserContext, baseURL: string | u
   }
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   try {
+    // Chromium's VoiceOver cursor does not follow focus the page moves (it stayed on the skip link or
+    // the page as a whole), but Chromium's focus follows VoiceOver's cursor: walk the page with it, as
+    // a VoiceOver user does, until each link has been reached and spoken in order.
+    if (!dry && browserName === 'chromium') {
+      observations.push(...await walkToLinks(voiceOver!, targets, walk));
+      expect(observations.map(observation => observation.key)).toEqual(targets.map(target => target.key));
+      return;
+    }
     for (const [index, target] of targets.entries()) {
       const link = links[index];
       // VoiceOver speaks the link, then after a pause its usage hint, which replaces the last phrase.
       // Watch every phrase from before the move so the name is heard even once the hint follows.
-      // A Tab Playwright sends inside Chromium moves the page's focus without VoiceOver following it,
-      // so there each link takes focus in the page, as in the other reader checks.
       const speech = dry ? undefined : watchPhrases();
       try {
-        if (index === 0 || browserName === 'chromium') await link.focus();
+        if (index === 0) await link.focus();
         else await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
         await expect(link).toBeFocused();
         await expect(link).toHaveAccessibleName(new RegExp(target.name));
@@ -86,9 +93,33 @@ async function readHome(page: Page, context: BrowserContext, baseURL: string | u
       }
     }
   } finally {
-    await info.attach('home-reader-speech', { body: JSON.stringify({ locale, browser: browserName, dryRun: dry, observations }, null, 2), contentType: 'application/json' });
+    await info.attach('home-reader-speech', { body: JSON.stringify({ locale, browser: browserName, dryRun: dry, observations, walk }, null, 2), contentType: 'application/json' });
     await info.attach('portrait-home', { body: await page.screenshot(), contentType: 'image/png' });
   }
+}
+
+const walkLimit = 80;
+
+/** Moves VoiceOver's own cursor forward until it reaches each target in order, hearing its name. */
+async function walkToLinks(voiceOver: VoiceOverPlaywright, targets: { key: string; name: string }[], walk: string[]) {
+  const found: { key: string; name: string; item: string; spoken: string[] }[] = [];
+  // Resting on the page as a whole, VoiceOver first steps inside it.
+  if (/web content$/.test(await voiceOver.itemText())) await voiceOver.interact();
+  for (let step = 0; step < walkLimit && found.length < targets.length; step++) {
+    const target = targets[found.length];
+    const speech = watchPhrases();
+    try {
+      await voiceOver.next();
+      const item = await voiceOver.itemText();
+      walk.push(item);
+      if (!item.includes(target.name)) continue;
+      await expect.poll(() => speech.phrases.join('\n'), { timeout: stateTimeout }).toContain(target.name);
+      found.push({ ...target, item, spoken: speech.phrases });
+    } finally {
+      await speech.stop();
+    }
+  }
+  return found;
 }
 
 /** Every distinct phrase VoiceOver speaks until stopped, read straight from it. */
