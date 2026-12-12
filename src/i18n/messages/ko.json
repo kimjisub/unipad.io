@@ -24,7 +24,17 @@
     "description": "스마트폰, 태블릿, 브라우저 — 어디서든 Launchpad처럼. LED 가이드를 따라 연주하고, UniPack으로 만들고, 전 세계와 공유하세요.",
     "playOnWeb": "웹에서 바로 플레이",
     "guide": "처음이신가요? 시작 안내 보기",
-    "tryPads": "패드를 눌러보세요"
+    "tryPads": "패드를 눌러보세요",
+    "phone": {
+      "headline1": "나만의 리듬을",
+      "headline2": "패드로 연주하세요.",
+      "description": "팩을 골라, 패드를 눌러 연주하세요.",
+      "preview": "불빛 미리 보기 · 소리는 나지 않아요",
+      "play": "웹 연주 화면 열기",
+      "next": "설치 없이 시작 · 다음 화면에서 팩 선택",
+      "install": "앱으로 연주하기",
+      "guide": "처음이신가요? 시작 안내 보기"
+    }
   },
   "stores": {
     "android": "Android",

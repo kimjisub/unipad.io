@@ -12,7 +12,8 @@ Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, co
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let reducedMotion = false;
-window.matchMedia = () => ({ matches: reducedMotion, addEventListener() {}, removeEventListener() {} });
+let portrait = false;
+window.matchMedia = (query) => ({ matches: query.includes('prefers-reduced-motion') ? reducedMotion : portrait, addEventListener() {}, removeEventListener() {} });
 
 // Frames and the clock are driven by the test, so "five seconds" is exact and fast.
 let now = 0;
@@ -65,6 +66,7 @@ beforeEach(() => {
   frames = new Map();
   observers.length = 0;
   reducedMotion = false;
+  portrait = false;
 });
 
 afterEach(() => cleanup());
@@ -82,10 +84,10 @@ for (const locale of ['ko', 'en']) {
 
     const links = [...view.container.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('target')]);
     assert.deepEqual(links, [
-      [all.hero.playOnWeb, '/play', null],
+      [all.hero.playOnWeb + all.hero.phone.play, '/play', null],
       [`${all.stores.android}${all.stores.googlePlay}`, 'https://play.google.com/store/apps/details?id=com.kimjisub.launchpad', '_blank'],
       [`${all.stores.ios}${all.stores.appStore}`, 'https://apps.apple.com/app/id6760479102', '_blank'],
-      [all.hero.guide, '/docs/get-started', null],
+      [all.hero.guide + all.hero.phone.guide, '/docs/get-started', null],
     ]);
     const startLinks = [...view.container.querySelectorAll('a')].map((a) => a.getAttribute('data-start-link'));
     assert.deepEqual(startLinks, ['web', 'google_play', 'app_store', null], 'the three start buttons are recorded by name');
@@ -121,3 +123,29 @@ test('pressing a pad at rest lights it, then the picture rests again', () => {
   assert.equal(frames.size, 0);
   assert.deepEqual(litPads(view), []);
 });
+
+test('the home hero carries the portrait copy and the approved resting pad scene without replacing shared demo defaults', () => {
+  const all = messages('en');
+  const view = render(React.createElement(NextIntlClientProvider, { locale: 'en', messages: all }, React.createElement(HeroSection)));
+  assert.ok(view.getByText('Choose a pack. Tap the pads. Play.'));
+  assert.equal(view.container.querySelectorAll('[data-pad][style*="--hero-light"]').length, 52);
+  assert.equal(view.container.querySelectorAll('[data-start-link]').length, 3);
+  const shared = render(React.createElement(LaunchpadDemo, { hint: 'Tap the pads' }));
+  assert.equal(shared.container.querySelectorAll('[data-pad][style]').length, 0);
+});
+
+for (const phone of [true, false]) {
+  test(`hero waves use ${phone ? 'the resting frame colours on portrait phones' : 'the original palette outside portrait phones'}`, () => {
+    portrait = phone;
+    reducedMotion = true;
+    const view = render(React.createElement(LaunchpadDemo, { hint: 'Tap the pads', portraitHint: 'Light preview · no sound' }));
+    act(() => observers.at(-1).callback([{ isIntersecting: true }]));
+    const pad = view.container.querySelectorAll('[data-pad]')[27];
+    fireEvent.pointerDown(pad);
+    runUntil(48);
+    assert.match(pad.style.backgroundColor, phone ? /^rgba\(54, 105, 253,/ : /^rgba\(255, 143, 0,/);
+    runUntil(WAVE_SETTLE_MS + 32);
+    assert.equal(pad.style.backgroundColor, '', 'the wave settles back to the CSS resting scene');
+    assert.equal(frames.size, 0);
+  });
+}

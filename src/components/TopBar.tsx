@@ -99,6 +99,7 @@ const TopBar: React.FC = () => {
 		<>
 			<nav
 				id="navigation"
+				data-home={pathname === "/" ? "" : undefined}
 				aria-label={t('mainNav')}
 				tabIndex={-1}
 				onFocus={() => setNavBarHidden(false)}

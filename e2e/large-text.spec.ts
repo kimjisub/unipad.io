@@ -424,3 +424,23 @@ test.describe('the scroll-to-top button', () => {
     });
   }
 });
+
+for (const locale of ['ko', 'en']) {
+  for (const width of [320, 390]) {
+    largeText(`portrait home actions stay reachable at ${width}px with 200% browser text in ${locale}`, async ({ page, browserName }, info) => {
+      test.skip(browserName === 'webkit', 'WebKit exposes no browser default-font preference; the root-font checks remain supplemental.');
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+      await useLargeText(page);
+      await page.goto(`/${locale}`);
+      const hero = page.locator('#hero');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      const clipped = await hero.locator('h1, h2, p, a').evaluateAll(elements => elements.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent));
+      expect(clipped).toEqual([]);
+      for (const control of await hero.locator('a').all()) {
+        await control.scrollIntoViewIfNeeded();
+        expect(await reachable(control)).toEqual({ inside: true, pressable: true });
+      }
+      await info.attach('portrait-large-browser-text', { body: await hero.screenshot(), contentType: 'image/png' });
+    });
+  }
+}

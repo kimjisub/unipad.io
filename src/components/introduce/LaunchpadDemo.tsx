@@ -1,6 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
+
+import heroPadScene from './hero-pad-scene.json';
 
 const GRID = 8;
 const PALETTES: [number, number, number][][] = [
@@ -13,6 +15,11 @@ const PALETTES: [number, number, number][][] = [
 	[[0, 230, 160], [157, 255, 61]],
 	[[255, 255, 255], [0, 184, 212]],
 ];
+
+const PORTRAIT_QUERY = '(max-width: 639px) and (orientation: portrait)';
+// The resting picture and its wave colours use the same pack's LED frame.
+const PORTRAIT_COLORS = [...new Set(heroPadScene.flat().filter((color): color is string => typeof color === 'string'))]
+	.map(color => [1, 3, 5].map(start => parseInt(color.slice(start, start + 2), 16)) as [number, number, number]);
 
 const WAVE_SPEED = 0.011;
 const WAVE_WIDTH = 1.15;
@@ -37,7 +44,7 @@ interface Wave {
  * styles are written directly to the DOM from a rAF loop that runs only while
  * a wave is visible on screen. It makes no sound.
  */
-export function LaunchpadDemo({ hint }: { hint: string }) {
+export function LaunchpadDemo({ hint, portraitHint }: { hint: string; portraitHint?: string }) {
 	const rootRef = useRef<HTMLDivElement>(null);
 	const padRefs = useRef<(HTMLDivElement | null)[]>([]);
 	const wavesRef = useRef<Wave[]>([]);
@@ -46,9 +53,11 @@ export function LaunchpadDemo({ hint }: { hint: string }) {
 	const [chain, setChain] = useState(0);
 
 	const emit = useCallback((row: number, col: number, now: number) => {
-		const palette = PALETTES[chainRef.current];
+		const palette = portraitHint && window.matchMedia(PORTRAIT_QUERY).matches
+			? [PORTRAIT_COLORS[chainRef.current % PORTRAIT_COLORS.length]]
+			: PALETTES[chainRef.current];
 		wavesRef.current.push({ row, col, color: palette[wavesRef.current.length % palette.length], start: now });
-	}, []);
+	}, [portraitHint]);
 
 	useEffect(() => {
 		const root = rootRef.current;
@@ -141,9 +150,9 @@ export function LaunchpadDemo({ hint }: { hint: string }) {
 
 	return (
 		<div ref={rootRef} className="relative select-none" aria-hidden>
-			<div className="pointer-events-none absolute -inset-10 rounded-[48px] bg-[radial-gradient(closest-side,rgba(255,143,0,0.14),transparent)]" />
-			<div className="relative rounded-[28px] border border-white/[0.07] bg-[#0c1119] p-3.5 shadow-[0_40px_80px_-30px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.05)] sm:p-5">
-				<div className="grid grid-cols-[repeat(8,minmax(0,1fr))_minmax(0,0.72fr)] items-center gap-1.5 sm:gap-2">
+			<div className="demo-glow pointer-events-none absolute -inset-10 rounded-[48px] bg-[radial-gradient(closest-side,rgba(255,143,0,0.14),transparent)]" />
+			<div className="demo-board relative rounded-[28px] border border-white/[0.07] bg-[#0c1119] p-3.5 shadow-[0_40px_80px_-30px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.05)] sm:p-5">
+				<div className="demo-cells grid grid-cols-[repeat(8,minmax(0,1fr))_minmax(0,0.72fr)] items-center gap-1.5 sm:gap-2">
 					{PALETTES.map((palette, row) => {
 						const [r, g, b] = palette[0];
 						const active = chain === row;
@@ -157,6 +166,7 @@ export function LaunchpadDemo({ hint }: { hint: string }) {
 											padRefs.current[i] = el;
 										}}
 										data-pad
+										style={portraitHint ? { '--hero-light': heroPadScene[row][col] || undefined } as CSSProperties : undefined}
 										onPointerDown={() => handlePadDown(i)}
 										className="aspect-square cursor-pointer rounded-[5px] bg-white/[0.055] transition-transform duration-75 active:scale-[0.92] sm:rounded-[7px]"
 									/>
@@ -166,17 +176,17 @@ export function LaunchpadDemo({ hint }: { hint: string }) {
 								key={`chain-${row}`}
 								data-chain
 								onPointerDown={() => handleChain(row)}
-								className="ml-1 aspect-square cursor-pointer rounded-full border sm:ml-2"
+								className={`demo-chain ${active ? 'demo-chain-selected' : ''} ml-1 aspect-square cursor-pointer rounded-full border sm:ml-2`}
 								style={{
-									borderColor: active ? `rgb(${r},${g},${b})` : 'rgba(255,255,255,0.08)',
-									backgroundColor: active ? `rgba(${r},${g},${b},0.9)` : `rgba(${r},${g},${b},0.14)`,
-								}}
+									'--chain-border': active ? `rgb(${r},${g},${b})` : 'rgba(255,255,255,0.08)',
+									'--chain-color': active ? `rgba(${r},${g},${b},0.9)` : `rgba(${r},${g},${b},0.14)`,
+								} as CSSProperties}
 							/>,
 						];
 					})}
 				</div>
 			</div>
-			<p className="relative mt-3.5 text-center text-[0.8125rem] text-muted-foreground">{hint}</p>
+			<p className="demo-hint relative mt-3.5 text-center text-[0.8125rem] text-muted-foreground">{portraitHint ? <><span className="hero-wide">{hint}</span><span className="hero-phone">{portraitHint}</span></> : hint}</p>
 		</div>
 	);
 }
