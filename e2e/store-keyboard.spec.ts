@@ -1,7 +1,7 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { test, expect, stateTimeout } from './browser';
-import { connectStore } from './database';
-import { markFirstPlayDone } from './saved-packs';
+import { connectStore, startEachPageOnSocket } from './database';
+import { markFirstPlayDone, seedSavedPacks } from './saved-packs';
 
 // The store sorts by download count, most first.
 const PACKS = ['First', 'Second', 'Third'].map((title, i) => ({
@@ -18,13 +18,17 @@ const [first, second, third] = PACKS.map((pack) => pack.title);
 const store = (page: Page) => page.getByRole('dialog');
 const search = (page: Page) => store(page).getByRole('textbox');
 
-async function openStore(page: Page, context: BrowserContext) {
+async function openStore(page: Page, context: BrowserContext, touch = false, keyboard = false) {
   const database = await connectStore(context, PACKS.length, Object.fromEntries(PACKS.map((pack) => [pack.code, pack])));
   await markFirstPlayDone(page);
   await database.publish(PACKS.length);
-  await page.getByRole('button', { name: 'Get a pack', exact: true }).click();
+  const opener = page.getByRole('button', { name: 'Get a pack', exact: true });
+  if (keyboard) {
+    await opener.focus();
+    await page.keyboard.press('Enter');
+  } else await opener.click();
   await expect(store(page).getByRole('option')).toHaveCount(PACKS.length, { timeout: stateTimeout });
-  await expect(search(page)).toBeFocused({ timeout: stateTimeout });
+  await expect(touch ? store(page).getByRole('button', { name: 'Close', exact: true }) : search(page)).toBeFocused({ timeout: stateTimeout });
 }
 
 /** Records every pack download the store starts; each one fails at once, so none blocks the next. */
@@ -204,3 +208,96 @@ test('the details panel shows the selected pack after fast arrow presses', async
     await expect(store(page).getByRole('heading', { level: 3 }), `round ${round}`).toHaveText(selected!.replace(' by Browser Test', ''));
   }
 });
+
+
+test.describe('touch store focus', () => {
+  test.use({ hasTouch: true, viewport: { width: 740, height: 360 } });
+
+  test('opening and reloading leaves search for an explicit tap', async ({ page, context }) => {
+    await openStore(page, context, true);
+    await expect(search(page)).not.toBeFocused();
+    await store(page).getByRole('button', { name: 'Reload', exact: true }).click();
+    await expect(store(page).getByRole('option')).toHaveCount(PACKS.length, { timeout: stateTimeout });
+    await expect(search(page)).not.toBeFocused();
+    await search(page).click();
+    await expect(search(page)).toBeFocused();
+    await search(page).fill('Second');
+    await expect(store(page).getByRole('option')).toHaveCount(1);
+    await expect(store(page).getByRole('option')).toHaveAccessibleName(`${second} by Browser Test`);
+    await expect(store(page).getByRole('heading', { level: 3 })).toHaveText(second);
+  });
+
+  test('connection failure and retry never focus search', async ({ page, context }) => {
+    await markFirstPlayDone(page);
+    await page.getByRole('button', { name: 'Get a pack', exact: true }).click();
+    const retry = store(page).getByRole('button', { name: 'Retry', exact: true });
+    await expect(retry).toBeVisible({ timeout: 6500 });
+    expect(await store(page).evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
+    await connectStore(context, PACKS.length, Object.fromEntries(PACKS.map(pack => [pack.code, pack])));
+    await retry.click();
+    await expect(store(page).getByRole('option')).toHaveCount(PACKS.length, { timeout: stateTimeout });
+    await expect(search(page)).not.toBeFocused();
+    expect(await store(page).evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
+  });
+});
+
+test('store keeps Tab inside and returns focus to its keyboard opener', async ({ page, context }) => {
+  await openStore(page, context, false, true);
+  const opener = page.getByRole('button', { name: 'Get a pack', exact: true });
+  const close = store(page).getByRole('button', { name: 'Close', exact: true });
+  const reload = store(page).getByRole('button', { name: 'Reload', exact: true });
+  await reload.focus();
+  await page.keyboard.press('Shift+Tab');
+  expect(await store(page).evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press('Tab');
+  await expect(reload).toBeFocused();
+  await opener.focus();
+  expect(await store(page).evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
+  await close.click();
+  await expect(store(page)).toHaveCount(0);
+  await expect(opener).toBeFocused();
+});
+
+
+for (const locale of ['en', 'ko'] as const) for (const landscape of [true, false]) {
+  test.describe(`touch failure recovery ${locale} ${landscape ? 'landscape' : 'portrait'}`, () => {
+    test.use({ hasTouch: true, viewport: landscape ? { width: 740, height: 332 } : { width: 360, height: 740 } });
+    const labels = locale === 'en'
+      ? { install: 'Install', retry: 'Retry', close: 'Close', reason: 'Pack not found on server.', connection: "Couldn't connect" }
+      : { install: '설치', retry: '다시 시도', close: '닫기', reason: '서버에서 팩을 찾을 수 없습니다.', connection: '연결할 수 없어요' };
+
+    test('failed shared install with saved packs keeps the reason and retry in view before search', async ({ page, context }, info) => {
+      test.slow();
+      const pack = { ...PACKS[0], title: 'A long shared pack title that wraps across the narrow store details panel' };
+      await startEachPageOnSocket(context);
+      const database = await connectStore(context, 1, { [pack.code]: pack });
+      await markFirstPlayDone(page);
+      await database.publish(1);
+      await seedSavedPacks(page, [{ id: 'saved-before-failure', title: 'Saved pack', producerName: 'Browser Test', addedAt: 1 }]);
+      await recordDownloads(page);
+      await page.goto(`/${locale}/play?code=${pack.code}`);
+      await page.getByRole('alertdialog').getByRole('button', { name: labels.install, exact: true }).click();
+      const row = store(page).locator(`[data-store-code="${pack.code}"]`);
+      const reason = row.getByText(labels.reason, { exact: true });
+      const retry = row.getByRole('button', { name: labels.retry, exact: true });
+      await expect(reason).toBeInViewport({ ratio: 1, timeout: stateTimeout });
+      await expect(retry).toBeInViewport({ ratio: 1 });
+      await expect(search(page)).not.toBeFocused();
+      await expect(page.locator('[role="alertdialog"]')).toHaveCount(0);
+      await info.attach('failed-install-before-search', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+      await search(page).click();
+      await expect(search(page)).toBeFocused();
+      await search(page).fill('no matching title');
+      await expect(store(page).getByRole('option')).toHaveCount(0);
+    });
+
+    test('store connection failure keeps retry in view before search', async ({ page }, info) => {
+      await markFirstPlayDone(page, `/${locale}/play`);
+      await page.getByRole('button', { name: locale === 'en' ? 'Get a pack' : '팩 받기', exact: true }).click();
+      const retry = store(page).getByRole('button', { name: labels.retry, exact: true });
+      await expect(retry).toBeInViewport({ ratio: 1, timeout: 6500 });
+      await expect(store(page).getByRole('button', { name: labels.close, exact: true })).toBeFocused();
+      await info.attach('connection-failed-before-search', { body: await page.screenshot(), contentType: 'image/png' });
+    });
+  });
+}

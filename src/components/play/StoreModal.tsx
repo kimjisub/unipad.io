@@ -74,6 +74,8 @@ export function StoreModal({
   const tCommon = useTranslations('play.common');
   const tBadge = useTranslations('play.badge');
   const reduceMotion = useReducedMotion();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedCode, setSelectedCode] = useState<string | null>(() => (
     visible ? items.find((item) => item.code === preferredCode)?.code ?? items[0]?.code ?? null : null
@@ -122,14 +124,36 @@ export function StoreModal({
     }
   }
 
+  const focusInitialControl = useCallback(() => {
+    // A touch keyboard would cover the pack's failure and Retry before search was requested.
+    const target = window.matchMedia('(pointer: coarse)').matches
+      ? (closeButtonRef.current?.disabled ? null : closeButtonRef.current)
+      : searchInputRef.current;
+    (target ?? dialogRef.current)?.focus({ preventScroll: true });
+  }, []);
+
   useEffect(() => {
-    if (!visible || loading || error) return;
-    const searchInput = searchInputRef.current;
-    const dialog = searchInput?.closest('[role="dialog"]');
-    // Set the first focus when content appears, preserving any choice made inside the dialog.
-    if (dialog?.contains(document.activeElement)) return;
-    searchInput?.focus();
-  }, [visible, loading, error]);
+    const dialog = dialogRef.current;
+    if (!visible || !dialog) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    focusInitialControl();
+    const keepFocus = (event: FocusEvent) => {
+      if (!dialog.contains(event.target as Node)) focusInitialControl();
+    };
+    window.addEventListener('focusin', keepFocus);
+    return () => {
+      window.removeEventListener('focusin', keepFocus);
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [visible, focusInitialControl]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const dialog = dialogRef.current;
+    // Loading and retries can remove the focused control. Keep an explicit choice if it remains.
+    if (document.activeElement !== dialog && dialog?.contains(document.activeElement)) return;
+    focusInitialControl();
+  }, [visible, loading, error, focusInitialControl]);
 
   const visibleItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -251,7 +275,25 @@ export function StoreModal({
   return (
     <AnimatePresence>
       {visible && (
-        <div className="fixed inset-0 z-[70]" role="dialog" aria-modal="true" aria-label={t('ariaLabel')}>
+        <div
+          ref={dialogRef}
+          tabIndex={-1}
+          className="fixed inset-0 z-[70]"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('ariaLabel')}
+          onKeyDown={(event) => {
+            if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+            const targets = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+              'button:not(:disabled):not([tabindex="-1"]), input:not(:disabled), [href], [tabindex="0"]',
+            ));
+            const index = targets.indexOf(document.activeElement as HTMLElement);
+            if (index === -1 || (event.shiftKey ? index === 0 : index === targets.length - 1)) {
+              event.preventDefault();
+              (event.shiftKey ? targets.at(-1) : targets[0])?.focus({ preventScroll: true });
+            }
+          }}
+        >
           <motion.div
             className="absolute inset-0 bg-black/70 backdrop-blur-sm"
             initial={reduceMotion ? false : { opacity: 0 }}
@@ -294,6 +336,7 @@ export function StoreModal({
                 {tCommon('reload')}
               </button>
               <button
+                ref={closeButtonRef}
                 className="px-3 py-1 rounded-lg text-xs text-white/60 bg-white/[0.06] hover:bg-white/10 disabled:opacity-50 transition-colors"
                 onClick={onClose}
                 disabled={Boolean(downloadingCode)}

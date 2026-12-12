@@ -12,9 +12,10 @@ Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, co
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 let reducedMotion = true;
+let coarsePointer = false;
 const mediaListeners = new Set();
-window.matchMedia = () => ({
-  get matches() { return reducedMotion; },
+window.matchMedia = (query) => ({
+  get matches() { return query === '(pointer: coarse)' ? coarsePointer : reducedMotion; },
   addEventListener(event, listener) { if (event === 'change') mediaListeners.add(listener); },
   removeEventListener(event, listener) { if (event === 'change') mediaListeners.delete(listener); },
 });
@@ -45,6 +46,7 @@ afterEach(async () => {
   sessionStorage.clear();
   mock.timers.reset();
   reducedMotion = true;
+  coarsePointer = false;
   for (const listener of mediaListeners) listener();
   for (const error of rendererErrors.splice(0)) {
     assert.ok(error.includes('non-boolean attribute') && error.includes('jsx'), error);
@@ -214,4 +216,59 @@ test('a selected pack offers YouTube, download and play, and never links to its 
   fireEvent.click(within(option('first')).getByRole('button', { name: 'Download' }));
   fireEvent.click(within(option('second')).getByRole('button', { name: 'Play' }));
   assert.deepEqual(calls, ['play:second', 'youtube:first', 'download:first', 'play:second']);
+});
+
+
+for (const loading of [false, true]) test(`touch store opens without text entry, including late results: loading=${loading}`, () => {
+  coarsePointer = true;
+  const props = { ...storeProps, visible: true };
+  const view = render(wrapped(StoreModal, { ...props, loading }));
+  const close = view.getByRole('button', { name: 'Close', exact: true });
+  assert.equal(document.activeElement === close, true);
+  view.rerender(wrapped(StoreModal, props));
+  assert.equal(document.activeElement === close, true);
+  const search = view.getByRole('textbox');
+  search.focus();
+  fireEvent.change(search, { target: { value: 'Second' } });
+  view.rerender(wrapped(StoreModal, { ...props, failedCode: 'first', failedReason: 'Pack not found on server.' }));
+  assert.equal(document.activeElement === search, true, 'explicit search is retained when a failure arrives');
+  assert.equal(view.getAllByRole('option').length, 1);
+});
+
+test('touch connection failure and retry keep focus on a non-input control', () => {
+  coarsePointer = true;
+  const props = { ...storeProps, visible: true };
+  const view = render(wrapped(StoreModal, { ...props, error: "Couldn't connect" }));
+  assert.equal(document.activeElement === view.getByRole('button', { name: 'Close', exact: true }), true);
+  view.getByRole('button', { name: 'Retry', exact: true }).focus();
+  view.rerender(wrapped(StoreModal, { ...props, loading: true }));
+  assert.equal(document.activeElement === view.getByRole('button', { name: 'Close', exact: true }), true);
+  view.rerender(wrapped(StoreModal, props));
+  assert.equal(document.activeElement === view.getByRole('button', { name: 'Close', exact: true }), true);
+});
+
+test('a touch store whose Close is disabled focuses the dialog without opening text entry', () => {
+  coarsePointer = true;
+  const view = render(wrapped(StoreModal, { ...storeProps, visible: true, loading: true, downloadingCode: 'first' }));
+  assert.equal(document.activeElement === view.getByRole('dialog'), true);
+});
+
+test('store contains both Tab directions and restores the previous control on close', async () => {
+  const opener = document.createElement('button');
+  document.body.append(opener);
+  opener.focus();
+  const props = { ...storeProps, visible: true };
+  const view = render(wrapped(StoreModal, props));
+  const first = view.getByRole('button', { name: 'Reload', exact: true });
+  first.focus();
+  fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+  assert.equal(view.getByRole('dialog').contains(document.activeElement), true);
+  fireEvent.keyDown(document.activeElement, { key: 'Tab' });
+  assert.equal(document.activeElement === first, true);
+  opener.focus();
+  assert.equal(document.activeElement === view.getByRole('textbox'), true);
+  view.rerender(wrapped(StoreModal, { ...props, visible: false }));
+  assert.equal(document.activeElement === opener, true, 'focus returns after the dialog closes');
+  await delay(100);
+  opener.remove();
 });
