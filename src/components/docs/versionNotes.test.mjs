@@ -9,7 +9,7 @@ import remarkGfm from 'remark-gfm';
 
 const require = createRequire(import.meta.url);
 const { mdxComponents } = require('./mdx-components.tsx');
-const pages = { guide: 5, theme: 8, 'unipack/sounds': 5, 'unipack/info': 5, 'unipack/key-led': 2,
+const pages = { guide: 6, theme: 8, 'unipack/sounds': 5, 'unipack/info': 5, 'unipack/key-led': 2,
   'unipack/auto-play': 2, 'unipack/key-sound': 2, 'unipack/playback': 1 };
 
 for (const locale of ['ko', 'en']) {

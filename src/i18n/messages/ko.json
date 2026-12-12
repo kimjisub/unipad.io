@@ -230,7 +230,8 @@
       "open": "열기",
       "loading": "불러오는 중...",
       "install": "설치",
-      "openFailed": "연주 화면을 열지 못했어요"
+      "openFailed": "연주 화면을 열지 못했어요",
+      "back": "뒤로"
     },
     "playMode": {
       "auto": "자동",
@@ -430,11 +431,6 @@
       "midiOn": "MIDI 켜짐",
       "practice": "연습",
       "rec": "녹음",
-      "error": "오류",
-      "warning": "경고",
-      "quit": "나가기",
-      "ok": "확인",
-      "warnings": "경고 {count}개",
       "confirmInstall": "‘{title}’ 설치",
       "confirmAutoMapping": "자동 연주를 소리 길이에 맞출까요?",
       "confirmAutoMappingAction": "맞추기",
@@ -477,21 +473,17 @@
       "undo": "되돌리기"
     },
     "soundLoad": {
-      "limit": "너무 길거나 큰 소리 {count}개는 재생하지 않습니다",
-      "unreadable": "소리 {count}개의 파일을 읽을 수 없습니다",
-      "decode": "소리 {count}개를 재생할 수 없습니다",
-      "memory": "기기 메모리가 부족해 소리 {count}개를 불러오지 못했습니다. 다른 앱을 닫고 팩을 다시 열어 보세요",
-      "failedTitle": "이 팩의 소리를 열 수 없습니다",
-      "details": "자세히 보기",
-      "close": "닫기",
+      "failedTitle": "이 팩의 소리를 열 수 없어요",
       "retry": "다시 시도",
       "packList": "팩 목록",
+      "loadAgain": "다시 준비",
       "reason": {
         "limit": "너무 길거나 큰 소리",
-        "unreadable": "파일을 읽을 수 없습니다",
-        "decode": "재생할 수 없습니다",
+        "unreadable": "읽을 수 없는 파일",
+        "decode": "재생할 수 없는 소리",
         "memory": "기기 메모리 부족"
-      }
+      },
+      "title": "소리 {count}개 준비 실패"
     },
     "audioStart": {
       "preparing": "소리를 준비하고 있어요",
@@ -499,6 +491,18 @@
       "retry": "다시 시도",
       "cancel": "취소",
       "dismiss": "닫기"
+    },
+    "packIssues": {
+      "title": "읽지 못한 줄 {count}",
+      "failedTitle": "이 팩을 열 수 없어요",
+      "packList": "팩 목록",
+      "guide": "유니팩 만드는 법",
+      "kind": {
+        "format": "{file} 형식이 다른 줄",
+        "range": "{file} 범위를 벗어난 값",
+        "missingSound": "없는 소리 파일",
+        "missingInfo": "없는 팩 정보"
+      }
     }
   }
 }

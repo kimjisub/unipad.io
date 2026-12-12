@@ -1,10 +1,11 @@
 'use client';
 
-import { memo, useRef } from 'react';
+import { memo, useId, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import type { ThemeColors } from '@/lib/unipack';
 import type { PlayMode } from './useUniPadEngine';
 import type { AudioStartIntent } from './audioStart';
+import { ProblemMark } from './ProblemDialog';
 import { AutoPlayControls } from './AutoPlayControls';
 
 interface ControlPanelProps {
@@ -25,6 +26,7 @@ interface ControlPanelProps {
   /** Opens the slide-in OptionPanel. Replaces the previous bottom-right Menu overlay
    *  so the menu icon lives inside the chrome strip and never overlaps a corner pad. */
   onOpenMenu: () => void;
+  problemLabel?: string;
   onToggleFeedbackLight: () => void;
   onToggleLed: () => void;
   onSwitchPlayMode: (mode: PlayMode) => void;
@@ -54,6 +56,7 @@ export const ControlPanel = memo(function ControlPanel({
   themeColors,
   panelBgColor = 'rgba(0,0,0,0.35)',
   onOpenMenu,
+  problemLabel,
   onToggleFeedbackLight,
   onToggleLed,
   onSwitchPlayMode,
@@ -66,6 +69,7 @@ export const ControlPanel = memo(function ControlPanel({
   onClearTraceLog,
 }: ControlPanelProps) {
   const t = useTranslations('play.control');
+  const problemDescriptionId = useId();
   const cbColor = themeColors?.checkbox || '#a6b4c9';
   const showFeedback = squareButton;
   const showLed = squareButton && keyLedExist;
@@ -86,15 +90,18 @@ export const ControlPanel = memo(function ControlPanel({
         {/* Menu — promoted into the chrome strip so the bottom-right overlay
             (which used to overlap a pad) is no longer needed */}
         <button
-          className="flex items-center justify-center p-1.5 rounded-md hover:bg-white/10 transition-colors"
+          className="relative flex items-center justify-center p-1.5 rounded-md hover:bg-white/10 transition-colors"
           onClick={onOpenMenu}
           aria-label={t('openMenu')}
+          aria-describedby={problemLabel ? problemDescriptionId : undefined}
           title={t('menu')}
         >
+          {problemLabel && <span className="absolute -right-1 -top-2 scale-75"><ProblemMark /></span>}
           <svg className="w-5 h-5 text-white/85" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
           </svg>
         </button>
+        {problemLabel && <span id={problemDescriptionId} className="sr-only">{problemLabel}</span>}
         <div className="h-px bg-white/15 mx-2 my-1" />
         {showFeedback && (
           <CheckItem label={t('feedback')} checked={feedbackLight} color={cbColor} onClick={onToggleFeedbackLight} />
