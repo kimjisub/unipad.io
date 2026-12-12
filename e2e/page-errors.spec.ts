@@ -374,3 +374,103 @@ for (const navigation of ['stay', 'language switch'] as const) {
     expect(checkedPage.errors).toEqual([]);
   });
 }
+
+for (const occupied of [false, true]) {
+  test(`navigation failure records ${occupied ? 'an unresponsive page' : 'a responsive unchanged page'}`, async ({ page, checkedPage }, info) => {
+    await openLinkPage(page);
+    // Keep the renderer occupied beyond the URL assertion and diagnostic deadlines,
+    // but let it recover so normal browser teardown remains possible.
+    await page.evaluate(occupied => document.querySelector('a')!.addEventListener('click', event => {
+      event.preventDefault();
+      if (occupied) setTimeout(() => {
+        const until = performance.now() + 10_000;
+        while (performance.now() < until) { /* deliberately occupy this renderer */ }
+      }, 50);
+    }), occupied);
+    let failed = false;
+    try {
+      await checkedPage.navigate(async () => {
+        await page.getByRole('link', { name: 'Leave', exact: true }).click();
+        // The normal URL matcher executes in the renderer and can return only after
+        // the busy loop ends. Check the cached host URL so this synthetic failure
+        // reaches diagnostics while that renderer is still occupied.
+        await expect.poll(() => page.url(), { timeout: 5_000 }).toBe(new URL('/destination', page.url()).href);
+      });
+    } catch {
+      failed = true;
+    }
+    expect(failed, 'the failed navigation must remain a failure').toBe(true);
+    const attachment = info.attachments.find(item => item.name === 'navigation-failure');
+    expect(attachment, 'failed navigations include one-shot diagnostics').toBeDefined();
+    const record = JSON.parse(attachment!.body!.toString());
+    expect(record.renderer.status).toBe(occupied ? 'no response' : 'responded');
+    if (!occupied) expect(record.renderer.value).toBe(page.url());
+    expect(record.renderer.elapsedMs).toBeGreaterThanOrEqual(0);
+    expect(record.browser.status).toBe('responded');
+    expect(record.fromUrl).toBe(page.url());
+    expect(record.lastObservedUrl).toBe(page.url());
+    expect(record.requests).toEqual([]);
+    expect(Date.parse(record.failure.at)).toBeGreaterThanOrEqual(Date.parse(record.action.at));
+  });
+}
+
+test('a navigation failure retains the document request start and end', async ({ page, checkedPage }, info) => {
+  await openLinkPage(page);
+  await expect(checkedPage.navigate(async () => {
+    await page.getByRole('link', { name: 'Leave', exact: true }).click();
+    await expect(page).toHaveURL('/wrong-destination');
+  })).rejects.toThrow('toHaveURL');
+  const record = JSON.parse(info.attachments.find(item => item.name === 'navigation-failure')!.body!.toString());
+  expect(record.requests).toHaveLength(1);
+  const request = record.requests[0];
+  expect(new URL(request.url).pathname).toBe('/destination');
+  expect(request.resourceType).toBe('document');
+  expect(request.start.elapsedMs).toBeGreaterThanOrEqual(record.action.elapsedMs);
+  expect(request.end.elapsedMs).toBeGreaterThanOrEqual(request.start.elapsedMs);
+  expect(record.lastObservedUrl).toBe(page.url());
+  expect(record.renderer).toMatchObject({ status: 'responded', value: page.url() });
+});
+
+test('a successful checked navigation makes no diagnostic queries or attachments', async ({ page, context, checkedPage }, info) => {
+  await openLinkPage(page);
+  let queries = 0;
+  const evaluate = page.evaluate;
+  const cookies = context.cookies;
+  page.evaluate = (...args: Parameters<typeof evaluate>) => { queries++; return evaluate.apply(page, args); };
+  context.cookies = (...args) => { queries++; return cookies.apply(context, args); };
+  try {
+    await checkedPage.navigate(() => page.getByRole('link', { name: 'Leave', exact: true }).click());
+    await expect(page).toHaveURL('/destination');
+    expect(queries).toBe(0);
+    expect(info.attachments.filter(item => item.name === 'navigation-failure')).toEqual([]);
+  } finally {
+    page.evaluate = evaluate;
+    context.cookies = cookies;
+  }
+});
+
+test.describe('a URL assertion after the checked action', () => {
+  let record: { renderer: { status: string; value: string }; lastObservedUrl: string } | undefined;
+
+  test('the original URL mismatch remains a failure', async ({ page, checkedPage }, info) => {
+    await openLinkPage(page);
+    record = undefined;
+    const attach = info.attach.bind(info);
+    info.attach = async (name, options) => {
+      if (name === 'navigation-failure') record = JSON.parse(options!.body!.toString());
+      await attach(name, options);
+    };
+    await checkedPage.navigate(() => page.getByRole('link', { name: 'Leave', exact: true }).click());
+    test.fail(true, 'Deliberate URL mismatch exercises fixture teardown; the original failure must remain.');
+    await expect(page).toHaveURL('/wrong-destination');
+  });
+
+  // Runs after checkedPage teardown. This assertion is independent of the expected
+  // failure above, so a missing or incorrect attachment fails the suite normally.
+  test.afterAll(() => {
+    expect(record, 'teardown attached the URL failure').toBeDefined();
+    expect(record!.renderer.status).toBe('responded');
+    expect(new URL(record!.renderer.value).pathname).toBe('/destination');
+    expect(record!.lastObservedUrl).toBe(record!.renderer.value);
+  });
+});
