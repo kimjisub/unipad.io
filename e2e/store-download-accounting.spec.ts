@@ -262,9 +262,11 @@ test('storage commit ends cancellation while the receipt and saved list are pend
   try {
     await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
   } finally {
-    await info.attach('saved-before-list-refresh', { body: await page.screenshot(), contentType: 'image/png' });
+    // Answer the receipt before the capture: the app gives up on a receipt after five real seconds,
+    // and a full-page capture alone can take that long on a busy machine. The list stays pending.
     await issueRoute!.fulfill({ json: { status: 'issued', receipt: '000000000001.' + 'a'.repeat(64),
       expiresAt: Date.now() + 86400000 }, headers: { 'access-control-allow-origin': '*' } });
+    await info.attach('saved-before-list-refresh', { body: await page.screenshot(), contentType: 'image/png' });
     await page.evaluate(() => Reflect.get(window, 'releaseSavedList')());
   }
   // The saved list read back empty, so the row cannot offer Play now: the notice still says it is saved.
