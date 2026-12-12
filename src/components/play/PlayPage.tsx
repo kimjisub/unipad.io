@@ -195,6 +195,8 @@ export function PlayPage() {
   const [hasStoreUpdate, setHasStoreUpdate] = useState(false);
   const storeVisitedRef = useRef(false);
   const [toast, setToast] = useState<PlayToastNotice | null>(null);
+  // Match the rendered notice directly; clearing it also restores the hint rows.
+  const shortcutHintsHidden = toast !== null;
   /** The autoPlay change waiting for the user to confirm it. */
   const [pendingAutoPlayEdit, setPendingAutoPlayEdit] = useState<'map' | 'restore' | null>(null);
 
@@ -1422,6 +1424,7 @@ export function PlayPage() {
           activeThemeId={activeThemeId}
           lastPlayedPackId={lastPlayedPackId}
           keyboardDisabled={storeOpen || dialogOpen}
+          shortcutHintsHidden={shortcutHintsHidden}
           onPlay={(id) => handlePlay(id, true)}
           onOpenStore={() => {
             // Only Get a pack on the empty screen starts the guide; the list's Store is a plain visit.
@@ -1448,6 +1451,7 @@ export function PlayPage() {
 
         <StoreModal
           visible={storeOpen}
+          shortcutHintsHidden={shortcutHintsHidden}
           loading={storeLoading}
           error={storeError}
           warning={storeWarning}
