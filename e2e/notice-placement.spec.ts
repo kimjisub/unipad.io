@@ -5,6 +5,7 @@ import { test, expect, expectSavedPlaybackPack } from './browser';
 import { openBasicWith } from './basic-pack';
 import { connectStore, startEachPageOnSocket } from './database';
 import { seedSavedPacks } from './saved-packs';
+import { toastDurationMs } from '../src/components/play/toastDuration';
 
 const packInput = 'input[data-unipack-import]';
 const fixture = path.resolve('e2e/fixtures/basic.uni');
@@ -54,6 +55,16 @@ for (const locale of ['en', 'ko']) for (const viewport of [
     await observeHintOverlap(page);
     await startEachPageOnSocket(context);
     const item = { code: 'notice-long', title: 'Martin Garrix ft. Dua Lipa - _Scared_To_Be_Lonely (Beau Collins Remix)', producerName: 'Browser Tests', url: 'https://unipack.unipad.io/store/notice-long.zip', downloadCount: 1 };
+    // Hold only the notice expiry for static layout captures; state-transition tests use real timers.
+    await page.addInitScript(duration => {
+      let armed = false;
+      Object.assign(window, { holdNoticeForGeometry: () => { armed = true; } });
+      const schedule = window.setTimeout;
+      window.setTimeout = ((callback: TimerHandler, delay?: number, ...args: unknown[]) => {
+        if (armed && delay === duration) { armed = false; return schedule(callback, 60_000, ...args); }
+        return schedule(callback, delay, ...args);
+      }) as typeof window.setTimeout;
+    }, toastDurationMs(t.toast.downloadingPack.replace('{title}', item.title)));
     const items = Object.fromEntries([item, ...Array.from({ length: 14 }, (_, i) => ({ ...item, code: `notice-extra-${i}`, title: `ZZ Test Pack ${i}`, downloadCount: 0 }))].map(pack => [pack.code, pack]));
     await connectStore(context, 15, items);
     let release!: () => void;
@@ -63,6 +74,7 @@ for (const locale of ['en', 'ko']) for (const viewport of [
       await page.goto('/play?no_analytics=1');
       await seedSavedPacks(page, Array.from({ length: 14 }, (_, i) => ({ id: `notice-saved-${i}`, title: `Browser Test Pack ${i}`, producerName: 'UniPad Tests', addedAt: i + 1 })));
       await page.goto('/play?code=notice-long&no_analytics=1');
+      await page.evaluate(() => Reflect.get(window, 'holdNoticeForGeometry')());
       await page.getByRole('alertdialog').getByRole('button', { name: t.common.install, exact: true }).click();
       await expect(page.getByRole('alertdialog', { includeHidden: true })).toHaveCount(0);
       if (screen === 'store') await page.getByRole('button', { name: t.main.store }).click();
