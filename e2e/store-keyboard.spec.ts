@@ -304,6 +304,24 @@ for (const locale of ['en', 'ko'] as const) for (const landscape of [true, false
   });
 }
 
+/** Whether the page's Firebase installation finished registering (status 2) and was stored. */
+function installationRegistered(page: Page) {
+  return page.evaluate(() => new Promise<boolean>((resolve, reject) => {
+    const request = indexedDB.open('firebase-installations-database');
+    // Never create the database: the SDK would then skip creating its store.
+    let missing = false;
+    request.onupgradeneeded = () => { missing = true; request.transaction?.abort(); };
+    request.onerror = () => (missing ? resolve(false) : reject(request.error));
+    request.onsuccess = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('firebase-installations-store')) { db.close(); resolve(false); return; }
+      const read = db.transaction('firebase-installations-store').objectStore('firebase-installations-store').openCursor();
+      read.onsuccess = () => { db.close(); resolve(read.result?.value?.registrationStatus === 2); };
+      read.onerror = () => { db.close(); reject(read.error); };
+    };
+  }));
+}
+
 // Hold the store reads until the test answers them. The shared-link lookup and the store list read
 // the same path, and the database may send them in either order or only after it reconnects, so the
 // test picks the order: it decides whether the store has loaded when the confirmation opens.
@@ -364,6 +382,10 @@ for (const touch of [false, true]) test.describe(`overlapping store confirmation
     await startEachPageOnSocket(context);
     const gate = await gatedStore(context, PACKS[0]);
     await markFirstPlayDone(page);
+    // The setup's first page left before its Firebase installation was stored. The next page then
+    // waits up to 10 s for that registration before the database connects, past the 5 s the
+    // shared-link lookup allows itself, so let this page store it first.
+    await expect.poll(() => installationRegistered(page), { timeout: stateTimeout }).toBe(true);
     await recordDownloads(page);
     await page.goto(`/play?code=${PACKS[0].code}`);
     // The lookup has started, so the database sends its read before the store's own.
