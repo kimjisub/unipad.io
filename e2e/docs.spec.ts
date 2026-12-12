@@ -102,7 +102,7 @@ for (const { language, docs, guide, notices } of [
 }
 
 const notePages = {
-  guide: 5, theme: 8, 'unipack/sounds': 5, 'unipack/info': 5, 'unipack/key-led': 2,
+  guide: 6, theme: 8, 'unipack/sounds': 5, 'unipack/info': 5, 'unipack/key-led': 2,
   'unipack/auto-play': 2, 'unipack/key-sound': 2, 'unipack/playback': 1,
 };
 
