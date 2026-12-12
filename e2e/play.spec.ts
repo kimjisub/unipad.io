@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import JSZip from 'jszip';
+import ts from 'typescript';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { delayImportStages, expectImportStageDelays, readImportStages } from './import-stages';
 import { test, expect, expectAudioOutputRunning, expectPads, expectSavedPlaybackPack } from './browser';
@@ -14,6 +15,7 @@ import { LAUNCHPAD_PROFILE_OPTIONS } from '../src/lib/unipack/MidiProfiles';
 import { openWithStoppedOutput, notice } from './audio-gate';
 import { pointerTouch } from './pointer-touch';
 import { toastDurationMs } from '../src/components/play/toastDuration';
+import { withStoredSetting } from './stored-setting';
 
 const pack = resolve('e2e/fixtures/basic.uni');
 const pad = (page: Page, position: string) => page.locator(`[data-pad="${position}"]`);
@@ -203,13 +205,18 @@ for (const { value: profile } of LAUNCHPAD_PROFILE_OPTIONS) {
     await importPack(page);
     await page.getByRole('button', { name: 'Launchpad Settings', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Launchpad Settings', exact: true });
-    await dialog.locator('select').selectOption(profile);
-    await expect(dialog).toContainText(`Resolved Type: ${profile === 'auto' ? 'launchpad_x' : profile}`);
-    await info.attach('selected-model', { body: await page.screenshot(), contentType: 'image/png' });
-    // The pads and the dialog update before the pack and the choice are saved; a reload before
-    // then reopens the list or drops the choice.
-    await expectSavedPlaybackPack(page);
-    await expect.poll(() => storedSetting(page, 'midiProfile')).toBe(profile);
+    await withStoredSetting(page, 'midiProfile', profile, async (read, committed) => {
+      await dialog.locator('select').selectOption(profile);
+      await expect(dialog).toContainText(`Resolved Type: ${profile === 'auto' ? 'launchpad_x' : profile}`);
+      await info.attach('selected-model', { body: await page.screenshot(), contentType: 'image/png' });
+      // The pads and the dialog update before the pack and the choice are saved; a reload before
+      // then reopens the list or drops the choice.
+      await expectSavedPlaybackPack(page);
+      // Persistence is asynchronous: await this write's native commit within the existing test
+      // budget, then retain the five-second fresh-value check and the reload assertion.
+      await committed();
+      await expect.poll(read).toBe(profile);
+    });
     await page.reload();
     await expectPads(page);
     await page.getByRole('button', { name: 'Launchpad Settings', exact: true }).click();
@@ -217,6 +224,101 @@ for (const { value: profile } of LAUNCHPAD_PROFILE_OPTIONS) {
     await expect(dialog).toContainText(`Resolved Type: ${profile === 'auto' ? 'launchpad_x' : profile}`);
   });
 }
+
+for (const abort of [false, true]) test(`setting writes ${abort ? 'reject an abort' : 'resolve'} only after a transaction held beyond five seconds finishes`, async ({ page }, info) => {
+  // Load the real storage module on an otherwise empty origin. Only the test's chained native
+  // requests keep the settings transaction alive; request success, commit and reads stay native.
+  for (const [url, file] of [['setting-storage', 'storage'], ['bufferLifetime', 'bufferLifetime']]) {
+    const source = await readFile(`src/lib/unipack/${file}.ts`, 'utf8');
+    await page.route(`**/${url}`, route => route.fulfill({ contentType: 'text/javascript', body: ts.transpileModule(source, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+    }).outputText }));
+  }
+  await page.route('**/setting-observer', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Setting observer</title>' }));
+  await page.goto('/setting-observer');
+  const probe = await page.evaluateHandle(async abort => {
+    const url = '/setting-storage';
+    const storage: typeof import('../src/lib/unipack/storage') = await import(url);
+    await storage.setSetting('midiProfile', 'auto');
+    const events: { phase: string; time: number }[] = [];
+    const mark = (phase: string) => events.push({ phase, time: performance.now() });
+    const put = IDBObjectStore.prototype.put;
+    let held = false;
+    let heldTransaction: IDBTransaction | undefined;
+    const nativeTransaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args: Parameters<IDBDatabase['transaction']>) {
+      const transaction = nativeTransaction.apply(this, args);
+      // Register before storage.ts installs its completion handler. A promise continuation may
+      // run between event listeners, so a later listener cannot measure the event's start.
+      transaction.addEventListener('complete', () => { if (transaction === heldTransaction) mark('write-complete'); });
+      transaction.addEventListener('abort', () => { if (transaction === heldTransaction) mark('write-abort'); });
+      return transaction;
+    };
+    IDBObjectStore.prototype.put = function (...args: Parameters<IDBObjectStore['put']>) {
+      const request = put.apply(this, args);
+      if (!held && this.name === 'settings' && args[0]?.value === 'matrix') {
+        held = true;
+        mark('write-start');
+        const store = request.source as IDBObjectStore;
+        const transaction = store.transaction;
+        heldTransaction = transaction;
+        request.addEventListener('success', () => {
+          mark('write-request-success');
+          const until = performance.now() + 6_000;
+          const keepActive = () => {
+            if (performance.now() < until) store.get('keep-active').onsuccess = keepActive;
+            else if (abort) transaction.abort();
+          };
+          keepActive();
+        });
+      }
+      return request;
+    };
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (...args: Parameters<IDBObjectStore['get']>) {
+      if (args[0] !== 'midiProfile') return get.apply(this, args);
+      mark('read-start');
+      const request = get.apply(this, args);
+      request.addEventListener('success', () => mark('read-success'));
+      return request;
+    };
+    let save: Promise<void>;
+    return {
+      events,
+      start() {
+        save = storage.setSetting('midiProfile', 'matrix').then(() => { mark('save-resolved'); }, error => {
+          mark('save-rejected');
+          if (!abort || error.name !== 'AbortError') throw error;
+        });
+      },
+      settled: () => save,
+      restore() { IDBObjectStore.prototype.put = put; IDBObjectStore.prototype.get = get; IDBDatabase.prototype.transaction = nativeTransaction; },
+    };
+  }, abort);
+  try {
+    await withStoredSetting(page, 'midiProfile', 'matrix', async (read, committed) => {
+      expect(await read()).toBe('auto');
+      await probe.evaluate(p => p.start());
+      if (abort) await expect(committed()).rejects.toThrow('Setting write aborted: AbortError');
+      else await committed();
+      await probe.evaluate(p => p.settled());
+      await expect.poll(read).toBe(abort ? 'auto' : 'matrix');
+    });
+    const events = await probe.evaluate(p => p.events);
+    const phases = events.map(e => e.phase);
+    const finish = abort ? 'write-abort' : 'write-complete';
+    expect(phases.indexOf(finish)).toBeLessThan(phases.indexOf(abort ? 'save-rejected' : 'save-resolved'));
+    expect(phases.indexOf(finish)).toBeLessThan(phases.lastIndexOf('read-start'));
+    expect(events.find(e => e.phase === finish)!.time - events.find(e => e.phase === 'write-request-success')!.time).toBeGreaterThanOrEqual(6_000);
+  } finally {
+    // Attach directly: an extra diagnostic assertion must not hide the original failure.
+    if (!page.isClosed()) {
+      await info.attach('setting-storage-phases', { body: JSON.stringify(await probe.evaluate(p => p.events)), contentType: 'application/json' });
+      await probe.evaluate(p => p.restore());
+    }
+    await probe.dispose();
+  }
+});
 
 test('connecting another controller preserves the pad already held', async ({ page }, info) => {
   await skipWithoutWebMidi(page);
@@ -286,17 +388,6 @@ async function expectLoadedPack(page: Page) {
   const supportsMidi = await hasWebMidi(page);
   await expect.poll(() => page.evaluate(() => window.browserProbe.midi.requests)).toEqual(supportsMidi ? [{ sysex: true }] : []);
 }
-
-const storedSetting = (page: Page, key: string) => page.evaluate(key => new Promise<string | null>((resolve, reject) => {
-  const open = indexedDB.open('unipad');
-  open.onerror = () => reject(open.error);
-  open.onsuccess = () => {
-    const db = open.result;
-    const request = db.transaction('settings').objectStore('settings').get(key);
-    request.onsuccess = () => { db.close(); resolve(request.result?.value ?? null); };
-    request.onerror = () => { db.close(); reject(request.error); };
-  };
-}), key);
 
 // Launchpad tests need the browser's own Web MIDI API (WebKit has none); there they are
 // skipped as not applicable so the skip shows in the results instead of a failure.
