@@ -59,14 +59,22 @@ async function readHome(page: Page, context: BrowserContext, baseURL: string | u
   }
   const observations: { key: string; name: string; item: string; spoken: string[] }[] = [];
   const walk: string[] = [];
+  const checks = ['page-entered'];
   const links = targets.map(target => hero.locator(`[data-start-link="${target.key}"]`));
-  // The keyboard reaches the three links in this order.
-  for (const [index, link] of links.entries()) {
-    if (index === 0) await link.focus();
-    else await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
-    await expect(link).toBeFocused();
-  }
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const checkKeyboardOrder = async () => {
+    for (const [index, link] of links.entries()) {
+      if (index === 0) await link.focus();
+      else await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+      await expect(link).toBeFocused();
+    }
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    checks.push('keyboard-order-checked');
+  };
+  // Chromium's native cursor was back in the toolbar at the first Top after these keyboard
+  // checks and blur, although the page marker had been read beforehand. Keep page entry and
+  // the native walk together; check the keyboard order afterwards, without changing either
+  // assertion or adding another entry attempt/deadline. Other browsers keep their order.
+  if (browserName !== 'chromium') await checkKeyboardOrder();
   let start: EntryRecord | undefined;
   try {
     if (browserName === 'chromium') {
@@ -78,6 +86,7 @@ async function readHome(page: Page, context: BrowserContext, baseURL: string | u
             return `${await focusedName(page)} link`;
           } } : {}),
         });
+        checks.push('reader-start-checked');
       } catch (error) {
         if (error instanceof ReaderEntryError) start = error.record;
         throw error;
@@ -89,6 +98,8 @@ async function readHome(page: Page, context: BrowserContext, baseURL: string | u
     if (!dry && browserName === 'chromium') {
       observations.push(...await walkToLinks(voiceOver!, targets, walk));
       expect(observations.map(observation => observation.key)).toEqual(targets.map(target => target.key));
+      checks.push('reader-links-checked');
+      await checkKeyboardOrder();
       return;
     }
     for (const [index, target] of targets.entries()) {
@@ -109,8 +120,10 @@ async function readHome(page: Page, context: BrowserContext, baseURL: string | u
         await speech?.stop();
       }
     }
+    checks.push('reader-links-checked');
+    if (browserName === 'chromium') await checkKeyboardOrder();
   } finally {
-    await info.attach('home-reader-speech', { body: JSON.stringify({ locale, browser: browserName, dryRun: dry, start, observations, walk }, null, 2), contentType: 'application/json' });
+    await info.attach('home-reader-speech', { body: JSON.stringify({ locale, browser: browserName, dryRun: dry, checks, start, observations, walk }, null, 2), contentType: 'application/json' });
     await info.attach('portrait-home', { body: await page.screenshot(), contentType: 'image/png' });
   }
 }
