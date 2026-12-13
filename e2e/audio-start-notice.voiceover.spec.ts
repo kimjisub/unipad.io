@@ -7,7 +7,7 @@ import { expect, expectPads, installBrowserProbe, stateTimeout } from './browser
 import { openBasicWith } from './basic-pack';
 import { freezeClock, installAudioGate, notice, noticeAnnouncements, recordNoticeAnnouncements } from './audio-gate';
 import { enterReaderPage, pageEntryDriver, ReaderEntryError, recordReaderEntry, attachReaderObservation } from './voiceover-entry';
-import { ReadingCost } from './voiceover-reading-cost';
+import { ReadingCost, readerStep, type ReaderStep } from './voiceover-reading-cost';
 import en from '../src/i18n/messages/en.json';
 import ko from '../src/i18n/messages/ko.json';
 
@@ -31,9 +31,9 @@ interface Reader {
   /** Moves the reader into the page. */
   enter(): Promise<void>;
   /** Moves the reader's cursor to the next item and returns what it describes. */
-  next(): Promise<string>;
+  next(): Promise<ReaderStep>;
   /** Moves the reader's cursor to the previous item and returns what it describes. */
-  previous(): Promise<string>;
+  previous(): Promise<ReaderStep>;
   /** Everything spoken in answer to the reader's own commands so far. */
   spoken(): Promise<string[]>;
   /**
@@ -65,6 +65,12 @@ const readingCosts = new Map<string, ReadingCost>();
 /** VoiceOver's last phrase, read straight from it: Guidepup logs only what follows its own commands. */
 async function voiceOverLastPhrase() {
   const { stdout } = await promisify(execFile)('osascript', ['-e', 'tell application "VoiceOver" to return content of last phrase']);
+  return stdout.trim();
+}
+
+/** The text of the item under VoiceOver's cursor, read once. */
+async function voiceOverItemText() {
+  const { stdout } = await promisify(execFile)('osascript', ['-e', 'tell application "VoiceOver" to return text under cursor of vo cursor']);
   return stdout.trim();
 }
 
@@ -371,32 +377,39 @@ async function repeatSameText(page: Page, reader: Reader) {
   return rounds;
 }
 
-const voiceOverReader = (page: Page, voiceOver: VoiceOverPlaywright, browser: 'chromium' | 'webkit' | 'firefox', info: TestInfo): Reader => ({
-  enter: async () => {
-    try {
-      const record = await enterReaderPage(pageEntryDriver(page, voiceOver, browser), { timeout: stateTimeout });
-      await info.attach('reader-entry', { body: JSON.stringify(record, null, 2), contentType: 'application/json' });
-    } catch (error) {
-      if (error instanceof ReaderEntryError) {
-        await info.attach('reader-entry', { body: JSON.stringify(error.record, null, 2), contentType: 'application/json' });
+const voiceOverReader = (page: Page, voiceOver: VoiceOverPlaywright, browser: 'chromium' | 'webkit' | 'firefox', info: TestInfo): Reader => {
+  // Guidepup logs nothing for a move it does not capture: the steps' phrases are kept here, after the
+  // page entry's, the only Guidepup commands with a log before the walks.
+  const stepPhrases: string[] = [];
+  let lastPhrase = '';
+  const step = async (move: () => Promise<void>) => {
+    const { item, phrase, calls } = await readerStep({ move, readItem: voiceOverItemText, readPhrase: voiceOverLastPhrase, wait });
+    // As in Guidepup's log, a last phrase that has not changed is nothing said.
+    stepPhrases.push(phrase === lastPhrase ? '' : phrase);
+    lastPhrase = phrase;
+    return { item, calls };
+  };
+  return {
+    enter: async () => {
+      try {
+        const record = await enterReaderPage(pageEntryDriver(page, voiceOver, browser), { timeout: stateTimeout });
+        await info.attach('reader-entry', { body: JSON.stringify(record, null, 2), contentType: 'application/json' });
+      } catch (error) {
+        if (error instanceof ReaderEntryError) {
+          await info.attach('reader-entry', { body: JSON.stringify(error.record, null, 2), contentType: 'application/json' });
+        }
+        throw error;
       }
-      throw error;
-    }
-  },
-  next: async () => {
-    await voiceOver.next();
-    return voiceOver.itemText();
-  },
-  previous: async () => {
-    await voiceOver.previous();
-    return voiceOver.itemText();
-  },
-  spoken: async () => [...await voiceOver.spokenPhraseLog()],
-  listen: listenToVoiceOver,
-  mark: markVoiceOver,
-});
+    },
+    next: () => step(() => voiceOver.next({ capture: false })),
+    previous: () => step(() => voiceOver.previous({ capture: false })),
+    spoken: async () => [...await voiceOver.spokenPhraseLog(), ...stepPhrases],
+    listen: listenToVoiceOver,
+    mark: markVoiceOver,
+  };
+};
 
-const dryReader: Reader = { enter: async () => {}, next: async () => '', previous: async () => '', spoken: async () => [], listen: async ms => { await wait(ms); return []; }, mark: async () => true };
+const dryReader: Reader = { enter: async () => {}, next: async () => ({ item: '' }), previous: async () => ({ item: '' }), spoken: async () => [], listen: async ms => { await wait(ms); return []; }, mark: async () => true };
 
 async function enterPage(reader: Reader, info: TestInfo) {
   await recordReaderEntry(() => reader.enter(), info);

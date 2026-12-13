@@ -98,12 +98,12 @@ test('a reading that ran out of time reports the time limit first and the state 
   const cost = {
     totalMs: 291000,
     current: { state: 'failed', part: 'walk-back', step: 3, steps: 8, startedMs: 280000 },
-    byPart: { change: { ms: 24600, count: 6 }, 'walk-back': { ms: 130000, count: 5, steps: 35, emptySteps: 12, emptyMs: 70000 } },
+    byPart: { change: { ms: 24600, count: 6 }, 'walk-back': { ms: 130000, count: 5, steps: 35, emptySteps: 12, emptyMs: 70000, calls: 129 } },
   };
   const errors = [{ message: 'Test timeout of 300000ms exceeded.' }, { message: 'Error: VoiceOver not running' }];
   const result = summarize([['timedOut', 'app-check', { errors, cost }]]);
   assert.equal(result.status, 1);
-  assert.match(result.stdout, /attempt 1; timedOut; .*observed phase: app-check; reading 291000 ms, stopped in failed walk-back step 3\/8 280000 ms in: change 24600 ms x6, walk-back 130000 ms x5 \(35 steps, 12 empty taking 70000 ms\); errors: Test timeout of 300000ms exceeded.; Error: VoiceOver not running/);
+  assert.match(result.stdout, /attempt 1; timedOut; .*observed phase: app-check; reading 291000 ms, stopped in failed walk-back step 3\/8 280000 ms in: change 24600 ms x6, walk-back 130000 ms x5 \(35 steps, 12 empty taking 70000 ms, 129 calls\); errors: Test timeout of 300000ms exceeded.; Error: VoiceOver not running/);
   assert.match(result.stdout, /first-attempt passes 0; retry passes 0; failed 1/);
 });
 

@@ -25,7 +25,7 @@ function readingCost(record) {
       + (now.error ? ` (first failure there: ${now.error.split('\n')[0]})` : '')
     : 'finished';
   const parts = Object.entries(record.byPart ?? {}).map(([part, sum]) => `${part} ${sum.ms} ms x${sum.count}`
-    + (sum.steps === undefined ? '' : ` (${sum.steps} steps, ${sum.emptySteps} empty taking ${sum.emptyMs} ms)`));
+    + (sum.steps === undefined ? '' : ` (${sum.steps} steps, ${sum.emptySteps} empty taking ${sum.emptyMs} ms${sum.calls === undefined ? '' : `, ${sum.calls} calls`})`));
   return `; reading ${record.totalMs} ms, ${where}: ${parts.join(', ')}`;
 }
 const lastItem = entry => JSON.stringify(entry?.observations?.at(-1)?.item ?? '');

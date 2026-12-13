@@ -9,6 +9,14 @@ export interface StepCost {
   ms: number;
   /** The reader gave no text for the item. */
   empty: boolean;
+  /** Calls to VoiceOver the step made, when the reader counts them. */
+  calls?: number;
+}
+
+/** What one reader step found, and how many calls to VoiceOver it took. */
+export interface ReaderStep {
+  item: string;
+  calls?: number;
 }
 
 export interface PartCost {
@@ -35,7 +43,7 @@ export interface ReadingCostRecord {
   /** The part that had not finished; absent once every part has. */
   current?: CurrentPart;
   /** Time per kind of part across states, with the walk's step count and empty items. */
-  byPart: Record<string, { ms: number; count: number; steps?: number; emptySteps?: number; emptyMs?: number }>;
+  byPart: Record<string, { ms: number; count: number; steps?: number; emptySteps?: number; emptyMs?: number; calls?: number }>;
 }
 
 export class ReadingCost {
@@ -59,14 +67,14 @@ export class ReadingCost {
   }
 
   /** Takes `count` reader steps and records each one's time and whether it was empty. */
-  async walk(state: string, part: string, count: number, step: () => Promise<string>): Promise<string[]> {
+  async walk(state: string, part: string, count: number, step: () => Promise<ReaderStep>): Promise<string[]> {
     const started = this.#begin(state, part, count);
     const items: string[] = [];
     const steps: StepCost[] = [];
     for (let index = 0; index < count; index++) {
       const at = this.#now();
-      const item = await this.#run(step);
-      steps.push({ ms: this.#now() - at, empty: !item });
+      const { item, calls } = await this.#run(step);
+      steps.push({ ms: this.#now() - at, empty: !item, ...(calls === undefined ? {} : { calls }) });
       items.push(item);
       this.current!.step = index + 1;
     }
@@ -85,6 +93,7 @@ export class ReadingCost {
         sum.steps = (sum.steps ?? 0) + steps.length;
         sum.emptySteps = (sum.emptySteps ?? 0) + steps.filter(s => s.empty).length;
         sum.emptyMs = (sum.emptyMs ?? 0) + steps.filter(s => s.empty).reduce((total, s) => total + s.ms, 0);
+        if (steps.some(s => s.calls !== undefined)) sum.calls = (sum.calls ?? 0) + steps.reduce((total, s) => total + (s.calls ?? 0), 0);
       }
     }
     return {
@@ -110,4 +119,47 @@ export class ReadingCost {
       throw error;
     }
   }
+}
+
+/** VoiceOver's text as Guidepup cleans it (0.40.0): no "missing value", one space between words. */
+export function cleanReaderText(text: string) {
+  return text.trim().replace(/^missing value$/, '').replaceAll('@VOModifier()', 'Control-Option').replace(/\s\s+/g, ' ');
+}
+
+/** Moves the cursor, then reads the item under it and VoiceOver's last phrase. */
+export interface StepReads {
+  move(): Promise<void>;
+  readItem(): Promise<string>;
+  readPhrase(): Promise<string>;
+  wait(ms: number): Promise<unknown>;
+}
+
+/**
+ * One reader step as Guidepup takes it (the move, then the item under the cursor and, 50 ms later,
+ * VoiceOver's last phrase, read side by side), except for how often an empty item is read again.
+ * Guidepup reads it ten times. Firefox gives the play mode toggles no item text at all, and on the
+ * hosted Mac each of those reads took about 0.7 s: three empty items each way made the five states'
+ * walks take 206 of the test's 300 s. Items with text took at most 1.3 s a step there, so two reads at
+ * the most; an empty item is read `itemReads` times in all. A failed read counts as an empty one, as in Guidepup.
+ */
+export async function readerStep(reads: StepReads, { itemReads = 3, gapMs = 50 } = {}) {
+  await reads.move();
+  let calls = 1;
+  const read = async (from: () => Promise<string>) => {
+    calls++;
+    return cleanReaderText(await from().catch(() => ''));
+  };
+  const item = async () => {
+    for (let attempt = 1; ; attempt++) {
+      const text = await read(reads.readItem);
+      if (text || attempt >= itemReads) return text;
+      await reads.wait(gapMs);
+    }
+  };
+  const phrase = async () => {
+    await reads.wait(gapMs);
+    return read(reads.readPhrase);
+  };
+  const [text, said] = await Promise.all([item(), phrase()]);
+  return { item: text, phrase: said, calls };
 }
