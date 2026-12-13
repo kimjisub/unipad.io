@@ -3,8 +3,9 @@ import { test as plainTest, type Page, type BrowserContext, type TestInfo } from
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { expect, installationResponse, stateTimeout } from './browser';
-import { applicationIds, attachReaderObservation, enterReaderPage, pageEntryDriver, ReaderEntryError, recordReaderEntry } from './voiceover-entry';
+import { applicationIds, attachReaderObservation, enterReaderPage, pageEntryDriver, ReaderEntryError, recordReaderEntry, type EntryRecord } from './voiceover-entry';
 import { capturePageProbe } from './voiceover-probe-process';
+import { confirmHomeReaderStart } from './home-reader-start';
 import en from '../src/i18n/messages/en.json';
 import ko from '../src/i18n/messages/ko.json';
 
@@ -65,7 +66,22 @@ async function readHome(page: Page, context: BrowserContext, baseURL: string | u
     await expect(link).toBeFocused();
   }
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  let start: EntryRecord | undefined;
   try {
+    if (browserName === 'chromium') {
+      try {
+        start = await confirmHomeReaderStart(words.common.skipToContent, {
+          timeout: stateTimeout,
+          ...(dry ? { move: async () => {
+            await page.locator('a[href="#main-content"]').focus();
+            return `${await focusedName(page)} link`;
+          } } : {}),
+        });
+      } catch (error) {
+        if (error instanceof ReaderEntryError) start = error.record;
+        throw error;
+      }
+    }
     // Chromium's VoiceOver cursor does not follow focus the page moves (it stayed on the skip link or
     // the page as a whole), but Chromium's focus follows VoiceOver's cursor: walk the page with it, as
     // a VoiceOver user does, until each link has been reached and spoken in order.
@@ -93,7 +109,7 @@ async function readHome(page: Page, context: BrowserContext, baseURL: string | u
       }
     }
   } finally {
-    await info.attach('home-reader-speech', { body: JSON.stringify({ locale, browser: browserName, dryRun: dry, observations, walk }, null, 2), contentType: 'application/json' });
+    await info.attach('home-reader-speech', { body: JSON.stringify({ locale, browser: browserName, dryRun: dry, start, observations, walk }, null, 2), contentType: 'application/json' });
     await info.attach('portrait-home', { body: await page.screenshot(), contentType: 'image/png' });
   }
 }
