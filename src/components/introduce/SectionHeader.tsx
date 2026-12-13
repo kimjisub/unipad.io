@@ -43,10 +43,9 @@ interface SectionTitleProps {
 	index: string;
 	eyebrow: string;
 	title: string;
-	subtitle?: string;
 }
 
-export function SectionTitle({ sectionId, index, eyebrow, title, subtitle }: SectionTitleProps) {
+export function SectionTitle({ sectionId, index, eyebrow, title }: SectionTitleProps) {
 	return (
 		<div className="min-w-0 max-w-2xl text-foreground">
 			<p className="mb-3 text-[0.8125rem] text-muted-foreground">
@@ -54,7 +53,6 @@ export function SectionTitle({ sectionId, index, eyebrow, title, subtitle }: Sec
 				{eyebrow}
 			</p>
 			<SectionHeading sectionId={sectionId}>{title}</SectionHeading>
-			{subtitle && <p className="mt-3.5 text-base text-muted-foreground">{subtitle}</p>}
 		</div>
 	);
 }

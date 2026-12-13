@@ -17,7 +17,7 @@ export const HowItWorksSection = () => {
 
 	return (
 		<SectionContainer id="how-it-works" tinted>
-			<SectionHeader sectionId="how-it-works" index="03" eyebrow={t('eyebrow')} title={t('title')} subtitle={t('subtitle')} />
+			<SectionHeader sectionId="how-it-works" index="03" eyebrow={t('eyebrow')} title={t('title')} />
 
 			<ol className="grid grid-cols-1 gap-4 md:grid-cols-3">
 				{steps.map(({ key, icon: Icon }, i) => (
@@ -29,7 +29,6 @@ export const HowItWorksSection = () => {
 						<h3 className="mt-8 text-xl font-semibold tracking-[-0.015em] text-foreground [overflow-wrap:anywhere]">
 							{t(`${key}.title`)}
 						</h3>
-						<p className="mt-2 text-[0.9375rem] text-muted-foreground">{t(`${key}.description`)}</p>
 					</li>
 				))}
 			</ol>
