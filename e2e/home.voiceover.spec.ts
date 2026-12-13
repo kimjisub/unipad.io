@@ -1,23 +1,23 @@
 import type { VoiceOverPlaywright } from '@guidepup/playwright';
-import { test as plainTest, type Page, type BrowserContext, type TestInfo } from '@playwright/test';
+import type { Page, BrowserContext, TestInfo } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { expect, installationResponse, stateTimeout } from './browser';
 import { applicationIds, attachReaderObservation, enterReaderPage, pageEntryDriver, ReaderEntryError, recordReaderEntry, type EntryRecord } from './voiceover-entry';
 import { capturePageProbe } from './voiceover-probe-process';
-import { voiceOverTest } from './voiceover-test';
+import { idleReaderTest, voiceOverTest } from './voiceover-test';
 import { confirmHomeReaderStart } from './home-reader-start';
 import en from '../src/i18n/messages/en.json';
 import ko from '../src/i18n/messages/ko.json';
 
 const dry = process.env.VOICEOVER_DRY === '1';
-const readerTest = dry ? plainTest : voiceOverTest;
+const readerTest = dry ? idleReaderTest : voiceOverTest;
 readerTest.afterEach(async ({}, info) => { await attachReaderObservation(info, dry); });
 
 for (const locale of ['en-US', 'ko-KR'] as const) {
   readerTest.describe(`portrait home actions (${locale})`, () => {
     readerTest.use({ locale, viewport: { width: 390, height: 844 } });
-    if (dry) plainTest('reads all three start links in keyboard order', async ({ page, context, baseURL, browserName }, info) => {
+    if (dry) idleReaderTest('reads all three start links in keyboard order', async ({ page, context, baseURL, browserName }, info) => {
       await readHome(page, context, baseURL, browserName, info, locale);
     });
     else voiceOverTest('reads all three start links in keyboard order', async ({ page, context, baseURL, browserName, voiceOver }, info) => {

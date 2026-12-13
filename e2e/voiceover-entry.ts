@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { VoiceOverPlaywright } from '@guidepup/playwright';
 import type { Page, TestInfo } from '@playwright/test';
 import { capturePageProbe, type ProbeStep } from './voiceover-probe-process';
+import { hostedEntryDiagnostics, type EntryDiagnostics, type ProcessSnapshot } from './voiceover-diagnostics';
+import { describeError } from './voiceover-session';
 
 export interface EntryDriver {
   prepare(): Promise<string>;
@@ -11,6 +13,7 @@ export interface EntryDriver {
   /** What the last cursor capture spent on each of its steps, when the driver records them. */
   steps?(): ProbeStep[] | undefined;
   cleanup(): Promise<void>;
+  diagnostics?: EntryDiagnostics;
 }
 
 export interface EntryRecord {
@@ -22,6 +25,12 @@ export interface EntryRecord {
   /** The steps the failing capture reached: which one its deadline cut, or where it failed. */
   failedSteps?: ProbeStep[];
   cleanupError?: string;
+  failedPhase?: 'prepare' | 'cursor';
+  diagnostics?: {
+    beforePreparation?: ProcessSnapshot | { error: string };
+    onFailure?: ProcessSnapshot | { error: string };
+    noteErrors?: string[];
+  };
 }
 
 export class ReaderEntryError extends Error {
@@ -38,9 +47,24 @@ export async function enterReaderPage(driver: EntryDriver, { timeout, now = Date
   const start = now();
   const record: EntryRecord = { status: 'failed', elapsedMs: 0, observations: [] };
   let failure: unknown;
+  let prepared = false;
+  const snapshot = async () => {
+    try { return await driver.diagnostics!.snapshot(); }
+    catch (error) { return { error: describeError(error) }; }
+  };
+  const note = (phase: 'prepare' | 'cursor', event: 'begin' | 'end' | 'failed') => {
+    if (!driver.diagnostics) return;
+    record.diagnostics ??= {};
+    try { driver.diagnostics.note({ phase, event, elapsedMs: now() - start }); }
+    catch (error) { (record.diagnostics.noteErrors ??= []).push(describeError(error)); }
+  };
   try {
+    note('prepare', 'begin');
+    if (driver.diagnostics) record.diagnostics!.beforePreparation = await snapshot();
     const marker = await driver.prepare();
     record.prepareMs = now() - start;
+    prepared = true;
+    note('prepare', 'end');
     // Confirm the prepared page within its existing state limit. Native Chromium entry keeps
     // Guidepup's original search limits and the test's unchanged overall deadline.
     const ready = now();
@@ -64,7 +88,13 @@ export async function enterReaderPage(driver: EntryDriver, { timeout, now = Date
     if (record.status !== 'entered') throw new Error(`Page probe was not read within ${timeout} ms`);
   } catch (error) {
     failure = error;
-    record.error = String(error);
+    record.error = describeError(error);
+    record.failedPhase = prepared ? 'cursor' : 'prepare';
+    if (!prepared) record.prepareMs = now() - start;
+    note(record.failedPhase, 'failed');
+    // Snapshot before page/reader cleanup changes the process state. Diagnostic failures do not
+    // replace the original native failure, and every OS query has its own fixed 1-second bound.
+    if (driver.diagnostics) record.diagnostics!.onFailure = await snapshot();
     const steps = (error as { steps?: unknown })?.steps;
     if (Array.isArray(steps)) record.failedSteps = steps;
   } finally {
@@ -162,6 +192,7 @@ export function pageEntryDriver(page: Page, voiceOver: VoiceOverPlaywright, brow
   let item = '';
   let steps: ProbeStep[] | undefined;
   return {
+    diagnostics: hostedEntryDiagnostics(),
     async prepare() {
       if (browser !== 'webkit') {
         // Chrome can keep native keyboard focus in its toolbar despite DOM focus or CDP clicks. So can

@@ -85,6 +85,75 @@ test('a command failure preserves its cause and does not run application checks'
   assert.equal(state.cleaned, true);
 });
 
+test('native preparation begins a trace before waiting and records its completed time', async () => {
+  const { driver, options } = reader();
+  const notes = [];
+  let release;
+  driver.prepare = () => new Promise(resolve => { release = resolve; });
+  driver.diagnostics = { snapshot: async () => ({ processes: [] }), note: event => notes.push(event) };
+  const pending = enterReaderPage(driver, options);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(notes.map(n => [n.phase, n.event]), [['prepare', 'begin']]);
+  release('Unique page probe');
+  const record = await pending;
+  assert.equal(record.status, 'entered');
+  assert.deepEqual(record.diagnostics.beforePreparation, { processes: [] });
+  assert.deepEqual(notes.map(n => [n.phase, n.event]), [['prepare', 'begin'], ['prepare', 'end']]);
+});
+
+for (const failedPhase of ['prepare', 'cursor']) {
+  test(`a ${failedPhase} failure captures process state before cleanup and retains its cause`, async () => {
+    const { driver, options } = reader();
+    const events = [];
+    const nativeError = new Error('Unable to send keys', { cause: new Error('System Events: Connection is invalid. (-609)') });
+    driver[failedPhase === 'prepare' ? 'prepare' : 'move'] = async () => { throw nativeError; };
+    let snapshots = 0;
+    driver.diagnostics = {
+      async snapshot() { events.push('snapshot'); return { processes: [{ name: 'System Events', pids: [++snapshots] }] }; },
+      note: event => events.push(`${event.phase}:${event.event}`),
+    };
+    driver.cleanup = async () => { events.push('cleanup'); };
+    await assert.rejects(enterReaderPage(driver, options), error => {
+      assert.equal(error.cause, nativeError);
+      assert.equal(error.record.failedPhase, failedPhase);
+      assert.match(error.record.error, /Connection is invalid/);
+      assert.deepEqual(error.record.diagnostics.beforePreparation.processes[0].pids, [1]);
+      assert.deepEqual(error.record.diagnostics.onFailure.processes[0].pids, [2]);
+      return true;
+    });
+    assert.deepEqual(events.slice(-2), ['snapshot', 'cleanup']);
+    assert.ok(events.includes(`${failedPhase}:failed`));
+  });
+}
+
+test('an unreadable diagnostic is recorded without replacing the entry failure', async () => {
+  const { driver, options, state } = reader();
+  const nativeError = new Error('original key failure');
+  driver.prepare = async () => { throw nativeError; };
+  driver.diagnostics = { snapshot: async () => { throw new Error('process lookup failed'); }, note: () => {} };
+  await assert.rejects(enterReaderPage(driver, options), error => {
+    assert.equal(error.cause, nativeError);
+    assert.match(error.record.diagnostics.beforePreparation.error, /process lookup failed/);
+    assert.match(error.record.diagnostics.onFailure.error, /process lookup failed/);
+    return true;
+  });
+  assert.equal(state.cleaned, true);
+});
+
+test('a failed trace sink cannot prevent preparation or replace its native error', async () => {
+  const { driver, options, state } = reader();
+  const nativeError = new Error('original key failure');
+  driver.prepare = async () => { throw nativeError; };
+  driver.diagnostics = { snapshot: async () => ({ processes: [] }), note: () => { throw new Error('trace sink failed'); } };
+  await assert.rejects(enterReaderPage(driver, options), error => {
+    assert.equal(error.cause, nativeError);
+    assert.equal(error.record.diagnostics.noteErrors.length, 2);
+    assert.ok(error.record.diagnostics.noteErrors.every(e => e.includes('trace sink failed')));
+    return true;
+  });
+  assert.equal(state.cleaned, true);
+});
+
 for (const browser of ['chromium', 'webkit', 'firefox']) {
   test(`${browser} confirms the page after the browser's native entry requirements`, async () => {
     const { pageEntryDriver } = await import('../e2e/voiceover-entry.ts');

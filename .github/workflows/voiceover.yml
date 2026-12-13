@@ -11,12 +11,15 @@ on:
       - 'e2e/audio-gate.ts'
       - 'e2e/*.voiceover.spec.ts'
       - 'e2e/voiceover-entry.ts'
+      - 'e2e/voiceover-diagnostics.ts'
+      - 'e2e/home-reader-start.ts'
       - 'e2e/voiceover-probe*'
       - 'e2e/voiceover-session*'
       - 'e2e/voiceover-test.ts'
       - 'e2e/voiceover-window*'
       - 'scripts/voiceover-window*'
       - 'scripts/voiceover-summary.mjs'
+      - 'scripts/voiceover-diagnostics.test.mjs'
       - 'scripts/voiceover-isolation*'
       - 'scripts/build-source.mjs'
       - '.github/actions/setup-web/**'
@@ -53,6 +56,7 @@ jobs:
       matrix:
         browser: [chromium, webkit, firefox]
     env:
+      VOICEOVER_DIAGNOSTICS: '1'
       NEXT_TELEMETRY_DISABLED: '1'
       NEXT_PUBLIC_FIREBASE_API_KEY: 'FAKE_CI_KEY_DO_NOT_USE'
       NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: 'unipad-ci.invalid'
