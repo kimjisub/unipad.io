@@ -21,6 +21,7 @@ on:
       - 'scripts/voiceover-summary.mjs'
       - 'scripts/voiceover-diagnostics.test.mjs'
       - 'scripts/voiceover-isolation*'
+      - 'scripts/voiceover-host*'
       - 'scripts/build-source.mjs'
       - '.github/actions/setup-web/**'
       - 'playwright.voiceover.config.ts'
@@ -90,6 +91,9 @@ jobs:
         run: node --test scripts/voiceover-window.contract.mjs
       - name: Build
         run: pnpm build
+      # The VM is discarded after the job. Fail preparation if the setting cannot be verified.
+      - name: Keep System Events available for the hosted reader session
+        run: node scripts/voiceover-host.mjs
       - name: Read the English repeated refusal alone on WebKit
         id: isolated
         shell: bash
@@ -185,6 +189,9 @@ jobs:
       - name: Build the exact test source
         working-directory: source
         run: pnpm build
+      - name: Keep System Events available for the hosted reader session
+        working-directory: tools
+        run: node scripts/voiceover-host.mjs
       - name: Read only the English state test with real VoiceOver
         working-directory: source
         env:
