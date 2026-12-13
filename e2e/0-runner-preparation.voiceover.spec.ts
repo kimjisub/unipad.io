@@ -12,8 +12,8 @@ import { bindVoiceOver, idleReaderTest, voiceOverTest } from './voiceover-test';
  * one worker Playwright runs files in alphabetical order, and the workflow summary checks it did).
  * It opens no app page and checks nothing of the app. A failure here is reported under its own name,
  * as runner preparation, and does not change any measured test's result. The VoiceOver it starts is
- * the worker's own (`./voiceover-session.ts`): it keeps running for the measured tests that follow,
- * except where each test starts its own (Firefox), when it is quit here.
+ * the worker's own (`./voiceover-session.ts`): it keeps running for the measured tests that follow;
+ * where each test moves it out of the browser before its page closes (Firefox), it is moved here too.
  *
  * Its own limit, as it waits until the runner is ready: 60 s. A new VoiceOver start or entry
  * begins only within it, and each entry keeps the measured tests' 15 s entry limit (cut to what is
@@ -27,7 +27,7 @@ const test = dry ? idleReaderTest : voiceOverTest;
 
 test.describe.configure({ retries: 0, timeout: 90_000 });
 
-test('runner preparation: VoiceOver and this browser read a blank page', { tag: '@runner-preparation' }, async ({ page, browser, browserName, readerSession, readerRestartEachTest }, info) => {
+test('runner preparation: VoiceOver and this browser read a blank page', { tag: '@runner-preparation' }, async ({ page, browser, browserName, readerSession, readerParkEachTest }, info) => {
   // The first test of a new worker: this includes the browser's launch.
   const workerStartToPageReadyMs = Math.round(Date.now() - performance.timeOrigin);
   await page.goto('about:blank');
@@ -55,17 +55,17 @@ test('runner preparation: VoiceOver and this browser read a blank page', { tag: 
     if (error instanceof ReaderPreparationError) record.preparation = error.record;
     throw error;
   } finally {
-    // Where each test starts its own VoiceOver, this one is quit too, before the measured tests.
-    // A failed quit fails preparation; after an earlier failure it stays in the record, which keeps
+    // Where each test moves VoiceOver out of the browser before its page closes, so does this one.
+    // A failed move fails preparation; after an earlier failure it stays in the record, which keeps
     // that earlier failure as the reported one.
-    let stopFailure: unknown;
-    if (readerRestartEachTest) {
-      try { await readerSession.close(); } catch (error) { stopFailure = error; }
+    let parkFailure: unknown;
+    if (readerParkEachTest) {
+      try { await readerSession.park(); } catch (error) { parkFailure = error; }
     }
     record.session = readerSession.events;
     const body = JSON.stringify(record, null, 2);
     await writeFile(info.outputPath(`runner-preparation-${browserName}.json`), body);
     await info.attach('runner-preparation', { body, contentType: 'application/json' });
-    if (stopFailure && !failed) throw stopFailure;
+    if (parkFailure && !failed) throw parkFailure;
   }
 });

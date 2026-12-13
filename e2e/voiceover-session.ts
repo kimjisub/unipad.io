@@ -12,11 +12,13 @@
  * marker placed in that page, that the cursor is there (`enterReaderPage`). A VoiceOver found not
  * running between tests fails that test; it is never started again silently.
  *
- * Firefox is the exception: there a VoiceOver kept running after a page closed stopped answering
- * the next test's cursor commands, so each Firefox test starts its own and quits it before its page
- * closes (`readerRestartEachTest` in `./voiceover-session-fixture.ts`). The start request takes about
- * as long as Guidepup's 5 s limit on hosted Macs, so a start can still fail there; it fails as
- * `reader-start` with its cause.
+ * Firefox needs one more step. There a VoiceOver kept running while a test's page closed stopped
+ * answering the next test's cursor command or cursor read. Quitting and starting VoiceOver for each
+ * Firefox test avoided that, but then a start request hung past Guidepup's 5 s limit in one of 35
+ * Firefox starts on hosted Macs, failing a measured test as `reader-start`. So Firefox also keeps one
+ * VoiceOver, and before each page closes it is moved out of the browser (`park`, by bringing Finder
+ * to the front), so VoiceOver is not reading the window being closed
+ * (`readerParkEachTest` in `./voiceover-session-fixture.ts`).
  *
  * Nothing here imports the native driver, so the lifecycle can be checked without a screen reader.
  */
@@ -29,14 +31,16 @@ export interface NativeReader {
   running(): Promise<boolean>;
   /** Empties what earlier tests left in the driver's spoken and item logs. */
   reset(): Promise<void>;
+  /** Moves VoiceOver out of the browser, before a test's page closes, keeping it running. */
+  park(): Promise<void>;
 }
 
 export interface SessionEvent {
-  action: 'start' | 'reuse' | 'stop';
+  action: 'start' | 'reuse' | 'park' | 'stop';
   /** When it began, from the session's creation. */
   atMs: number;
   ms: number;
-  /** For reuse and stop: whether a VoiceOver process existed afterwards. */
+  /** For reuse, park and stop: whether a VoiceOver process existed afterwards. */
   running?: boolean;
   error?: string;
 }
@@ -95,6 +99,23 @@ export function readerSession(native: NativeReader, now: () => number = Date.now
         await native.reset();
       });
     },
+    /**
+     * Moves VoiceOver out of the browser before this test's page closes, and confirms from the process
+     * table that it still runs. A failure is thrown, never dropped.
+     */
+    async park(): Promise<SessionEvent | undefined> {
+      if (!started) return undefined;
+      return step('park', async event => {
+        let failure: unknown;
+        try { await native.park(); } catch (error) { failure = error; }
+        try { event.running = await native.running(); } catch (error) { failure ??= error; }
+        if (failure) throw failure;
+        if (!event.running) {
+          started = false;
+          throw new ReaderSessionError('VoiceOver stopped while it was moved out of the browser', event);
+        }
+      });
+    },
     /** Quits VoiceOver and confirms from the process table that it has quit. A failure is thrown, never dropped. */
     async close(): Promise<SessionEvent | undefined> {
       if (!started) return undefined;
@@ -119,5 +140,6 @@ export function idleReader(): NativeReader {
     stop: async () => { running = false; },
     running: async () => running,
     reset: async () => {},
+    park: async () => {},
   };
 }

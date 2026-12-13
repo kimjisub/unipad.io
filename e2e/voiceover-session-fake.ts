@@ -5,7 +5,11 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { enterReaderPage, recordReaderEntry, type EntryDriver } from './voiceover-entry';
 import type { NativeReader } from './voiceover-session';
 
-export interface FakeState { running: boolean; starts: number; stops: number; resets: number; startFails: number[]; stopFails: number[] }
+export interface FakeState {
+  running: boolean; starts: number; stops: number; resets: number; startFails: number[]; stopFails: number[];
+  /** Moves out of the browser, and which of them fail or find the reader quit afterwards. */
+  parks?: number; parkFails?: number[]; parkQuits?: number[];
+}
 export const statePath = process.env.READER_CONTRACT_STATE!;
 export const load = (): FakeState => JSON.parse(readFileSync(statePath, 'utf8'));
 const save = (state: FakeState) => writeFileSync(statePath, JSON.stringify(state));
@@ -34,6 +38,14 @@ export const fakeVoiceOver: NativeReader = {
   },
   running: async () => load().running,
   async reset() { const state = load(); state.resets++; save(state); },
+  async park() {
+    const state = load();
+    state.parks = (state.parks ?? 0) + 1;
+    if (state.parkQuits?.includes(state.parks)) state.running = false;
+    save(state);
+    await pause(20);
+    if (state.parkFails?.includes(state.parks)) throw new Error('VoiceOver could not be moved out of the browser');
+  },
 };
 
 /** Enters a fake page as a measured test does, attaching its entry record either way. */

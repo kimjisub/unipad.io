@@ -186,9 +186,9 @@ test('a confirmed stop leaves a passing job passing', () => {
   assert.match(result.stdout, /webkit: worker 0 VoiceOver: start 3100 ms at 10 ms, stop 1200 ms \(not running\) at 90000 ms/);
 });
 
-test('preparation that quits its reader for per-test starts records that quit', () => {
-  const session = [{ action: 'start', atMs: 10, ms: 3100 }, { action: 'stop', atMs: 9000, ms: 700, running: false }];
+test('preparation that moves its reader out of the browser records that move', () => {
+  const session = [{ action: 'start', atMs: 10, ms: 3100 }, { action: 'park', atMs: 9000, ms: 300, running: true }];
   const result = summarize([['passed', 'app-check']], { prepared: [preparation('passed', { session })] });
   assert.equal(result.status, 0, result.stdout);
-  assert.match(result.stdout, /runner preparation .*; VoiceOver stop 700 ms \(not running\) before the measured tests; errors:/);
+  assert.match(result.stdout, /runner preparation .*; VoiceOver kept running for this worker's measured tests, after park 300 ms \(running\); errors:/);
 });

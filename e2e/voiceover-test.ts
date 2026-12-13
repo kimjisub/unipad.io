@@ -1,4 +1,4 @@
-import { voiceOver as guidepupVoiceOver } from '@guidepup/guidepup';
+import { macOSActivateId, voiceOver as guidepupVoiceOver } from '@guidepup/guidepup';
 import type { VoiceOverPlaywright } from '@guidepup/playwright';
 import { navigateVoiceOverToWebContent } from '@guidepup/playwright/lib/navigateVoiceOverToWebContent';
 import type { Page } from '@playwright/test';
@@ -30,6 +30,9 @@ const nativeVoiceOver: NativeReader = {
     await voiceOver.clearSpokenPhraseLog();
     await voiceOver.clearItemTextLog();
   },
+  // VoiceOver follows the application in front; Finder always runs. The next test's entry brings the
+  // browser back to the front (`pageEntryDriver` in `./voiceover-entry.ts`).
+  park: async () => { await macOSActivateId('com.apple.finder'); },
 };
 
 /** Points the reader's web-content entry at this page, as `@guidepup/playwright`'s fixture does. */
@@ -42,15 +45,17 @@ export function bindVoiceOver(page: Page, browser: keyof typeof applicationIds) 
 
 /**
  * In place of `@guidepup/playwright`'s `voiceOverTest`: the same `voiceOver`, but one VoiceOver per
- * worker for Chromium and WebKit (`./voiceover-session.ts` says why), each test's page bound to it as
- * that fixture binds it.
+ * worker (`./voiceover-session.ts` says why), each test's page bound to it as that fixture binds it.
  */
 export const voiceOverTest = readerSessionTest(() => nativeVoiceOver).extend<{ voiceOver: VoiceOverPlaywright }>({
-  // Firefox keeps a new VoiceOver for each test. On hosted Macs, a VoiceOver kept running after a
-  // Firefox page had closed stopped answering the next test's cursor command or cursor read (7 of 9
-  // such tests in two runs, each held until the 15 s entry limit), while each test right after a new
-  // start entered at once. Chromium and WebKit tests read correctly with VoiceOver kept running.
-  readerRestartEachTest: async ({ browserName }, provide) => { await provide(browserName === 'firefox'); },
+  // Firefox moves VoiceOver out of the browser before each page closes. On hosted Macs, a VoiceOver
+  // left reading a Firefox page while it closed stopped answering the next test's cursor command or
+  // cursor read (7 of 9 such tests in two runs, each held until the 15 s entry limit). Starting a new
+  // VoiceOver for each Firefox test avoided that, but its start request then hung past Guidepup's 5 s
+  // limit in one of 35 Firefox starts across four runs. Chromium and WebKit read correctly with
+  // VoiceOver left in place.
+  readerParkEachTest: async ({ browserName }, provide) => { await provide(browserName === 'firefox'); },
+  // `page` comes first, so it is set up before `readerStart` and closed after its end-of-test step.
   voiceOver: async ({ page, browserName, readerStart }, provide) => {
     void readerStart;
     await provide(bindVoiceOver(page, browserName));

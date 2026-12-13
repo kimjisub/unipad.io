@@ -8,13 +8,15 @@ import { readerSession, type NativeReader, type ReaderSession, type SessionEvent
  * ends; a failed quit fails the run as a worker teardown error, apart from every test's own result.
  * `readerStart`: starts it for the worker's first test, or checks and clears it for a later one, and
  * attaches what it did as `reader-session`. A test that needs the reader depends on `readerStart`.
- * `readerRestartEachTest`: quit the reader when each test ends instead (and confirm it quit), before
- * the test's page closes, so the next test starts a new one. A failed quit is that test's own error,
- * recorded as `reader-session-stop`.
+ * `readerParkEachTest`: when each test ends, before the test's page closes, move the reader out of
+ * the browser and confirm it still runs; the next test uses it as any later test does. A failed move
+ * is that test's own error, after any error the test already had, recorded as `reader-session-park`.
+ * The page closes after this step because a test that uses the reader asks for its page first (the
+ * `voiceOver` fixture in `./voiceover-test.ts`).
  */
 export function readerSessionTest(createNative: () => NativeReader) {
-  return base.extend<{ readerStart: SessionEvent; readerRestartEachTest: boolean }, { readerSession: ReaderSession }>({
-    readerRestartEachTest: [false, { option: true }],
+  return base.extend<{ readerStart: SessionEvent; readerParkEachTest: boolean }, { readerSession: ReaderSession }>({
+    readerParkEachTest: [false, { option: true }],
     readerSession: [async ({}, provide, worker) => {
       const session = readerSession(createNative());
       try {
@@ -29,7 +31,7 @@ export function readerSessionTest(createNative: () => NativeReader) {
         if (failure) throw failure;
       }
     }, { scope: 'worker', timeout: 90_000 }],
-    readerStart: async ({ readerSession, readerRestartEachTest }, provide, info) => {
+    readerStart: async ({ readerSession, readerParkEachTest }, provide, info) => {
       info.annotations.push({ type: 'reader-start-requested' });
       const earlier = readerSession.events.length;
       let event: SessionEvent | undefined;
@@ -43,11 +45,11 @@ export function readerSessionTest(createNative: () => NativeReader) {
       }
       info.annotations.push({ type: 'reader-started' });
       await provide(event);
-      if (!readerRestartEachTest) return;
+      if (!readerParkEachTest) return;
       try {
-        await readerSession.close();
+        await readerSession.park();
       } finally {
-        await info.attach('reader-session-stop', {
+        await info.attach('reader-session-park', {
           body: JSON.stringify({ workerIndex: info.workerIndex, event: readerSession.events.at(-1) }, null, 2),
           contentType: 'application/json',
         });
