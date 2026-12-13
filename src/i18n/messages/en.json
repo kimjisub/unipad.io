@@ -45,7 +45,6 @@
   "stats": {
     "eyebrow": "UniPad in numbers",
     "title": "Trusted by Millions",
-    "subtitle": "Growing with users worldwide since 2016.",
     "achievement": "#1 Music Game on Google Play",
     "downloads": "Total Downloads",
     "downloadsValue": "9.2M+",
@@ -66,25 +65,20 @@
     "title": "Everything You Need",
     "learnMore": "Learn more",
     "tryIt": "Try it",
-    "subtitle": "From practice to performance — UniPad has you covered.",
     "practice": {
       "title": "Efficient Practice",
-      "description": "Preview songs with auto-play, then learn note by note with LED guides in practice mode. Record your performances to track your progress.",
       "tags": "LED Guide · Auto-Play · Recording"
     },
     "unipack": {
       "title": "UniPack System",
-      "description": "Bundle sounds, LEDs, and auto-play into a single shareable package. Discover and exchange songs with the community.",
       "tags": "Sounds · LEDs · Sharing"
     },
     "integration": {
       "title": "Powerful Integration",
-      "description": "Launchpad settings are available on Android, iPhone/iPad and the web. Browser connections require Web MIDI support and permission.",
       "tags": "USB · MIDI · Launchpad"
     },
     "theme": {
       "title": "Custom Skins",
-      "description": "Personalize your play screen with custom themes. Change pad buttons, backgrounds, chain visuals, and UI colors — all packaged in a simple ZIP.",
       "tags": "Pads · Background · Chain"
     },
     "connectGuide": "Connection guide",
@@ -93,18 +87,14 @@
   "howItWorks": {
     "eyebrow": "Get started",
     "title": "Get Playing in Seconds",
-    "subtitle": "No installation required. Just open and play.",
     "step1": {
-      "title": "Choose a UniPack",
-      "description": "Browse community packs or load your own ZIP file."
+      "title": "Choose a UniPack"
     },
     "step2": {
-      "title": "Hit the Pads",
-      "description": "Tap the colorful pads to play sounds. LEDs guide you through each note."
+      "title": "Hit the Pads"
     },
     "step3": {
-      "title": "Master & Share",
-      "description": "Use practice mode to learn, then record and share your performance."
+      "title": "Master & Share"
     },
     "startNow": "Start Now",
     "readGuide": "Read the full guide"
@@ -112,7 +102,6 @@
   "community": {
     "eyebrow": "Community",
     "title": "Join the Community",
-    "subtitle": "Connect with creators and players worldwide.",
     "discord": "Chat on Discord",
     "discordDesc": "Questions, feedback, share UniPacks",
     "facebook": "Facebook Page",
@@ -125,7 +114,6 @@
   "faq": {
     "eyebrow": "FAQ",
     "title": "Frequently Asked Questions",
-    "subtitle": "Everything you need to know about UniPad.",
     "moreQuestions": "Still have questions?",
     "askOnDiscord": "Ask on Discord",
     "items": {
@@ -139,7 +127,7 @@
       },
       "2": {
         "q": "Can I use a real Launchpad?",
-        "a": "UniPad has Launchpad model settings on Android, iPhone/iPad and the web. To try a USB connection, connect your Launchpad with a USB cable, then choose your model in the Launchpad settings. Your phone may need an adapter for its port. In a browser, a secure connection (HTTPS), Web MIDI support and your permission are required. Physical Launchpad connections with UniPad have not yet been verified, so we cannot confirm which phone, cable and Launchpad combinations work."
+        "a": "UniPad has Launchpad model settings on Android, iPhone/iPad and the web; in a browser, a secure connection (HTTPS), Web MIDI support and your permission are required. Physical Launchpad connections with UniPad have not yet been verified, so we cannot confirm which phone, cable and Launchpad combinations work."
       },
       "3": {
         "q": "How do I create custom skins?",
@@ -151,7 +139,7 @@
       },
       "5": {
         "q": "What's the difference between the Web and Android versions?",
-        "a": "The Web version runs in your browser without installing an app. The Android version is an app you install on your device. Both have Launchpad model settings, as does the iPhone/iPad app. Browser connections require a secure connection (HTTPS), Web MIDI support and your permission. Physical Launchpad connections with UniPad have not yet been verified."
+        "a": "The Web version runs in your browser without installing an app. The Android version is an app you install on your device."
       },
       "6": {
         "q": "Can I create my own UniPack?",
@@ -159,20 +147,15 @@
       },
       "7": {
         "q": "Where can I get UniPad?",
-        "a": "UniPad is free and continues to receive updates. Get the Android app on Google Play (Android 7.0 or later), or the iPhone and iPad app on the App Store (iOS or iPadOS 17 or later). You can also play in your browser at https://unipad.io/play without installing the app."
+        "a": "Get the Android app on Google Play (Android 7.0 or later), or the iPhone and iPad app on the App Store (iOS or iPadOS 17 or later). You can also play in your browser at https://unipad.io/play without installing the app."
       }
     },
     "fullGuide": "Read the full user guide"
   },
   "cta": {
     "title": "Get Started Now",
-    "subtitle": "Play directly in your browser — no sign-up, no install.",
     "playNow": "Play on Web",
-    "socialProof": "9.2M+ downloads · 4.0★ on Google Play · 100% free",
     "free": "100% Free"
-  },
-  "footer": {
-    "description": "Turn your device into a Launchpad. Play, create, and share music with the UniPack ecosystem — across Web, Android, and iOS."
   },
   "docs": {
     "title": "Documentation",

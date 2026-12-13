@@ -89,9 +89,6 @@ export default function Footer() {
 								<Image src="/logo.svg" alt="" width={20} height={20} />
 								UniPad
 							</Link>
-							<p className="text-xs text-muted-foreground max-w-[280px] leading-relaxed">
-								{t('footer.description')}
-							</p>
 						</div>
 
 						<div className="flex flex-col sm:flex-row gap-8 sm:gap-16">

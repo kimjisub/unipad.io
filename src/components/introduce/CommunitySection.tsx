@@ -27,7 +27,7 @@ export const CommunitySection = () => {
 
 	return (
 		<SectionContainer id="community">
-			<SectionHeader sectionId="community" index="04" eyebrow={t('eyebrow')} title={t('title')} subtitle={t('subtitle')} />
+			<SectionHeader sectionId="community" index="04" eyebrow={t('eyebrow')} title={t('title')} />
 
 			<div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9.5rem),1fr))] gap-3 lg:grid-cols-4 lg:gap-4">
 				{links.map(({ key, icon: Icon, url, badge, iconBg, color }) => (

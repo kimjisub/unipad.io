@@ -1,4 +1,4 @@
-import { Code, Download, Heart, Play, Star } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { SectionContainer, SectionHeading } from '@/components/introduce/SectionHeader';
@@ -27,13 +27,6 @@ function PadArt() {
 export const CtaSection = () => {
 	const t = useTranslations('cta');
 
-	const facts = [
-		{ icon: Download, label: '9.2M+' },
-		{ icon: Star, label: '4.0★' },
-		{ icon: Heart, label: t('free') },
-		{ icon: Code, label: 'Open Source' },
-	];
-
 	return (
 		<SectionContainer id="cta" divided={false}>
 			{/* 휴대폰의 좌우 여백은 큰 글씨에서도 24px까지만 늘려 안의 버튼에 글자 자리를 남긴다. */}
@@ -41,7 +34,6 @@ export const CtaSection = () => {
 				<PadArt />
 				<div className="relative">
 					<SectionHeading sectionId="cta">{t('title')}</SectionHeading>
-					<p className="mt-3.5 max-w-lg text-[1.0625rem] text-[#3d2600]">{t('subtitle')}</p>
 
 					<div {...SCROLL_TOP_AVOID} className="mt-8 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
 						<Link
@@ -53,15 +45,6 @@ export const CtaSection = () => {
 						</Link>
 						<StoreButtons variant="onAccent" />
 					</div>
-
-					<ul className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[#3d2600]">
-						{facts.map(({ icon: Icon, label }) => (
-							<li key={label} className="inline-flex items-center gap-1.5">
-								<Icon className="h-3.5 w-3.5" aria-hidden />
-								{label}
-							</li>
-						))}
-					</ul>
 				</div>
 			</div>
 		</SectionContainer>
