@@ -15,11 +15,17 @@ const commands = {
   interact: keyboard.commands.interactWithItem,
   next: keyboard.commands.moveToNext,
 };
-const command = commands[process.argv[3] ?? 'focus'];
+const commandName = process.argv[3] ?? 'focus';
+if (!Object.hasOwn(commands, commandName)) throw new Error('Unknown reader cursor command');
+const command = commands[commandName];
 if (!command) throw new Error('Unknown reader cursor command');
 await keyboard.perform(command, {
-  capture: true, retries: 1, timeout: Number(process.argv[2]),
+  // Home-start checks need cursor position, not the end of every spoken usage hint.
+  // Keep the existing page-entry capture unchanged.
+  capture: commandName === 'focus', retries: 1, timeout: Number(process.argv[2]),
 });
-const item = await client.itemText();
+const item = commandName === 'focus'
+  ? await client.itemText()
+  : await require(join(lib, 'macOS/VoiceOver/itemText.js')).itemText({ retries: 1, timeout: Number(process.argv[2]) });
 await client.stop();
 process.stdout.write(JSON.stringify({ item }));

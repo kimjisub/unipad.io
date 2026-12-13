@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { confirmHomeReaderStart } from '../e2e/home-reader-start.ts';
 
 // DOM focus deliberately has no effect. Only reader commands can move this cursor.
-function reader(initial, { name = 'Skip to content', top = [`${name} link`], stuck = false, fail } = {}) {
+function reader(initial, { name = 'Skip to content', top = [`${name} link`], stuck = false, fail, cost = {} } = {}) {
   let time = 0;
   let item = initial;
   let index = -1;
@@ -15,6 +15,7 @@ function reader(initial, { name = 'Skip to content', top = [`${name} link`], stu
     async move(remaining, command) {
       assert.ok(remaining > 0 && remaining <= 15_000);
       calls.push({ command, remaining });
+      time += cost[command] ?? 0;
       if (fail === command) throw new Error(`native ${command} failed`);
       if (!stuck) {
         if (command === 'top') index = 0;
@@ -91,5 +92,22 @@ for (const command of ['top', 'interact', 'next']) {
       assert.equal(error.cause.message, `native ${command} failed`);
       return true;
     });
+  });
+}
+
+for (const top of [
+  ['Skip to content navigation', 'Skip to content link'],
+  ['Home web content', 'group', 'Skip to content link'],
+  ['Home web content', 'Home', 'Skip to content link'],
+]) {
+  test(`one historical slow move still leaves room for ${top.length} cursor reads`, async () => {
+    const { options, calls, name } = reader('Open web player link', {
+      top, cost: { top: 8_608, interact: 500, next: 500 },
+    });
+    const result = await confirmHomeReaderStart(name, options);
+    assert.equal(result.status, 'entered');
+    assert.ok(result.elapsedMs <= 10_108);
+    assert.deepEqual(result.moves.map(m => m.command), calls.map(c => c.command));
+    assert.deepEqual(result.moves.map(m => m.durationMs), [8_608, ...top.slice(1).map(() => 500)]);
   });
 }
