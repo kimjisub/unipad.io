@@ -229,8 +229,18 @@ test('the pad picture lights by itself at first and everything rests within five
   await page.waitForTimeout(5000);
   expect(await motion(page)).toEqual({ lit: 0, frames: 0, running: 0 });
 
+  // A press lights its wave for well under a second; on a slow runner the first look from the test
+  // can come after it has gone dark again. The page notes the first lit pad itself, watching from before the press.
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('#hero [data-pad][style*="background-color"]')) return;
+      Reflect.set(window, 'heroLitAfterPress', true);
+      observer.disconnect();
+    });
+    observer.observe(document.getElementById('hero')!, { subtree: true, attributeFilter: ['style'] });
+  });
   await page.locator('#hero [data-pad]').nth(27).dispatchEvent('pointerdown');
-  await expect.poll(() => page.locator('#hero [data-pad][style*="background-color"]').count()).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'heroLitAfterPress') === true)).toBe(true);
 });
 
 test.describe('reduced motion', () => {
