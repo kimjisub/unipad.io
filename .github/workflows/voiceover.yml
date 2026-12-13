@@ -14,6 +14,8 @@ on:
       - 'e2e/voiceover-probe*'
       - 'e2e/voiceover-session*'
       - 'e2e/voiceover-test.ts'
+      - 'e2e/voiceover-window*'
+      - 'scripts/voiceover-window*'
       - 'scripts/voiceover-summary.mjs'
       - 'scripts/voiceover-isolation*'
       - 'scripts/build-source.mjs'
@@ -78,6 +80,10 @@ jobs:
         run: npx -y @guidepup/setup@0.29.3 install voiceover
       - name: Install ${{ matrix.browser }}
         run: pnpm exec playwright install ${{ matrix.browser }}
+      # Headless, without a screen reader: which browser each resized Firefox window opens in.
+      - name: Check that a resized Firefox window opens in a browser of its own
+        if: matrix.browser == 'firefox'
+        run: node --test scripts/voiceover-window.contract.mjs
       - name: Build
         run: pnpm build
       - name: Read the English repeated refusal alone on WebKit
