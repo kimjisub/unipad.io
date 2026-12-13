@@ -1,5 +1,5 @@
-import { voiceOverTest, type VoiceOverPlaywright } from '@guidepup/playwright';
-import { test as plainTest, type Page, type TestInfo } from '@playwright/test';
+import type { VoiceOverPlaywright } from '@guidepup/playwright';
+import type { Page, TestInfo } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
@@ -8,6 +8,7 @@ import { openBasicWith } from './basic-pack';
 import { freezeClock, installAudioGate, notice, noticeAnnouncements, recordNoticeAnnouncements } from './audio-gate';
 import { enterReaderPage, pageEntryDriver, ReaderEntryError, recordReaderEntry, attachReaderObservation } from './voiceover-entry';
 import { ReadingCost, readerStep, type ReaderStep } from './voiceover-reading-cost';
+import { idleReaderTest, voiceOverTest } from './voiceover-test';
 import en from '../src/i18n/messages/en.json';
 import ko from '../src/i18n/messages/ko.json';
 
@@ -415,7 +416,7 @@ async function enterPage(reader: Reader, info: TestInfo) {
   await recordReaderEntry(() => reader.enter(), info);
 }
 
-const readerTest = dry ? plainTest : voiceOverTest;
+const readerTest = dry ? idleReaderTest : voiceOverTest;
 readerTest.afterEach(async ({}, info) => {
   await attachReaderObservation(info, dry);
   // Before the fixture tears VoiceOver down: a reading that ran out of time still says where it stood.
@@ -426,9 +427,9 @@ readerTest.afterEach(async ({}, info) => {
 
 for (const locale of ['en-US', 'ko-KR'] as const) {
   if (dry) {
-    plainTest.describe(`audio start notice with a reader (dry run, ${locale})`, () => {
-      plainTest.use({ locale });
-      plainTest('every state can be walked', async ({ page }, info) => {
+    idleReaderTest.describe(`audio start notice with a reader (dry run, ${locale})`, () => {
+      idleReaderTest.use({ locale });
+      idleReaderTest('every state can be walked', async ({ page }, info) => {
         await readNotice(page, info, locale, dryReader);
       });
     });
@@ -445,9 +446,9 @@ for (const locale of ['en-US', 'ko-KR'] as const) {
 
 for (const locale of ['en-US', 'ko-KR'] as const) {
   if (dry) {
-    plainTest.describe(`a refusal repeated at once (dry run, ${locale})`, () => {
-      plainTest.use({ locale });
-      plainTest('Try again can be refused again and again', async ({ page }, info) => {
+    idleReaderTest.describe(`a refusal repeated at once (dry run, ${locale})`, () => {
+      idleReaderTest.use({ locale });
+      idleReaderTest('Try again can be refused again and again', async ({ page }, info) => {
         await refuseAgain(page, info, locale, dryReader);
       });
     });
@@ -462,7 +463,7 @@ for (const locale of ['en-US', 'ko-KR'] as const) {
 }
 
 if (dry) {
-  plainTest('a bare status line and alert can be changed (dry run)', async ({ page }, info) => {
+  idleReaderTest('a bare status line and alert can be changed (dry run)', async ({ page }, info) => {
     await calibrate(page, info, dryReader);
   });
 } else {

@@ -1,6 +1,31 @@
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 
+/** One step of the cursor capture as the capture process reported it: begun, and ended if it did. */
+export interface ProbeStep { step: string; phase: 'begin' | 'end'; ms: number; [detail: string]: unknown }
+
+/** A capture failure keeps the steps the capture reached, so a deadline names the step it cut. */
+export class ProbeCaptureError extends Error {
+  constructor(message: string, public steps: ProbeStep[], options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'ProbeCaptureError';
+  }
+}
+
+/** The step lines and the final cursor text of a capture's output; a cut-off last line is ignored. */
+export function parseProbeOutput(output: string): { steps: ProbeStep[]; item?: string } {
+  const steps: ProbeStep[] = [];
+  let item: string | undefined;
+  for (const line of output.split('\n')) {
+    let record: unknown;
+    try { record = JSON.parse(line); } catch { continue; }
+    if (!record || typeof record !== 'object') continue;
+    if ('step' in record) steps.push(record as ProbeStep);
+    else if (typeof (record as { item?: unknown }).item === 'string') item = (record as { item: string }).item;
+  }
+  return { steps, item };
+}
+
 /** Kill and reap the entire capture process group before returning a timeout. */
 export function runProbeProcess(args: string[], timeout: number): Promise<string> {
   if (process.platform === 'win32') throw new Error('VoiceOver entry requires a hosted Mac');
@@ -30,23 +55,29 @@ export function runProbeProcess(args: string[], timeout: number): Promise<string
     });
     child.on('close', code => {
       clearTimeout(timer);
-      if (failure) reject(failure);
-      else if (code !== 0) reject(new Error(`Reader capture exited ${code}: ${stderr}`));
+      const steps = () => parseProbeOutput(stdout).steps;
+      if (failure) reject(new ProbeCaptureError(failure.message, steps(), { cause: failure }));
+      else if (code !== 0) reject(new ProbeCaptureError(`Reader capture exited ${code}: ${stderr}`, steps()));
       else resolve(stdout);
     });
   });
 }
 
-export type ReaderCursorCommand = 'focus' | 'top' | 'interact' | 'next';
+export type ReaderCursorCommand = 'focus' | 'top' | 'interact' | 'next' | 'read';
 
-export async function capturePageProbe(remaining: number): Promise<string> {
-  return captureReaderCursor(remaining, 'focus');
+/** Move the reader itself and capture its position within the caller's remaining deadline, with each step's record. */
+export async function captureReaderPosition(remaining: number, command: ReaderCursorCommand): Promise<{ item: string; steps: ProbeStep[] }> {
+  const output = await runProbeProcess([resolve('e2e/voiceover-probe.mjs'), String(remaining), command], remaining);
+  const { item, steps } = parseProbeOutput(output);
+  if (typeof item !== 'string') throw new ProbeCaptureError('Reader capture did not return cursor text', steps);
+  return { item, steps };
+}
+
+export function capturePageProbe(remaining: number) {
+  return captureReaderPosition(remaining, 'focus');
 }
 
 /** Move the reader itself and capture its position within the caller's remaining deadline. */
 export async function captureReaderCursor(remaining: number, command: ReaderCursorCommand): Promise<string> {
-  const output = await runProbeProcess([resolve('e2e/voiceover-probe.mjs'), String(remaining), command], remaining);
-  const record = JSON.parse(output);
-  if (typeof record.item !== 'string') throw new Error('Reader capture did not return cursor text');
-  return record.item;
+  return (await captureReaderPosition(remaining, command)).item;
 }

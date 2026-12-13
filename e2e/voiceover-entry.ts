@@ -1,23 +1,36 @@
 import { randomUUID } from 'node:crypto';
 import type { VoiceOverPlaywright } from '@guidepup/playwright';
 import type { Page, TestInfo } from '@playwright/test';
-import { capturePageProbe } from './voiceover-probe-process';
+import { capturePageProbe, type ProbeStep } from './voiceover-probe-process';
+import { hostedEntryDiagnostics, type EntryDiagnostics, type ProcessSnapshot } from './voiceover-diagnostics';
+import { describeError } from './voiceover-session';
 
 export interface EntryDriver {
   prepare(): Promise<string>;
   focus(remaining: number): Promise<void>;
   move(remaining: number): Promise<void>;
   read(): Promise<string>;
+  /** What the last cursor capture spent on each of its steps, when the driver records them. */
+  steps?(): ProbeStep[] | undefined;
   cleanup(): Promise<void>;
+  diagnostics?: EntryDiagnostics;
 }
 
 export interface EntryRecord {
   status: 'entered' | 'failed';
   elapsedMs: number;
   prepareMs?: number;
-  observations: { elapsedMs: number; item: string }[];
+  observations: { elapsedMs: number; item: string; steps?: ProbeStep[] }[];
   error?: string;
+  /** The steps the failing capture reached: which one its deadline cut, or where it failed. */
+  failedSteps?: ProbeStep[];
   cleanupError?: string;
+  failedPhase?: 'prepare' | 'cursor';
+  diagnostics?: {
+    beforePreparation?: ProcessSnapshot | { error: string };
+    onFailure?: ProcessSnapshot | { error: string };
+    noteErrors?: string[];
+  };
 }
 
 export class ReaderEntryError extends Error {
@@ -34,9 +47,24 @@ export async function enterReaderPage(driver: EntryDriver, { timeout, now = Date
   const start = now();
   const record: EntryRecord = { status: 'failed', elapsedMs: 0, observations: [] };
   let failure: unknown;
+  let prepared = false;
+  const snapshot = async () => {
+    try { return await driver.diagnostics!.snapshot(); }
+    catch (error) { return { error: describeError(error) }; }
+  };
+  const note = (phase: 'prepare' | 'cursor', event: 'begin' | 'end' | 'failed') => {
+    if (!driver.diagnostics) return;
+    record.diagnostics ??= {};
+    try { driver.diagnostics.note({ phase, event, elapsedMs: now() - start }); }
+    catch (error) { (record.diagnostics.noteErrors ??= []).push(describeError(error)); }
+  };
   try {
+    note('prepare', 'begin');
+    if (driver.diagnostics) record.diagnostics!.beforePreparation = await snapshot();
     const marker = await driver.prepare();
     record.prepareMs = now() - start;
+    prepared = true;
+    note('prepare', 'end');
     // Confirm the prepared page within its existing state limit. Native Chromium entry keeps
     // Guidepup's original search limits and the test's unchanged overall deadline.
     const ready = now();
@@ -49,7 +77,8 @@ export async function enterReaderPage(driver: EntryDriver, { timeout, now = Date
       await driver.focus(remaining());
       await driver.move(remaining());
       const item = await driver.read();
-      record.observations.push({ elapsedMs: now() - start, item });
+      const steps = driver.steps?.();
+      record.observations.push({ elapsedMs: now() - start, item, ...steps && { steps } });
       if (item.includes(marker) && now() - ready < timeout) {
         record.status = 'entered';
         break;
@@ -59,7 +88,15 @@ export async function enterReaderPage(driver: EntryDriver, { timeout, now = Date
     if (record.status !== 'entered') throw new Error(`Page probe was not read within ${timeout} ms`);
   } catch (error) {
     failure = error;
-    record.error = String(error);
+    record.error = describeError(error);
+    record.failedPhase = prepared ? 'cursor' : 'prepare';
+    if (!prepared) record.prepareMs = now() - start;
+    note(record.failedPhase, 'failed');
+    // Snapshot before page/reader cleanup changes the process state. Diagnostic failures do not
+    // replace the original native failure, and every OS query has its own fixed 1-second bound.
+    if (driver.diagnostics) record.diagnostics!.onFailure = await snapshot();
+    const steps = (error as { steps?: unknown })?.steps;
+    if (Array.isArray(steps)) record.failedSteps = steps;
   } finally {
     try {
       await driver.cleanup();
@@ -82,7 +119,6 @@ export interface PreparationRecord {
   voiceOverStarts: { ms: number; error?: string }[];
   /** Each entry into the blank page, each within the measured tests' own entry limit. */
   entries: EntryRecord[];
-  stop?: { ms: number; error?: string };
   elapsedMs: number;
   error?: string;
 }
@@ -98,9 +134,10 @@ export class ReaderPreparationError extends Error {
  * Waits, within its own limit, until VoiceOver starts and reads a blank page in this browser, so a
  * fresh runner's first start is not paid inside the first measured test's limits. Every entry
  * attempt keeps the measured tests' entry limit: it is ready only when an entry would pass there.
+ * VoiceOver is left running for the measured tests of this worker, which quits it when it ends.
  */
-export async function prepareReader({ start, stop, enter, workMs, entryTimeout, now = Date.now, wait = ms => new Promise<void>(resolve => setTimeout(resolve, ms)) }: {
-  start(): Promise<void>; stop(): Promise<void>; enter(timeout: number): Promise<EntryRecord>;
+export async function prepareReader({ start, enter, workMs, entryTimeout, now = Date.now, wait = ms => new Promise<void>(resolve => setTimeout(resolve, ms)) }: {
+  start(): Promise<void>; enter(timeout: number): Promise<EntryRecord>;
   workMs: number; entryTimeout: number; now?: () => number; wait?: (ms: number) => Promise<void>;
 }): Promise<PreparationRecord> {
   const begin = now();
@@ -138,16 +175,6 @@ export async function prepareReader({ start, stop, enter, workMs, entryTimeout, 
     failure = error;
     record.error = String(error);
   } finally {
-    if (started) {
-      // As the measured tests' fixture: the next test's start ends any VoiceOver left running.
-      const stopping = now();
-      try {
-        await stop();
-        record.stop = { ms: now() - stopping };
-      } catch (error) {
-        record.stop = { ms: now() - stopping, error: String(error) };
-      }
-    }
     record.elapsedMs = now() - begin;
   }
   if (failure) throw new ReaderPreparationError(record, failure);
@@ -158,18 +185,23 @@ export async function prepareReader({ start, stop, enter, workMs, entryTimeout, 
 export const applicationIds = { chromium: 'com.google.chrome.for.testing', webkit: 'org.webkit.Playwright', firefox: 'org.mozilla.nightlyunofficial' };
 
 /** A temporary focus target proves this page's accessibility tree is reachable, independent of app copy. */
-export function pageEntryDriver(page: Page, voiceOver: VoiceOverPlaywright, browser: keyof typeof applicationIds, activateApplication = async (id: string) => (await import('@guidepup/guidepup')).macOSActivateId(id), captureProbe = capturePageProbe): EntryDriver {
+export function pageEntryDriver(page: Page, voiceOver: VoiceOverPlaywright, browser: keyof typeof applicationIds, activateApplication = async (id: string) => (await import('@guidepup/guidepup')).macOSActivateId(id),
+  captureProbe: (remaining: number) => Promise<string | { item: string; steps: ProbeStep[] }> = capturePageProbe): EntryDriver {
   const id = `reader-entry-${randomUUID()}`;
   const marker = `Reader entry ${id.slice(-8)}`;
   let item = '';
+  let steps: ProbeStep[] | undefined;
   return {
+    diagnostics: hostedEntryDiagnostics(),
     async prepare() {
-      if (browser === 'chromium') {
-        // Chrome can keep native keyboard focus in its toolbar despite DOM focus or CDP clicks.
+      if (browser !== 'webkit') {
+        // Chrome can keep native keyboard focus in its toolbar despite DOM focus or CDP clicks. So can
+        // Firefox for a page opened while VoiceOver already runs: on hosted Macs its cursor stayed on
+        // "Browser tabs toolbar item palette" for the whole entry limit in every such test of a run.
         // Keep the established native web-content entry, then prove this specific page was reached.
         await voiceOver.navigateToWebContent();
       } else {
-        // WebKit and Firefox can synchronize directly, avoiding the generic Item Chooser search.
+        // WebKit can synchronize directly, avoiding the generic Item Chooser search.
         await activateApplication(applicationIds[browser]);
         await page.bringToFront();
         const { MacOSKeyCodes } = await import('@guidepup/guidepup');
@@ -189,16 +221,23 @@ export function pageEntryDriver(page: Page, voiceOver: VoiceOverPlaywright, brow
     async move(remaining) {
       // Guidepup does not pass the command timeout to its internal item/speech collectors.
       // Isolate that queue so a deadline kills and reaps collectors and native subprocesses.
-      item = await captureProbe(remaining);
+      const captured = await captureProbe(remaining);
+      ({ item, steps } = typeof captured === 'string' ? { item: captured, steps: undefined } : captured);
     },
     read: async () => item,
+    steps: () => steps,
     async cleanup() { await page.evaluate(id => document.getElementById(id)?.remove(), id); },
   };
 }
 
-/** Entry success alone never turns an application failure into a preparation failure. */
-export function readerFailurePhase(entered: boolean, entryStarted: boolean) {
-  return entered ? 'app-check' : entryStarted ? 'reader-entry' : 'page-setup';
+/**
+ * Entry success alone never turns an application failure into a preparation failure, and a reader
+ * that did not start is told apart from a page that could not be set up.
+ */
+export function readerFailurePhase(entered: boolean, entryStarted: boolean, start?: { requested: boolean; started: boolean }) {
+  if (entered) return 'app-check';
+  if (entryStarted) return 'reader-entry';
+  return start?.requested && !start.started ? 'reader-start' : 'page-setup';
 }
 
 export async function recordReaderEntry(enter: () => Promise<void>, info: TestInfo) {
@@ -210,13 +249,17 @@ export async function recordReaderEntry(enter: () => Promise<void>, info: TestIn
 export async function attachReaderObservation(info: TestInfo, dryRun: boolean) {
   const entered = info.annotations.some(a => a.type === 'reader-entered');
   const started = info.annotations.some(a => a.type === 'reader-entry-started');
+  const start = {
+    requested: info.annotations.some(a => a.type === 'reader-start-requested'),
+    started: info.annotations.some(a => a.type === 'reader-started'),
+  };
   await info.attach('reader-observation', {
     body: JSON.stringify({
       // afterEach precedes fixture teardown. Only the runner knows the final verdict.
       stage: 'afterEach-before-fixture-teardown',
       finalResult: 'Playwright JSON: spec.id = testId, test.projectName = project, result.retry = retry; final status, duration, errors',
       dryRun, testId: info.testId, project: info.project.name, retry: info.retry,
-      phase: readerFailurePhase(entered, started), entered,
+      phase: readerFailurePhase(entered, started, start), entered,
     }, null, 2),
     contentType: 'application/json',
   });

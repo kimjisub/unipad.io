@@ -11,9 +11,17 @@ on:
       - 'e2e/audio-gate.ts'
       - 'e2e/*.voiceover.spec.ts'
       - 'e2e/voiceover-entry.ts'
+      - 'e2e/voiceover-diagnostics.ts'
+      - 'e2e/home-reader-start.ts'
       - 'e2e/voiceover-probe*'
+      - 'e2e/voiceover-session*'
+      - 'e2e/voiceover-test.ts'
+      - 'e2e/voiceover-window*'
+      - 'scripts/voiceover-window*'
       - 'scripts/voiceover-summary.mjs'
+      - 'scripts/voiceover-diagnostics.test.mjs'
       - 'scripts/voiceover-isolation*'
+      - 'scripts/voiceover-host*'
       - 'scripts/build-source.mjs'
       - '.github/actions/setup-web/**'
       - 'playwright.voiceover.config.ts'
@@ -49,6 +57,7 @@ jobs:
       matrix:
         browser: [chromium, webkit, firefox]
     env:
+      VOICEOVER_DIAGNOSTICS: '1'
       NEXT_TELEMETRY_DISABLED: '1'
       NEXT_PUBLIC_FIREBASE_API_KEY: 'FAKE_CI_KEY_DO_NOT_USE'
       NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: 'unipad-ci.invalid'
@@ -58,6 +67,9 @@ jobs:
       NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: '000000000000'
       NEXT_PUBLIC_FIREBASE_APP_ID: '1:000000000000:web:fake-ci-placeholder'
       NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: 'G-FAKE-CI'
+      # Guidepup's own timed lines for starting and quitting VoiceOver only (each test's commands are
+      # not logged): when a start or stop fails, which of its steps took the time.
+      GUIDEPUP_START_STOP_LOG: 'guidepup:VoiceOver,guidepup:start,guidepup:terminate,guidepup:quit,guidepup:isRunning'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,8 +85,15 @@ jobs:
         run: npx -y @guidepup/setup@0.29.3 install voiceover
       - name: Install ${{ matrix.browser }}
         run: pnpm exec playwright install ${{ matrix.browser }}
+      # Headless, without a screen reader: which browser each resized Firefox window opens in.
+      - name: Check that a resized Firefox window opens in a browser of its own
+        if: matrix.browser == 'firefox'
+        run: node --test scripts/voiceover-window.contract.mjs
       - name: Build
         run: pnpm build
+      # The VM is discarded after the job. Fail preparation if the setting cannot be verified.
+      - name: Keep System Events available for the hosted reader session
+        run: node scripts/voiceover-host.mjs
       - name: Read the English repeated refusal alone on WebKit
         id: isolated
         shell: bash
@@ -82,6 +101,7 @@ jobs:
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: voiceover-isolated/results.json
           PLAYWRIGHT_HTML_OUTPUT_DIR: voiceover-isolated/report
+          DEBUG: ${{ env.GUIDEPUP_START_STOP_LOG }}
         run: |
           status=0
           pnpm exec playwright test --config playwright.voiceover.config.ts --project=webkit --grep 'runner preparation|a refusal repeated at once.*en-US' --retries=0 --output=voiceover-isolated/output || status=$?
@@ -90,6 +110,8 @@ jobs:
       - name: Read the audio start notice with VoiceOver
         id: voiceover
         if: success() || (failure() && steps.isolated.outcome == 'failure')
+        env:
+          DEBUG: ${{ env.GUIDEPUP_START_STOP_LOG }}
         run: pnpm exec playwright test --config playwright.voiceover.config.ts --project=${{ matrix.browser }}
       - name: Report every attempt and reject retry-only passes
         shell: bash
@@ -167,6 +189,9 @@ jobs:
       - name: Build the exact test source
         working-directory: source
         run: pnpm build
+      - name: Keep System Events available for the hosted reader session
+        working-directory: tools
+        run: node scripts/voiceover-host.mjs
       - name: Read only the English state test with real VoiceOver
         working-directory: source
         env:
