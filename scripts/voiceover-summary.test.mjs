@@ -27,9 +27,10 @@ const entered = { elapsedMs: 4100, prepareMs: 400, observations: [{ elapsedMs: 4
 function summarize(attempts, { prepared = [preparation()], measuredWorker = 0, entry = entered, session = { action: 'reuse', atMs: 30000, ms: 40, running: true }, errors = [], files = {} } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'reader-summary-'));
   try {
-    const report = { errors, suites: [{ specs: [...prepared, { title: 'Notice', tags: [], tests: [{ projectName: 'webkit', results: attempts.map(([status, phase], retry) => ({
-      status, retry, duration: 12, workerIndex: measuredWorker + retry, startTime: at(10 + retry * 10),
-      attachments: [{ name: 'reader-observation', body: body({ phase }) }, { name: 'reader-entry', body: body(entry) }, { name: 'reader-session', body: body({ event: session }) }],
+    const report = { errors, suites: [{ specs: [...prepared, { title: 'Notice', tags: [], tests: [{ projectName: 'webkit', results: attempts.map(([status, phase, { errors: attemptErrors, cost } = {}], retry) => ({
+      status, retry, duration: 12, workerIndex: measuredWorker + retry, startTime: at(10 + retry * 10), ...(attemptErrors ? { errors: attemptErrors } : {}),
+      attachments: [{ name: 'reader-observation', body: body({ phase }) }, { name: 'reader-entry', body: body(entry) }, { name: 'reader-session', body: body({ event: session }) },
+        ...(cost ? [{ name: 'reader-cost', body: body(cost) }] : [])],
     })) }] }] }] };
     const path = join(folder, 'results.json');
     writeFileSync(path, JSON.stringify(report));
@@ -100,6 +101,26 @@ for (const phase of ['reader-entry', 'app-check']) {
     assert.match(result.stdout, new RegExp(`phase: ${phase}`));
   });
 }
+
+test('a reading that ran out of time reports the time limit first and the state and step it stopped in', () => {
+  const cost = {
+    totalMs: 291000,
+    current: { state: 'failed', part: 'walk-back', step: 3, steps: 8, startedMs: 280000 },
+    byPart: { change: { ms: 24600, count: 6 }, 'walk-back': { ms: 130000, count: 5, steps: 35, emptySteps: 12, emptyMs: 70000, calls: 129 } },
+  };
+  const errors = [{ message: 'Test timeout of 300000ms exceeded.' }, { message: 'Error: VoiceOver not running' }];
+  const result = summarize([['timedOut', 'app-check', { errors, cost }]]);
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /attempt 1; timedOut; .*observed phase: app-check; reading 291000 ms, stopped in failed walk-back step 3\/8 280000 ms in: change 24600 ms x6, walk-back 130000 ms x5 \(35 steps, 12 empty taking 70000 ms, 129 calls\); errors: Test timeout of 300000ms exceeded.; Error: VoiceOver not running/);
+  assert.match(result.stdout, /first-attempt passes 0; retry passes 0; failed 1/);
+});
+
+test('a finished reading reports its cost without a stopping point', () => {
+  const cost = { totalMs: 250000, byPart: { refocus: { ms: 10200, count: 5 } } };
+  const result = summarize([['passed', 'app-check', { cost }]]);
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /observed phase: app-check; reading 250000 ms, finished: refocus 10200 ms x5; errors: $/m);
+});
 
 test('a retry-only pass stays visible and exits nonzero', () => {
   const result = summarize([['failed', 'reader-entry'], ['passed', 'app-check']]);

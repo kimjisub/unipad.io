@@ -17,6 +17,19 @@ function attachment(result, name) {
 }
 
 const ms = value => value === undefined ? '?' : `${value} ms`;
+
+/** Where an unfinished reading stood when it stopped, and what each kind of part cost. */
+function readingCost(record) {
+  if (!record) return '';
+  const now = record.current;
+  const where = now
+    ? `stopped in ${now.state} ${now.part}${now.steps === undefined ? '' : ` step ${now.step}/${now.steps}`} ${now.startedMs} ms in`
+      + (now.error ? ` (first failure there: ${now.error.split('\n')[0]})` : '')
+    : 'finished';
+  const parts = Object.entries(record.byPart ?? {}).map(([part, sum]) => `${part} ${sum.ms} ms x${sum.count}`
+    + (sum.steps === undefined ? '' : ` (${sum.steps} steps, ${sum.emptySteps} empty taking ${sum.emptyMs} ms${sum.calls === undefined ? '' : `, ${sum.calls} calls`})`));
+  return `; reading ${record.totalMs} ms, ${where}: ${parts.join(', ')}`;
+}
 const lastItem = entry => JSON.stringify(entry?.observations?.at(-1)?.item ?? '');
 // The cursor capture's steps: each one's end, or where it was still running when it was cut.
 const captureSteps = steps => (steps ?? []).filter(s => s.phase === 'end' || !steps.some(e => e.step === s.step && e.phase === 'end'))
@@ -75,7 +88,8 @@ for (const { spec, test } of measured) {
     const stop = attachment(result, 'reader-session-stop')?.event;
     const phase = stop?.error ? `reader-stop (after ${attempt?.phase ?? 'unrecorded'})` : attempt?.phase ?? 'unrecorded';
     console.log(`${test.projectName}: ${spec.title}; attempt ${result.retry + 1}; ${result.status}; ${result.duration} ms; worker ${result.workerIndex}; `
-      + `reader: ${sessionEvent(session?.event)}${stop ? `, then ${sessionEvent(stop)}` : ''}; entry: ${entryLine(entry)}; observed phase: ${phase}; errors: ${(result.errors ?? []).map(e => e.message).join('; ')}`);
+      + `reader: ${sessionEvent(session?.event)}${stop ? `, then ${sessionEvent(stop)}` : ''}; entry: ${entryLine(entry)}; observed phase: ${phase}`
+      + `${readingCost(attachment(result, 'reader-cost'))}; errors: ${(result.errors ?? []).map(e => e.message).join('; ')}`);
   }
 }
 

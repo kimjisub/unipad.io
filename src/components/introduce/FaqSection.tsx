@@ -14,7 +14,7 @@ export const FaqSection = () => {
 		<SectionContainer id="faq">
 			<div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] lg:gap-16">
 				<div className="min-w-0">
-					<SectionTitle sectionId="faq" index="05" eyebrow={t('eyebrow')} title={t('title')} subtitle={t('subtitle')} />
+					<SectionTitle sectionId="faq" index="05" eyebrow={t('eyebrow')} title={t('title')} />
 					<p className="mt-6 text-sm text-muted-foreground">{t('moreQuestions')}</p>
 					<Link href="/docs/guide#faq" className="flex min-h-11 w-fit items-center gap-2 font-semibold text-accent hover:text-foreground transition-colors">
 						{t('fullGuide')}
