@@ -63,9 +63,21 @@ export function runProbeProcess(args: string[], timeout: number): Promise<string
   });
 }
 
-export async function capturePageProbe(remaining: number): Promise<{ item: string; steps: ProbeStep[] }> {
-  const output = await runProbeProcess([resolve('e2e/voiceover-probe.mjs'), String(remaining)], remaining);
+export type ReaderCursorCommand = 'focus' | 'top' | 'interact' | 'next';
+
+/** Move the reader itself and capture its position within the caller's remaining deadline, with each step's record. */
+export async function captureReaderPosition(remaining: number, command: ReaderCursorCommand): Promise<{ item: string; steps: ProbeStep[] }> {
+  const output = await runProbeProcess([resolve('e2e/voiceover-probe.mjs'), String(remaining), command], remaining);
   const { item, steps } = parseProbeOutput(output);
   if (typeof item !== 'string') throw new ProbeCaptureError('Reader capture did not return cursor text', steps);
   return { item, steps };
+}
+
+export function capturePageProbe(remaining: number) {
+  return captureReaderPosition(remaining, 'focus');
+}
+
+/** Move the reader itself and capture its position within the caller's remaining deadline. */
+export async function captureReaderCursor(remaining: number, command: ReaderCursorCommand): Promise<string> {
+  return (await captureReaderPosition(remaining, command)).item;
 }

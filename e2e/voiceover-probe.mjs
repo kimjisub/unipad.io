@@ -7,7 +7,8 @@
 // VoiceOver's `text under cursor of vo cursor`, read as Guidepup's capture reads it.
 //
 // Each step is written as a line as it begins and ends, so a capture stopped at its deadline
-// still tells which step was running.
+// still tells which step was running. The command (argument 3: focus, the page entry; top,
+// interact or next, the home-start moves) is sent the same way for each.
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
@@ -33,15 +34,28 @@ emit({ step: 'load', phase: 'end', ms: Math.round(performance.now() - begin), pr
 
 const client = new VoiceOverClient();
 const keyboard = new VoiceOverKeyboard(client);
+const commands = {
+  focus: keyboard.commands.moveCursorToKeyboardFocus,
+  top: keyboard.commands.moveToAreaTop,
+  interact: keyboard.commands.interactWithItem,
+  next: keyboard.commands.moveToNext,
+};
+const commandName = process.argv[3] ?? 'focus';
+if (!Object.hasOwn(commands, commandName)) throw new Error('Unknown reader cursor command');
+const command = commands[commandName];
+if (!command) throw new Error('Unknown reader cursor command');
 await step('keys', async () => {
-  await keyboard.perform(keyboard.commands.moveCursorToKeyboardFocus, {
-    capture: false, retries: 1, timeout: remaining(),
-  });
+  await keyboard.perform(command, { capture: false, retries: 1, timeout: remaining() });
 });
 
 let item = '';
 await step('item', async () => {
-  // As Guidepup's own capture: the first non-empty cursor text within its fixed number of reads.
+  // The home-start moves need the cursor's position as it is: one read, as it was before.
+  if (commandName !== 'focus') {
+    item = await itemTextModule.itemText({ retries: 1, timeout: remaining() });
+    return { reads: 1 };
+  }
+  // Page entry, as Guidepup's own capture: the first non-empty cursor text within its fixed number of reads.
   let reads = 0;
   while (reads < ITEM_TEXT_RETRY_COUNT) {
     reads++;

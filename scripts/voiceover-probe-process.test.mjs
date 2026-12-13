@@ -19,6 +19,15 @@ const require = createRequire(import.meta.url);
 const lib = dirname(require.resolve('@guidepup/guidepup'));
 const worker = fileURLToPath(new URL('../e2e/voiceover-probe.mjs', import.meta.url));
 
+function processId(path) {
+  try {
+    const value = readFileSync(path, 'utf8').trim();
+    return /^[1-9]\d*$/.test(value) ? value : undefined;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+}
+
 // Preparation is bounded separately from the capture deadline under test. The real
 // native stub must be reached before advancing the parent's controlled clock.
 function reachedBoundary(path, clock = { setTimeout: realSetTimeout, clearTimeout: realClearTimeout }) {
@@ -27,7 +36,7 @@ function reachedBoundary(path, clock = { setTimeout: realSetTimeout, clearTimeou
   const close = () => { clock.clearTimeout(poll); clock.clearTimeout(deadline); };
   const ready = new Promise((resolve, reject) => {
     const check = () => {
-      if (existsSync(path)) { close(); resolve(); }
+      if (processId(path)) { close(); resolve(); }
       else poll = clock.setTimeout(check, 50);
     };
     deadline = clock.setTimeout(() => {
@@ -51,11 +60,37 @@ for (const createdAt of [0, 50]) {
       let ready = false;
       const observed = boundary.ready.then(() => { ready = true; });
       t.mock.timers.tick(createdAt);
-      writeFileSync(marker, 'stub reached');
+      writeFileSync(marker, '12345');
       t.mock.timers.tick(50);
       await Promise.resolve();
       assert.equal(ready, true, 'every poll must detect an existing unchanged marker');
       await observed;
+    } finally {
+      boundary.close();
+      t.mock.timers.reset();
+      rmSync(folder, { recursive: true });
+    }
+  });
+}
+
+for (const partial of ['', '0', 'not a process id']) {
+  test(`readiness waits for a complete positive process id after ${JSON.stringify(partial)}`, async t => {
+    const folder = mkdtempSync(join(tmpdir(), 'reader-readiness-'));
+    const marker = join(folder, 'pid');
+    writeFileSync(marker, partial);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const boundary = reachedBoundary(marker, globalThis);
+    try {
+      let ready = false;
+      const observed = boundary.ready.then(() => { ready = true; });
+      t.mock.timers.tick(50);
+      await Promise.resolve();
+      assert.equal(ready, false, 'an empty or invalid file must not start cleanup');
+      writeFileSync(marker, '12345');
+      t.mock.timers.tick(50);
+      await observed;
+      assert.equal(ready, true);
+      assert.equal(processId(marker), '12345');
     } finally {
       boundary.close();
       t.mock.timers.reset();
@@ -87,11 +122,10 @@ test('readiness rejects a missing marker at the unchanged preparation deadline',
 // Where a stalled capture was cut: the step it had begun and not ended.
 const cutStep = { command: 'keys', item: 'item', crash: 'keys' };
 
-for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
-  const title = fault === 'none' ? 'completes one move'
-    : fault === 'speech' ? 'reads the cursor without waiting for a stalled speech read'
-      : `terminates a stalled ${fault} and its subprocess`;
-  test(`the pinned capture queue ${title}`, { skip: process.platform === 'win32' }, async t => {
+const scenarios = ['focus', 'top', 'interact', 'next'].flatMap(command =>
+  ['none', 'command', 'item', 'speech', 'crash'].map(fault => ({ command, fault })));
+for (const { command, fault } of scenarios) {
+  test(`the pinned ${command} capture queue ${fault === 'none' ? 'completes one move' : fault === 'speech' ? 'reads the cursor without waiting for a stalled speech read' : `terminates a stalled ${fault} and its subprocess`}`, { skip: process.platform === 'win32' }, async t => {
     const folder = mkdtempSync(join(tmpdir(), 'reader-capture-'));
     try {
       await withReaderTestProcesses(t, async () => {
@@ -107,7 +141,11 @@ for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
             const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });
             writeFileSync(${JSON.stringify(pid)}, String(child.pid));
           });
-          require(${JSON.stringify(join(lib, 'macOS/sendKeys/sendKeys.js'))}).sendKeys = async () => {
+          require(${JSON.stringify(join(lib, 'macOS/sendKeys/sendKeys.js'))}).sendKeys = async (actual) => {
+            const assert = require('node:assert/strict');
+            const commands = require(${JSON.stringify(join(lib, 'macOS/VoiceOver/keyCodeCommands.js'))}).keyCodeCommands;
+            const key = { focus: 'moveCursorToKeyboardFocus', top: 'moveToAreaTop', interact: 'interactWithItem', next: 'moveToNext' }[${JSON.stringify(command)}];
+            assert.deepEqual(actual, commands[key], 'the requested reader command must reach the OS boundary');
             appendFileSync(${JSON.stringify(events)}, 'move\\n');
             if (fault === 'crash') { stalled(); throw new Error('injected command crash'); }
             if (fault === 'command') await stalled();
@@ -127,10 +165,10 @@ for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
           evaluate: async (_fn, value) => { if (typeof value === 'string') cleaned = true; },
           locator: () => ({ focus: async () => {} }),
         }, { navigateToWebContent: async () => {} }, 'chromium', async () => {}, async remaining => {
-          const output = await runProbeProcess(['--require', preload, worker, String(remaining)], remaining);
+          const output = await runProbeProcess(['--require', preload, worker, String(remaining), command], remaining);
           return parseProbeOutput(output);
         });
-        // Only the cursor text decides entry: a speech read that never answers is never waited for.
+        // Only the cursor text decides: a speech read that never answers is never waited for.
         if (fault === 'none' || fault === 'speech') {
           await driver.prepare();
           const started = performance.now();
@@ -142,7 +180,7 @@ for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
           assert.equal(steps.at(-1).reads, 1);
           assert.ok(steps.every(s => Number.isInteger(s.ms) && s.ms >= 0));
           assert.ok(!existsSync(pid), 'no stalled native read was reached');
-          t.diagnostic(`${fault}: cursor read in ${took} ms; steps ${JSON.stringify(steps)}`);
+          t.diagnostic(`${command} ${fault}: cursor read in ${took} ms; steps ${JSON.stringify(steps)}`);
           await driver.cleanup();
         } else {
           const boundary = reachedBoundary(pid);
@@ -192,7 +230,7 @@ for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
             // The outer real-clock guard reaps the group on any assertion failure.
             // Do not await the result of the possibly broken fake timer here.
           }
-          const query = spawnSync('ps', ['-p', readFileSync(pid, 'utf8'), '-o', 'stat='], { encoding: 'utf8' });
+          const query = spawnSync('ps', ['-p', processId(pid), '-o', 'stat='], { encoding: 'utf8' });
           assert.ifError(query.error);
           assert.equal(query.signal, null);
           assert.ok(query.status === 0 || query.status === 1, `process query failed: ${query.stderr}`);
