@@ -96,21 +96,23 @@ for (const browser of ['chromium', 'webkit', 'firefox']) {
       async evaluate(_fn, args) { if (args?.marker) marker = args.marker; },
       bringToFront: async () => {},
       locator: () => ({
-        async focus() { if (browser !== 'chromium') contentFocus = true; },
+        // Only WebKit follows page focus natively. Chrome, and Firefox for a page opened while
+        // VoiceOver already ran, kept native focus in the toolbar on hosted Macs.
+        async focus() { if (browser === 'webkit') contentFocus = true; },
         async click() { throw new Error('setup must not inject pointer input into the page'); },
       }),
     };
     const voiceOver = {
       keyboardCommands: { moveCursorToKeyboardFocus: {} }, perform: async () => {},
       async navigateToWebContent() { nativeEntries++; contentFocus = true; },
-      async itemText() { return contentFocus ? `${marker} button` : 'Tab Search menu pop up pop up button'; },
+      async itemText() { return contentFocus ? `${marker} button` : browser === 'firefox' ? 'Browser tabs toolbar item palette' : 'Tab Search menu pop up pop up button'; },
     };
     const driver = pageEntryDriver(page, voiceOver, browser, async () => {}, () => voiceOver.itemText());
     const result = await enterReaderPage(driver, {
       timeout: 1000, now: () => time, wait: async () => { time += 250; },
     });
     assert.equal(result.status, 'entered');
-    assert.equal(nativeEntries, browser === 'chromium' ? 1 : 0);
+    assert.equal(nativeEntries, browser === 'webkit' ? 0 : 1);
     assert.deepEqual(result.observations.map(o => o.item), [`${marker} button`]);
   });
 }

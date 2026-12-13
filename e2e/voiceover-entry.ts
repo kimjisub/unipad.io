@@ -163,12 +163,14 @@ export function pageEntryDriver(page: Page, voiceOver: VoiceOverPlaywright, brow
   let steps: ProbeStep[] | undefined;
   return {
     async prepare() {
-      if (browser === 'chromium') {
-        // Chrome can keep native keyboard focus in its toolbar despite DOM focus or CDP clicks.
+      if (browser !== 'webkit') {
+        // Chrome can keep native keyboard focus in its toolbar despite DOM focus or CDP clicks. So can
+        // Firefox for a page opened while VoiceOver already runs: on hosted Macs its cursor stayed on
+        // "Browser tabs toolbar item palette" for the whole entry limit in every such test of a run.
         // Keep the established native web-content entry, then prove this specific page was reached.
         await voiceOver.navigateToWebContent();
       } else {
-        // WebKit and Firefox can synchronize directly, avoiding the generic Item Chooser search.
+        // WebKit can synchronize directly, avoiding the generic Item Chooser search.
         await activateApplication(applicationIds[browser]);
         await page.bringToFront();
         const { MacOSKeyCodes } = await import('@guidepup/guidepup');

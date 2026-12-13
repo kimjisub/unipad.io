@@ -53,7 +53,8 @@ export const voiceOverTest = readerSessionTest(() => nativeVoiceOver).extend<{ v
   // cursor read (7 of 9 such tests in two runs, each held until the 15 s entry limit). Starting a new
   // VoiceOver for each Firefox test avoided that, but its start request then hung past Guidepup's 5 s
   // limit in one of 35 Firefox starts across four runs. Chromium and WebKit read correctly with
-  // VoiceOver left in place.
+  // VoiceOver left in place. A Firefox page opened while VoiceOver runs also needs the web-content
+  // entry Chrome uses (`pageEntryDriver` in `./voiceover-entry.ts`).
   readerParkEachTest: async ({ browserName }, provide) => { await provide(browserName === 'firefox'); },
   // `page` comes first, so it is set up before `readerStart` and closed after its end-of-test step.
   voiceOver: async ({ page, browserName, readerStart }, provide) => {
