@@ -37,8 +37,15 @@ export function runProbeProcess(args: string[], timeout: number): Promise<string
   });
 }
 
+export type ReaderCursorCommand = 'focus' | 'top' | 'interact' | 'next';
+
 export async function capturePageProbe(remaining: number): Promise<string> {
-  const output = await runProbeProcess([resolve('e2e/voiceover-probe.mjs'), String(remaining)], remaining);
+  return captureReaderCursor(remaining, 'focus');
+}
+
+/** Move the reader itself and capture its position within the caller's remaining deadline. */
+export async function captureReaderCursor(remaining: number, command: ReaderCursorCommand): Promise<string> {
+  const output = await runProbeProcess([resolve('e2e/voiceover-probe.mjs'), String(remaining), command], remaining);
   const record = JSON.parse(output);
   if (typeof record.item !== 'string') throw new Error('Reader capture did not return cursor text');
   return record.item;

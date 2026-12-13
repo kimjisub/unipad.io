@@ -84,8 +84,10 @@ test('readiness rejects a missing marker at the unchanged preparation deadline',
   }
 });
 
-for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
-  test(`the pinned capture queue ${fault === 'none' ? 'completes one move' : `terminates a stalled ${fault} and its subprocess`}`, { skip: process.platform === 'win32' }, async t => {
+const scenarios = ['focus', 'top', 'interact', 'next'].flatMap(command =>
+  ['none', 'command', 'item', 'speech', 'crash'].map(fault => ({ command, fault })));
+for (const { command, fault } of scenarios) {
+  test(`the pinned ${command} capture queue ${fault === 'none' ? 'completes one move' : `terminates a stalled ${fault} and its subprocess`}`, { skip: process.platform === 'win32' }, async t => {
     const folder = mkdtempSync(join(tmpdir(), 'reader-capture-'));
     try {
       await withReaderTestProcesses(t, async () => {
@@ -101,7 +103,11 @@ for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
             const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });
             writeFileSync(${JSON.stringify(pid)}, String(child.pid));
           });
-          require(${JSON.stringify(join(lib, 'macOS/sendKeys/sendKeys.js'))}).sendKeys = async () => {
+          require(${JSON.stringify(join(lib, 'macOS/sendKeys/sendKeys.js'))}).sendKeys = async (actual) => {
+            const assert = require('node:assert/strict');
+            const commands = require(${JSON.stringify(join(lib, 'macOS/VoiceOver/keyCodeCommands.js'))}).keyCodeCommands;
+            const key = { focus: 'moveCursorToKeyboardFocus', top: 'moveToAreaTop', interact: 'interactWithItem', next: 'moveToNext' }[${JSON.stringify(command)}];
+            assert.deepEqual(actual, commands[key], 'the requested reader command must reach the OS boundary');
             appendFileSync(${JSON.stringify(events)}, 'move\\n');
             if (fault === 'crash') { stalled(); throw new Error('injected command crash'); }
             if (fault === 'command') await stalled();
@@ -120,7 +126,7 @@ for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
           evaluate: async (_fn, value) => { if (typeof value === 'string') cleaned = true; },
           locator: () => ({ focus: async () => {} }),
         }, { navigateToWebContent: async () => {} }, 'chromium', async () => {}, async remaining => {
-          const output = await runProbeProcess(['--require', preload, worker, String(remaining)], remaining);
+          const output = await runProbeProcess(['--require', preload, worker, String(remaining), command], remaining);
           return JSON.parse(output).item;
         });
         // The real successful capture also collects speech; give it the unchanged entry budget.

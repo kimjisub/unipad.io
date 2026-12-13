@@ -9,7 +9,15 @@ const { VoiceOverClient } = require(join(lib, 'macOS/VoiceOver/VoiceOverClient.j
 const { VoiceOverKeyboard } = require(join(lib, 'macOS/VoiceOver/VoiceOverKeyboard.js'));
 const client = new VoiceOverClient();
 const keyboard = new VoiceOverKeyboard(client);
-await keyboard.perform(keyboard.commands.moveCursorToKeyboardFocus, {
+const commands = {
+  focus: keyboard.commands.moveCursorToKeyboardFocus,
+  top: keyboard.commands.moveToAreaTop,
+  interact: keyboard.commands.interactWithItem,
+  next: keyboard.commands.moveToNext,
+};
+const command = commands[process.argv[3] ?? 'focus'];
+if (!command) throw new Error('Unknown reader cursor command');
+await keyboard.perform(command, {
   capture: true, retries: 1, timeout: Number(process.argv[2]),
 });
 const item = await client.itemText();

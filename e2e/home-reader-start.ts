@@ -1,21 +1,25 @@
-import type { Page } from '@playwright/test';
 import { enterReaderPage } from './voiceover-entry';
-import { capturePageProbe } from './voiceover-probe-process';
+import { captureReaderCursor, type ReaderCursorCommand } from './voiceover-probe-process';
 
 /** Prove the reader cursor is on the existing first link before walking the home page. */
-export async function confirmHomeReaderStart(page: Page, name: string, {
-  timeout, capture = capturePageProbe, now, wait,
+export async function confirmHomeReaderStart(name: string, {
+  timeout, move = captureReaderCursor, now, wait,
 }: {
-  timeout: number; capture?: (remaining: number) => Promise<string>;
+  timeout: number; move?: (remaining: number, command: ReaderCursorCommand) => Promise<string>;
   now?: () => number; wait?: (ms: number) => Promise<void>;
 }) {
   let item = '';
+  let first = true;
   return enterReaderPage({
     prepare: async () => `${name} link`,
-    // DOM focus alone does not move Chromium's VoiceOver cursor. Use the same explicit
-    // native synchronization as page entry, and confirm the link rather than its parent nav.
-    focus: remaining => page.locator('a[href="#main-content"]').focus({ timeout: remaining }),
-    async move(remaining) { item = await capture(remaining); },
+    focus: async () => {},
+    async move(remaining) {
+      // DOM focus is not a cursor position in Chromium. Move VoiceOver itself to the
+      // first page item (VO-Shift-Home), then enter any enclosing navigation/group.
+      const command = first ? 'top' : /(?:navigation|group|web content)$/.test(item) ? 'interact' : 'next';
+      first = false;
+      item = await move(remaining, command);
+    },
     read: async () => item,
     cleanup: async () => {},
   }, { timeout, now, wait });

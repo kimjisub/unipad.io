@@ -70,9 +70,12 @@ async function readHome(page: Page, context: BrowserContext, baseURL: string | u
   try {
     if (browserName === 'chromium') {
       try {
-        start = await confirmHomeReaderStart(page, words.common.skipToContent, {
+        start = await confirmHomeReaderStart(words.common.skipToContent, {
           timeout: stateTimeout,
-          ...(dry ? { capture: async () => `${await focusedName(page)} link` } : {}),
+          ...(dry ? { move: async () => {
+            await page.locator('a[href="#main-content"]').focus();
+            return `${await focusedName(page)} link`;
+          } } : {}),
         });
       } catch (error) {
         if (error instanceof ReaderEntryError) start = error.record;
