@@ -95,6 +95,14 @@ for (const condition of ['ordinary', 'webdriver', 'marker'] as const) {
     // keepalive reaches this server. Require that native teardown delivery on
     // every run; retain both probe results in the attachment for all engines.
     const requiredTailKinds = browserName === 'chromium' ? ['keepalive'] : ['beacon', 'keepalive'];
+    // Firefox delivers both probes when /play is left for /docs, but when the
+    // tab closes it loses one or both of the requests started in pagehide,
+    // a different one from run to run. The loss stays with request routing
+    // removed and with the collector's connections still open, and nothing
+    // reaches the collector for it. So the closing page must deliver at least
+    // one probe there: that still proves this collector sees what a closing
+    // page sends.
+    const closeNeedsEveryKind = browserName !== 'firefox';
     try {
       await prepare(context, baseURL!, condition !== 'webdriver', collector.url);
       for (const destination of destinations) {
@@ -117,18 +125,25 @@ for (const condition of ['ordinary', 'webdriver', 'marker'] as const) {
       await page.close();
       // Keep listening beyond Playwright's page lifetime, and wait for an actual
       // delivery rather than assuming teardown finished after a fixed delay.
-      for (const path of ['/play', '/docs']) {
+      const tailArrived = (kind: string, path: string) =>
+        received.some(hit => hit.url === `/tail?kind=${kind}&path=${encodeURIComponent(path)}`);
+      for (const kind of requiredTailKinds) {
+        await expect.poll(() => tailArrived(kind, '/play'), { message: `native ${kind} on leaving /play` }).toBe(true);
+      }
+      if (closeNeedsEveryKind) {
         for (const kind of requiredTailKinds) {
-          await expect.poll(() => received.some(hit => hit.url === `/tail?kind=${kind}&path=${encodeURIComponent(path)}`),
-            { message: `native ${kind} on leaving ${path}` }).toBe(true);
+          await expect.poll(() => tailArrived(kind, '/docs'), { message: `native ${kind} on leaving /docs` }).toBe(true);
         }
+      } else {
+        await expect.poll(() => requiredTailKinds.some(kind => tailArrived(kind, '/docs')),
+          { message: `a native ${requiredTailKinds.join(' or ')} on closing /docs` }).toBe(true);
       }
     } finally {
       // Finish the page session and drain in-flight requests before evaluating
       // the final count. Preserve the collector's raw record on failures too.
       await context.close();
       await collector.close();
-      await testInfo.attach('collection', { body: JSON.stringify({ condition, collectorURL: collector.url, requiredTailKinds, observations, received }, null, 2), contentType: 'application/json' });
+      await testInfo.attach('collection', { body: JSON.stringify({ condition, collectorURL: collector.url, requiredTailKinds, closeNeedsEveryKind, observations, received }, null, 2), contentType: 'application/json' });
     }
     expect(errors).toEqual([]);
     if (condition === 'ordinary') {

@@ -165,8 +165,26 @@ async function commit(
   });
 }
 
+/**
+ * Metadata updates not yet settled. Every call opens its own connection, so a list read issued after an
+ * update could begin its transaction before the update's connection opens and miss the update for good.
+ */
+const unsettledMetadataUpdates = new Set<Promise<unknown>>();
+
 /** Updates only the requested fields from the latest record, within one transaction. */
-async function updateStoredUniPack(
+function updateStoredUniPack(
+  id: string,
+  change: (record: UniPackMetadata) => Partial<UniPackMetadata>,
+  onMissing?: () => void,
+): Promise<UniPackMetadata | undefined> {
+  const update = commitMetadataUpdate(id, change, onMissing);
+  unsettledMetadataUpdates.add(update);
+  const settle = () => { unsettledMetadataUpdates.delete(update); };
+  update.then(settle, settle);
+  return update;
+}
+
+async function commitMetadataUpdate(
   id: string,
   change: (record: UniPackMetadata) => Partial<UniPackMetadata>,
   onMissing: () => void = () => {},
@@ -366,6 +384,8 @@ export async function getUniPack(id: string): Promise<StoredUniPack | undefined>
 }
 
 export async function listUniPacks(): Promise<StoredUniPack[]> {
+  // Lists include every update this page started before; a failed one only stops the wait.
+  await Promise.allSettled(unsettledMetadataUpdates);
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_PACK_METADATA, 'readonly');

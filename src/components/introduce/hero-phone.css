@@ -1,0 +1,218 @@
+/* Portrait home composition. Wider and landscape layouts keep their original presentation. */
+.hero-phone {
+  display: none;
+}
+.demo-chain {
+  border-color: var(--chain-border);
+  background-color: var(--chain-color);
+}
+
+@media (max-width: 639px) and (orientation: portrait) {
+  #hero .hero-layout {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 1.25rem 16px 2rem;
+  }
+  #hero .hero-copy, #hero .hero-actions {
+    display: contents;
+  }
+  #hero .hero-wide, #hero .hero-badge {
+    display: none;
+  }
+  #hero .hero-phone {
+    display: inline;
+  }
+  #hero h1 {
+    order: 1;
+    margin: 0;
+    font-size: clamp(1.625rem, 6vw + .25rem, 1.875rem);
+    line-height: 1.2;
+    letter-spacing: -.02em;
+    font-weight: 700;
+  }
+  #hero .hero-description {
+    order: 2;
+    margin: .5rem 0 0;
+    max-width: none;
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+  #hero .hero-demo {
+    order: 3;
+    max-width: none;
+    margin: 1.25rem 0 0;
+  }
+  #hero .demo-glow {
+    display: none;
+  }
+  #hero .demo-board {
+    width: min(100%, 17rem);
+    margin: auto;
+    padding: 12px;
+    border: 0;
+    border-radius: 16px;
+    background: #1e2736;
+    box-shadow: none;
+  }
+  #hero .demo-cells {
+    grid-template-columns: repeat(8, minmax(0, 1fr)) minmax(0, .7fr);
+    gap: 5px;
+  }
+  #hero [data-pad] {
+    border-radius: 4px;
+    background: var(--hero-light, #283446);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--hero-light, transparent) 45%, transparent);
+  }
+  #hero [data-pad]:nth-child(31) {
+    clip-path: polygon(0 0, 100% 0, 100% 82%, 82% 100%, 0 100%);
+  }
+  #hero [data-pad]:nth-child(32) {
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 18% 100%, 0 82%);
+  }
+  #hero [data-pad]:nth-child(40) {
+    clip-path: polygon(0 0, 82% 0, 100% 18%, 100% 100%, 0 100%);
+  }
+  #hero [data-pad]:nth-child(41) {
+    clip-path: polygon(18% 0, 100% 0, 100% 100%, 0 100%, 0 18%);
+  }
+  #hero .demo-chain {
+    margin-left: 4px;
+    border: 0;
+    background: #283446;
+  }
+  #hero .demo-chain-selected {
+    box-shadow: inset 0 0 0 2px white;
+  }
+  #hero .demo-hint {
+    margin: .5rem 0 0;
+    font-size: .9375rem;
+    line-height: 1.5;
+  }
+  #hero [data-start-link="web"] {
+    order: 4;
+    margin-top: 1rem;
+    min-height: 52px;
+    padding: .75rem 1rem;
+    border-radius: 8px;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+  #hero .hero-next {
+    display: block;
+    order: 5;
+    margin: .5rem 0 0;
+    text-align: center;
+    font-size: .9375rem;
+    line-height: 1.5;
+    color: var(--muted-foreground);
+  }
+  #hero .hero-install {
+    display: block;
+    order: 6;
+    margin-top: 1.5rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--border);
+  }
+  #hero .hero-install h2 {
+    display: block;
+    margin: 0;
+    font-size: 1.0625rem;
+    line-height: 1.3;
+    font-weight: 700;
+  }
+  #hero .hero-stores {
+    display: grid;
+    margin-top: .75rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    gap: 8px;
+  }
+  #hero .hero-stores a {
+    justify-content: center;
+    flex-wrap: wrap;
+    min-height: 52px;
+    padding: .5rem .75rem;
+    gap: 8px;
+    border-radius: 8px;
+    font-weight: 700;
+    background: #1e2736;
+  }
+  #hero .hero-stores a > span {
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  #hero [data-store-caption] {
+    display: none;
+  }
+  #hero .hero-guide {
+    order: 7;
+    margin-top: .5rem;
+    font-size: .9375rem;
+    line-height: 1.5;
+  }
+  #hero .hero-stats {
+    order: 8;
+    margin-top: .5rem;
+    gap: .25rem 1.25rem;
+    line-height: 1.5;
+  }
+  #hero .hero-stats svg {
+    fill: var(--muted-foreground);
+    color: var(--muted-foreground);
+  }
+}
+
+@media (min-width: 320px) and (max-width: 639px) and (orientation: portrait) {
+  #navigation[data-home] > div {
+    padding-left: 16px;
+    padding-right: 4px;
+  }
+  #navigation[data-home] button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  #navigation[data-home] > div > div:last-child {
+    gap: 0;
+  }
+}
+
+@media (max-width: 639px) and (orientation: portrait) and (max-height: 650px) {
+  #hero .hero-layout {
+    padding-top: .75rem;
+  }
+  #hero .hero-demo {
+    margin-top: .75rem;
+  }
+  #hero .demo-board {
+    width: min(100%, 10.5rem);
+    padding: 8px;
+    border-radius: 12px;
+  }
+  #hero .demo-cells {
+    gap: 3px;
+  }
+  #hero .demo-chain {
+    margin-left: 2px;
+  }
+  #hero .demo-hint {
+    margin-top: .25rem;
+  }
+  #hero [data-start-link="web"] {
+    margin-top: .75rem;
+  }
+  #hero .hero-install {
+    margin-top: .875rem;
+    padding-top: .875rem;
+  }
+}
+
+@media (max-width: 359px) and (orientation: portrait) {
+  /* Two store buttons share 140px here: keep each name on one line beside its logo, even in wide fonts. */
+  #hero .hero-stores a {
+    padding: .5rem .25rem;
+    gap: 4px;
+    font-size: .9375rem;
+    letter-spacing: -.01em;
+  }
+}

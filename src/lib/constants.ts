@@ -26,3 +26,6 @@ const SCROLL_TOP_AVOID_ATTRIBUTE = 'data-scroll-top-avoid';
 export const SCROLL_TOP_AVOID = { [SCROLL_TOP_AVOID_ATTRIBUTE]: '' } as const;
 
 export const SCROLL_TOP_AVOID_SELECTOR = `[${SCROLL_TOP_AVOID_ATTRIBUTE}]`;
+
+/** Protect a whole area while the attribute's optional media query matches. */
+export const SCROLL_TOP_AVOID_AREA_ATTRIBUTE = 'data-scroll-top-avoid-area';

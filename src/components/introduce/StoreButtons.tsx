@@ -68,7 +68,7 @@ export function StoreButtons({ variant = 'surface', layout = 'plain', className 
 					<Logo className="h-5 w-5 shrink-0" aria-hidden />
 					{layout === 'labeled' ? (
 						<span className="flex min-w-0 flex-col text-left">
-							<span className={`text-xs font-medium leading-snug ${captionClass[variant]}`}>{caption}</span>
+							<span data-store-caption className={`text-xs font-medium leading-snug ${captionClass[variant]}`}>{caption}</span>
 							<span className="text-base leading-tight">{name}</span>
 						</span>
 					) : (

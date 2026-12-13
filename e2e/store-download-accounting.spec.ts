@@ -45,7 +45,7 @@ async function setup(page: Page, options: { issue?: 'disabled' | 'fail'; loseRep
   await startEachPageOnSocket(page.context());
   const listing = { ...store, [CODE]: { ...store[CODE], URL: options.staleUrl ? '' : URL } };
   const database = await connectStore(page.context(), 1, listing);
-  const calls: { url: string; body: Record<string, string>; saved: number }[] = [];
+  const calls: { url: string; body: Record<string, string>; saved?: number }[] = [];
   const forbidden: string[] = [];
   const metadataReads: string[] = [];
   const replies: string[] = [];
@@ -65,7 +65,11 @@ async function setup(page: Page, options: { issue?: 'disabled' | 'fail'; loseRep
       'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type',
     } });
     const action = route.request().url().slice(FN.length);
-    calls.push({ url: action, body: route.request().postDataJSON(), saved: await archiveCount(route.request().frame().page()) });
+    // The saved count shows a completion arrives after the commit. Reading it waits for any archive
+    // write, and the app gives up on a request after five real seconds, so a receipt request (sent
+    // while the archive may still be saving) is answered without it.
+    const saved = action === 'completeDownload' ? await archiveCount(route.request().frame().page()) : undefined;
+    calls.push({ url: action, body: route.request().postDataJSON(), saved });
     if (action === 'issueDownloadReceipt' && options.issue === 'fail') return route.abort('failed');
     let answer: { status: string; receipt?: string; expiresAt?: number };
     if (action === 'issueDownloadReceipt' && options.issue === 'disabled') answer = { status: 'disabled' };
@@ -262,9 +266,11 @@ test('storage commit ends cancellation while the receipt and saved list are pend
   try {
     await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
   } finally {
-    await info.attach('saved-before-list-refresh', { body: await page.screenshot(), contentType: 'image/png' });
+    // Answer the receipt before the capture: the app gives up on a receipt after five real seconds,
+    // and a full-page capture alone can take that long on a busy machine. The list stays pending.
     await issueRoute!.fulfill({ json: { status: 'issued', receipt: '000000000001.' + 'a'.repeat(64),
       expiresAt: Date.now() + 86400000 }, headers: { 'access-control-allow-origin': '*' } });
+    await info.attach('saved-before-list-refresh', { body: await page.screenshot(), contentType: 'image/png' });
     await page.evaluate(() => Reflect.get(window, 'releaseSavedList')());
   }
   // The saved list read back empty, so the row cannot offer Play now: the notice still says it is saved.

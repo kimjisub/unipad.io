@@ -15,6 +15,9 @@ const locales = [
 /** Phone sizes come from the design measurements; 768 and 820 are the common tablet widths. */
 const sizes = [
   { width: 320, height: 568, aboveFold: true, guideAboveFold: false },
+  { width: 360, height: 640, aboveFold: true, guideAboveFold: false },
+  { width: 639, height: 900, aboveFold: true, guideAboveFold: false },
+  { width: 640, height: 900, aboveFold: false, guideAboveFold: false },
   { width: 390, height: 844, aboveFold: true, guideAboveFold: true },
   { width: 430, height: 932, aboveFold: true, guideAboveFold: true },
   { width: 768, height: 1024, aboveFold: false, guideAboveFold: false },
@@ -22,15 +25,15 @@ const sizes = [
   { width: 1440, height: 900, aboveFold: true, guideAboveFold: true },
 ] as const;
 
-function heroControls(page: Page, l: (typeof locales)[number]) {
+function heroControls(page: Page) {
   const hero = page.locator('#hero');
   return {
     hero,
     title: hero.getByRole('heading', { level: 1 }),
-    play: hero.getByRole('link', { name: l.play }),
+    play: hero.locator('[data-start-link="web"]'),
     googlePlay: hero.getByRole('link', { name: /Google Play/ }),
     appStore: hero.getByRole('link', { name: /App Store/ }),
-    guide: hero.getByRole('link', { name: l.guide }),
+    guide: hero.locator('a[href="/docs/get-started"]'),
   };
 }
 
@@ -100,7 +103,7 @@ for (const l of locales) {
         }
 
         for (const bigText of [false, true]) {
-          test(`title, description, three start buttons and the lower sections fit${bigText ? ' at 200% text' : ''}`, async ({ page }) => {
+          test(`title, description, three start buttons and the lower sections fit${bigText ? ' at 200% text' : ''}`, async ({ page }, info) => {
             await page.goto(l.path);
             // A larger default font size scales everything set in rem, as the browser setting does. Pages use
             // the system font, so a wide one stands in for the widest of them: Verdana where it is installed,
@@ -111,9 +114,12 @@ for (const l of locales) {
                 content: 'html { font-size: 200% !important; } body, body * { font-family: Verdana, "DejaVu Sans", AppleGothic, sans-serif !important; }',
               });
             }
-            const c = heroControls(page, l);
+            const c = heroControls(page);
+            await info.attach(`home-${l.locale}-${size.width}-${bigText ? 'large' : 'default'}`, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
 
-            expect((await c.title.innerText()).replace(/\s+/g, ' ')).toContain(l.title);
+            const cssWidth = await page.evaluate(() => document.documentElement.clientWidth);
+            // Native WebKit reserves an 8px scrollbar inside the requested viewport on macOS.
+            expect((await c.title.innerText()).replace(/\s+/g, ' ')).toContain(cssWidth < 640 ? (l.locale === 'ko' ? '나만의 리듬을 패드로 연주하세요.' : 'Your rhythm. Your Launchpad.') : l.title);
             for (const control of [c.title, c.play, c.googlePlay, c.appStore, c.guide]) {
               await expect(control).toBeVisible();
               const box = (await control.boundingBox())!;
@@ -145,7 +151,7 @@ for (const l of locales) {
 
     test('start buttons and the guide go to their destinations', async ({ page }) => {
       await page.goto(l.path);
-      const c = heroControls(page, l);
+      const c = heroControls(page);
       await expect(c.play).toHaveAttribute('href', '/play');
       await expect(c.googlePlay).toHaveAttribute('href', GOOGLE_PLAY_URL);
       await expect(c.appStore).toHaveAttribute('href', APP_STORE_URL);
@@ -165,7 +171,7 @@ for (const l of locales) {
       // Safari moves focus to links only with Option+Tab unless the user changes a setting.
       const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
       await page.goto(l.path);
-      const c = heroControls(page, l);
+      const c = heroControls(page);
       await page.keyboard.press(tab);
       await expect(page.locator(':focus')).toHaveAttribute('href', '#main-content');
       for (let i = 0; i < 20; i++) {
@@ -257,7 +263,7 @@ test.describe('without scripts', () => {
 
   test('the title, three start buttons, guide and lower sections are shown', async ({ page }) => {
     await page.goto('/');
-    const c = heroControls(page, locales[0]);
+    const c = heroControls(page);
     for (const control of [c.title, c.play, c.googlePlay, c.appStore, c.guide]) await expect(control).toBeVisible();
     await expect(page.locator('#cta').getByRole('link', { name: /App Store/ })).toBeVisible();
     await expect(page.locator('#faq').getByRole('heading', { level: 2 })).toBeVisible();
@@ -374,13 +380,16 @@ test.describe('start button presses on a phone', () => {
     await expect.poll(() => held.length).toBeGreaterThan(0);
     expect(await page.evaluate(() => ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? [])
       .some(entry => entry[0] === 'event' && entry[1] === 'page_view'))).toBe(false);
-    const c = heroControls(page, locales[0]);
+    const c = heroControls(page);
 
     // The same store buttons further down the page are not the first screen's.
     await openStore(page, page.locator('#cta').getByRole('link', { name: /Google Play/ }), GOOGLE_PLAY_URL, browserName);
     await openStore(page, c.googlePlay, GOOGLE_PLAY_URL, browserName);
     await openStore(page, c.appStore, APP_STORE_URL, browserName);
     await expect.poll(() => recordedNames(page)).toEqual(['home_google_play_click', 'home_app_store_click']);
+
+    await page.locator('#hero [data-pad]').nth(27).click();
+    expect(await recordedNames(page), 'decorative pads are not player input or start presses').toEqual(['home_google_play_click', 'home_app_store_click']);
 
     // The web button replaces the page: the home page leaves its press to /play, which sends it once.
     await checkedPage.navigate(() => c.play.click(), { waitForDocument: true });
@@ -402,7 +411,7 @@ test.describe('start button presses on a phone', () => {
       // the failing-sink case also waits for analytics so every press reaches that sink.
       if (condition === 'blocked') await heroBound(page);
       else await heroListening(page);
-      const c = heroControls(page, locales[0]);
+      const c = heroControls(page);
 
       await openStore(page, c.googlePlay, GOOGLE_PLAY_URL, browserName);
       await openStore(page, c.appStore, APP_STORE_URL, browserName);
@@ -432,7 +441,7 @@ test.describe('start button presses on a phone', () => {
     await expect.poll(() => held.length).toBeGreaterThan(0);
     expect(await page.evaluate(() => ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? [])
       .some(entry => entry[0] === 'event' && entry[1] === 'page_view'))).toBe(false);
-    const c = heroControls(page, locales[0]);
+    const c = heroControls(page);
 
     await openStore(page, c.googlePlay, GOOGLE_PLAY_URL, browserName);
     await openStore(page, c.appStore, APP_STORE_URL, browserName);
@@ -476,7 +485,7 @@ test.describe('start button presses on a phone', () => {
       storage = await page.evaluate(() => Reflect.get(window, 'slowAnalyticsStorage'));
       expect(storage!.delayed).toBeGreaterThan(0);
       expect(storage!.releasedAt - storage!.firstOpenAt).toBeGreaterThanOrEqual(6000);
-      const c = heroControls(page, locales[0]);
+      const c = heroControls(page);
       await openStore(page, c.googlePlay, GOOGLE_PLAY_URL, browserName);
       await expect.poll(() => recorded(page)).toEqual([storeEvents[0]]);
       await checkedPage.navigate(() => c.play.click(), { waitForDocument: true });
@@ -548,7 +557,7 @@ test.describe('start button presses on a phone', () => {
     await expect.poll(() => held.length).toBeGreaterThan(0);
     expect(await page.evaluate(() => ((window as unknown as { dataLayer?: IArguments[] }).dataLayer ?? [])
       .some(entry => entry[0] === 'config'))).toBe(false);
-    const c = heroControls(page, locales[0]);
+    const c = heroControls(page);
 
     // Pressed as soon as the first screen listens, while the settings are still held.
     await checkedPage.navigate(async () => {
@@ -560,4 +569,50 @@ test.describe('start button presses on a phone', () => {
     for (const route of held.splice(0)) await route.abort().catch(() => {});
     await webPressSentOnPlay(page, [webEvent]);
   });
+});
+
+for (const l of locales) {
+  test.describe(`${l.locale} portrait hero grouping`, () => {
+    test.use({ locale: l.locale === 'ko' ? 'ko-KR' : 'en-US', viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    test('preview joins the description to the web action, with a separate install area', async ({ page, browserName }, info) => {
+      await page.goto(l.path);
+      const hero = page.locator('#hero');
+      await info.attach('portrait-first-screen', { body: await page.screenshot(), contentType: 'image/png' });
+      const pads = (await hero.locator('[data-pad]').first().boundingBox())!;
+      const play = (await hero.locator('[data-start-link="web"]').boundingBox())!;
+      expect(pads.y + pads.height).toBeLessThan(play.y);
+      await expect(hero.getByRole('heading', { level: 2, name: l.locale === 'ko' ? '앱으로 연주하기' : 'Prefer the app?' })).toBeVisible();
+      await expect(hero.getByText(l.locale === 'ko' ? '불빛 미리 보기 · 소리는 나지 않아요' : 'Light preview · no sound', { exact: true })).toBeVisible();
+      const colors = await hero.locator('[data-pad]').evaluateAll(pads => [...new Set(pads.map(pad => getComputedStyle(pad).backgroundColor))]);
+      expect(colors).toEqual(expect.arrayContaining(['rgb(54, 105, 253)', 'rgb(92, 209, 0)', 'rgb(244, 223, 11)', 'rgb(237, 53, 62)']));
+      const controls = heroControls(page);
+      await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+      await controls.play.focus();
+      for (const control of [controls.play, controls.googlePlay, controls.appStore, controls.guide]) {
+        await expect(control).toBeFocused();
+        await expect(control).toHaveCSS('outline-style', 'solid');
+        await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+      }
+    });
+  });
+}
+
+test('the portrait composition stops at 640 CSS pixels and leaves landscape unchanged', async ({ page }, info) => {
+  for (const size of [{ width: 639, height: 900, phone: true }, { width: 640, height: 900, phone: false }, { width: 568, height: 320, phone: false }]) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await page.goto('/en');
+    // Ask for the exact available width even when a native scrollbar consumes part of the viewport.
+    const gutter = await page.evaluate(() => innerWidth - document.documentElement.clientWidth);
+    if (gutter) await page.setViewportSize({ width: size.width + gutter, height: size.height });
+    expect(await page.evaluate(() => document.documentElement.clientWidth)).toBe(size.width);
+    const hero = page.locator('#hero');
+    if (size.phone) {
+      await expect(hero.locator('.hero-install h2')).toBeVisible();
+      await expect(hero.locator('.hero-badge')).toBeHidden();
+    } else {
+      await expect(hero.locator('.hero-install h2')).toBeHidden();
+      await expect(hero.locator('.hero-badge')).toBeVisible();
+    }
+    await info.attach(`boundary-${size.width}x${size.height}`, { body: await page.screenshot(), contentType: 'image/png' });
+  }
 });

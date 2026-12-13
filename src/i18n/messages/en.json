@@ -24,7 +24,17 @@
     "description": "Phone, tablet, or browser — play like a Launchpad anywhere. Follow LED guides, create with UniPacks, and share with the world.",
     "playOnWeb": "Play on Web",
     "guide": "New here? Read the getting-started guide",
-    "tryPads": "Tap the pads"
+    "tryPads": "Tap the pads",
+    "phone": {
+      "headline1": "Your rhythm.",
+      "headline2": "Your Launchpad.",
+      "description": "Choose a pack. Tap the pads. Play.",
+      "preview": "Light preview · no sound",
+      "play": "Open web player",
+      "next": "No app needed · choose a pack next",
+      "install": "Prefer the app?",
+      "guide": "New here? Get started"
+    }
   },
   "stores": {
     "android": "Android",

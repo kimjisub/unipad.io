@@ -424,3 +424,40 @@ test.describe('the scroll-to-top button', () => {
     });
   }
 });
+
+for (const locale of ['ko', 'en']) {
+  for (const width of [320, 390]) {
+    largeText(`portrait home actions stay reachable at ${width}px with 200% browser text in ${locale}`, async ({ page, browserName }, info) => {
+      test.skip(browserName === 'webkit', 'WebKit exposes no browser default-font preference; the root-font checks remain supplemental.');
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+      await useLargeText(page);
+      await page.goto(`/${locale}`);
+      await expect(page.locator('html')).toHaveCSS('font-size', '32px');
+      const hero = page.locator('#hero');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      const clipped = await hero.locator('h1, h2, p, a').evaluateAll(elements => elements.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent));
+      expect(clipped).toEqual([]);
+      await info.attach('portrait-large-first-screen', { body: await page.screenshot(), contentType: 'image/png' });
+      for (const [index, control] of (await hero.locator('a').all()).entries()) {
+        // scrollIntoViewIfNeeded leaves a link that overhangs the bottom edge by under a pixel where it is.
+        await control.evaluate(link => link.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await waitForButtonAtRest(page);
+        expect(await reachable(control)).toEqual({ inside: true, pressable: true });
+        // An element capture taller than the viewport resets Chromium's native font size.
+        // Capture each action in the unchanged viewport so the evidence keeps the tested size.
+        await info.attach(`portrait-large-action-${index}`, { body: await page.screenshot(), contentType: 'image/png' });
+        await expect(page.locator('html')).toHaveCSS('font-size', '32px');
+        const covered = await page.evaluate(selector => {
+          const button = document.querySelector(selector);
+          if (!button) return [];
+          const box = button.getBoundingClientRect();
+          return [...document.querySelectorAll<HTMLElement>('#hero h1, #hero h2, #hero p, #hero a, #hero li')].filter(link => {
+            const other = link.getBoundingClientRect();
+            return box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom;
+          }).map(link => link.innerText);
+        }, scrollButtonSelector);
+        expect(covered, 'the scroll-to-top button leaves hero text and actions clear').toEqual([]);
+      }
+    });
+  }
+}
