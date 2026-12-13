@@ -63,48 +63,67 @@ test('a reading cut off by the time limit keeps where it stood, and a later tear
 });
 
 /** A VoiceOver stand-in: what each read of the item returns, in order, and every call made. */
-function voiceOver(itemReads, { phrase = 'LED button, group', moveFails = false } = {}) {
+function voiceOver(itemReads, { phrase = 'LED button, group', moveFails = false, readMs = 700 } = {}) {
   const calls = [];
+  let time = 0;
   return {
     calls,
+    now: () => time,
     reads: {
-      async move() { calls.push('move'); if (moveFails) throw new Error('VoiceOver not running'); },
+      async move() { calls.push('move'); time += 150; if (moveFails) throw new Error('VoiceOver not running'); },
       async readItem() {
         calls.push('item');
+        time += readMs;
         const next = itemReads.shift();
         if (next instanceof Error) throw next;
         return next ?? '';
       },
       async readPhrase() { calls.push('phrase'); return phrase; },
-      async wait(ms) { calls.push(`wait ${ms}`); },
+      async wait(ms) { calls.push(`wait ${ms}`); time += ms; },
     },
   };
 }
 
+const itemReads = calls => calls.filter(call => call === 'item').length;
+
 test('a step with text reads the item and the last phrase once each after the move', async () => {
-  const { calls, reads } = voiceOver(['  LED   button, group ']);
-  assert.deepEqual(await readerStep(reads), { item: 'LED button, group', phrase: 'LED button, group', calls: 3 });
+  const { calls, reads, now } = voiceOver(['  LED   button, group ']);
+  assert.deepEqual(await readerStep(reads, { now }), { item: 'LED button, group', phrase: 'LED button, group', calls: 3 });
   assert.equal(calls[0], 'move');
   assert.deepEqual(calls.filter(call => call === 'item' || call === 'phrase').sort(), ['item', 'phrase']);
 });
 
-test('an item still filling in is read again until it has text', async () => {
-  const { calls, reads } = voiceOver(['', 'missing value', 'Trace button, group']);
-  assert.deepEqual(await readerStep(reads, { itemReads: 3 }), { item: 'Trace button, group', phrase: 'LED button, group', calls: 5 });
-  assert.equal(calls.filter(call => call === 'item').length, 3);
+test('an item still filling in is read again until it has text, as late as the third read', async () => {
+  const { calls, reads, now } = voiceOver(['', 'missing value', 'Trace button, group']);
+  assert.deepEqual(await readerStep(reads, { now }), { item: 'Trace button, group', phrase: 'LED button, group', calls: 5 });
+  assert.equal(itemReads(calls), 3);
 });
 
-test('an item with no text is read three times in all, not ten, and its step still says what VoiceOver spoke', async () => {
-  const { calls, reads } = voiceOver(Array(10).fill(''), { phrase: 'Play mode: Auto toggle button' });
-  assert.deepEqual(await readerStep(reads), { item: '', phrase: 'Play mode: Auto toggle button', calls: 5 });
-  assert.equal(calls.filter(call => call === 'item').length, 3);
+test('an item with no text is read until three reads over 2.5 s, not ten, and its step still says what VoiceOver spoke', async () => {
+  // About 0.7 s a read, as on the hosted Mac: the third read ends 2.2 s after the move, so a fourth is taken.
+  const { calls, reads, now } = voiceOver(Array(10).fill(''), { phrase: 'Play mode: Auto toggle button' });
+  assert.deepEqual(await readerStep(reads, { now }), { item: '', phrase: 'Play mode: Auto toggle button', calls: 6 });
+  assert.equal(itemReads(calls), 4);
   assert.equal(calls.filter(call => call === 'phrase').length, 1);
 });
 
+test('fast empty reads go on until 2.5 s have passed, and slow ones stop at three', async () => {
+  const fast = voiceOver(Array(10).fill(''), { readMs: 100 });
+  await readerStep(fast.reads, { now: fast.now });
+  // 150 ms move, then reads of 100 ms with 50 ms between them: the 17th would end past 2.5 s, but ten is the most.
+  assert.equal(itemReads(fast.calls), 10);
+  const moderate = voiceOver(Array(10).fill(''), { readMs: 300 });
+  await readerStep(moderate.reads, { now: moderate.now });
+  assert.equal(itemReads(moderate.calls), 8);
+  const slow = voiceOver(Array(10).fill(''), { readMs: 1500 });
+  await readerStep(slow.reads, { now: slow.now });
+  assert.equal(itemReads(slow.calls), 3);
+});
+
 test('a failed read counts as an empty one, and a failed move stops the step', async () => {
-  const { reads } = voiceOver([new Error('Connection is invalid. (-609)'), 'Rec button, group']);
-  assert.equal((await readerStep(reads)).item, 'Rec button, group');
+  const { reads, now } = voiceOver([new Error('Connection is invalid. (-609)'), 'Rec button, group']);
+  assert.equal((await readerStep(reads, { now })).item, 'Rec button, group');
   const stopped = voiceOver(['Rec button, group'], { moveFails: true });
-  await assert.rejects(readerStep(stopped.reads), /VoiceOver not running/);
+  await assert.rejects(readerStep(stopped.reads, { now: stopped.now }), /VoiceOver not running/);
   assert.deepEqual(stopped.calls, ['move']);
 });

@@ -136,14 +136,17 @@ export interface StepReads {
 
 /**
  * One reader step as Guidepup takes it (the move, then the item under the cursor and, 50 ms later,
- * VoiceOver's last phrase, read side by side), except for how often an empty item is read again.
+ * VoiceOver's last phrase, read side by side), except for how long an empty item is read again.
  * Guidepup reads it ten times. Firefox gives the play mode toggles no item text at all, and on the
  * hosted Mac each of those reads took about 0.7 s: three empty items each way made the five states'
- * walks take 206 of the test's 300 s. Items with text took at most 1.3 s a step there, so two reads at
- * the most; an empty item is read `itemReads` times in all. A failed read counts as an empty one, as in Guidepup.
+ * walks take 206 of the test's 300 s. Leaving a toggle, the next item's text came on the second or
+ * third read, within 1.8 s of the move. So an empty item is read again until it has text, or until it
+ * has been read `minReads` times over at least `minMs`, and never more than Guidepup's ten times.
+ * A failed read counts as an empty one, as in Guidepup.
  */
-export async function readerStep(reads: StepReads, { itemReads = 3, gapMs = 50 } = {}) {
+export async function readerStep(reads: StepReads, { minReads = 3, minMs = 2500, maxReads = 10, gapMs = 50, now = Date.now } = {}) {
   await reads.move();
+  const moved = now();
   let calls = 1;
   const read = async (from: () => Promise<string>) => {
     calls++;
@@ -152,7 +155,7 @@ export async function readerStep(reads: StepReads, { itemReads = 3, gapMs = 50 }
   const item = async () => {
     for (let attempt = 1; ; attempt++) {
       const text = await read(reads.readItem);
-      if (text || attempt >= itemReads) return text;
+      if (text || attempt >= maxReads || (attempt >= minReads && now() - moved >= minMs)) return text;
       await reads.wait(gapMs);
     }
   };
