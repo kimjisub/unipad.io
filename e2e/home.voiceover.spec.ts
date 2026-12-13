@@ -1,10 +1,11 @@
-import { voiceOverTest, type VoiceOverPlaywright } from '@guidepup/playwright';
+import type { VoiceOverPlaywright } from '@guidepup/playwright';
 import { test as plainTest, type Page, type BrowserContext, type TestInfo } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { expect, installationResponse, stateTimeout } from './browser';
 import { applicationIds, attachReaderObservation, enterReaderPage, pageEntryDriver, ReaderEntryError, recordReaderEntry } from './voiceover-entry';
 import { capturePageProbe } from './voiceover-probe-process';
+import { voiceOverTest } from './voiceover-test';
 import en from '../src/i18n/messages/en.json';
 import ko from '../src/i18n/messages/ko.json';
 
@@ -84,7 +85,7 @@ async function readHome(page: Page, context: BrowserContext, baseURL: string | u
         else await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
         await expect(link).toBeFocused();
         await expect(link).toHaveAccessibleName(new RegExp(target.name));
-        const item = dry ? await focusedName(page) : await capturePageProbe(stateTimeout);
+        const item = dry ? await focusedName(page) : (await capturePageProbe(stateTimeout)).item;
         observations.push({ ...target, item, spoken: speech?.phrases ?? [] });
         if (speech) await expect.poll(() => speech.phrases.join('\n'), { timeout: stateTimeout }).toContain(target.name);
         expect(item).toContain(target.name);

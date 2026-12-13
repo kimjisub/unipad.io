@@ -1,6 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
-const report = JSON.parse(readFileSync(process.argv[2] ?? 'test-results/results.json', 'utf8'));
+const reportPath = process.argv[2] ?? 'test-results/results.json';
+const report = JSON.parse(readFileSync(reportPath, 'utf8'));
 const counts = { firstPass: 0, retryPass: 0, failed: 0, incomplete: 0 };
 // Runner preparation is reported under its own name and never counted as a measured test.
 const preparation = { passed: 0, failed: 0 };
@@ -16,6 +18,17 @@ function attachment(result, name) {
 
 const ms = value => value === undefined ? '?' : `${value} ms`;
 const lastItem = entry => JSON.stringify(entry?.observations?.at(-1)?.item ?? '');
+// The cursor capture's steps: each one's end, or where it was still running when it was cut.
+const captureSteps = steps => (steps ?? []).filter(s => s.phase === 'end' || !steps.some(e => e.step === s.step && e.phase === 'end'))
+  .map(s => `${s.step} ${s.phase === 'end' ? `done at ${ms(s.ms)}` : `still running from ${ms(s.ms)}`}`).join(', ');
+const sessionEvent = event => !event ? 'unrecorded'
+  : `${event.action} ${ms(event.ms)}${event.running === undefined ? '' : event.running ? ' (running)' : ' (not running)'}${event.error ? ` failed: ${event.error}` : ''}`;
+const entryLine = entry => {
+  if (!entry) return 'unrecorded';
+  const last = entry.observations?.at(-1);
+  const steps = entry.failedSteps ?? last?.steps;
+  return `${ms(entry.elapsedMs)} (prepare ${ms(entry.prepareMs)})${steps ? `; capture ${captureSteps(steps) || 'no step reached'}` : ''}`;
+};
 
 function collect(suites) {
   for (const suite of suites) {
@@ -42,7 +55,7 @@ for (const { spec, test } of prepared) {
       + `browser ${record?.browserVersion ?? '?'} ready ${ms(record?.workerStartToPageReadyMs)} after the worker started; `
       + `VoiceOver start ${starts.map(s => ms(s.ms) + (s.error ? ' failed' : '')).join(', ') || 'not reached'}; `
       + `entry ${entries.map(e => `${ms(e.elapsedMs)} (prepare ${ms(e.prepareMs)}) ${e.status} reading ${lastItem(e)}`).join(', ') || 'not reached'}; `
-      + `stop ${ms(prep?.stop?.ms)}${prep?.stop?.error ? ' failed' : ''}; errors: ${(result.errors ?? []).map(e => e.message).join('; ')}`);
+      + `VoiceOver kept running for this worker's measured tests; errors: ${(result.errors ?? []).map(e => e.message).join('; ')}`);
   }
 }
 
@@ -56,8 +69,9 @@ for (const { spec, test } of measured) {
   for (const result of results) {
     const attempt = attachment(result, 'reader-observation');
     const entry = attachment(result, 'reader-entry');
+    const session = attachment(result, 'reader-session');
     console.log(`${test.projectName}: ${spec.title}; attempt ${result.retry + 1}; ${result.status}; ${result.duration} ms; worker ${result.workerIndex}; `
-      + `entry: ${entry ? `${ms(entry.elapsedMs)} (prepare ${ms(entry.prepareMs)})` : 'unrecorded'}; observed phase: ${attempt?.phase ?? 'unrecorded'}; errors: ${(result.errors ?? []).map(e => e.message).join('; ')}`);
+      + `reader: ${sessionEvent(session?.event)}; entry: ${entryLine(entry)}; observed phase: ${attempt?.phase ?? 'unrecorded'}; errors: ${(result.errors ?? []).map(e => e.message).join('; ')}`);
   }
 }
 
@@ -75,6 +89,17 @@ for (const project of new Set(measured.map(({ test }) => test.projectName))) {
   console.log(`${project}: first measured test (${first.spec.title}) started ${gap} ms after runner preparation ended, ${sameWorker ? 'in the same' : 'NOT in the same'} worker and browser.`);
   if (!sameWorker || gap < 0) problems.push(`${project}: runner preparation did not precede the first measured test in its browser`);
 }
+
+// Each worker's VoiceOver from its first start to its stop, written when the worker ended.
+const folder = dirname(reportPath);
+const sessionFiles = [folder, ...readdirSync(folder).map(name => join(folder, name)).filter(path => statSync(path).isDirectory())]
+  .flatMap(dir => readdirSync(dir).filter(name => /^voiceover-session-.*\.json$/.test(name)).map(name => join(dir, name)));
+for (const file of sessionFiles.sort()) {
+  const record = JSON.parse(readFileSync(file, 'utf8'));
+  console.log(`${record.project}: worker ${record.workerIndex} VoiceOver: ${record.events.map(e => `${sessionEvent(e)} at ${ms(e.atMs)}`).join(', ') || 'never started'}`);
+}
+// A failure outside every test, such as a worker's VoiceOver that did not stop, under its own name.
+for (const error of report.errors ?? []) console.log(`Outside any test (worker setup or teardown): ${error.message}`);
 
 console.log(`Runner preparation: passed ${preparation.passed}; failed ${preparation.failed}.`);
 console.log(`VoiceOver: first-attempt passes ${counts.firstPass}; retry passes ${counts.retryPass}; failed ${counts.failed}; incomplete ${counts.incomplete}.`);

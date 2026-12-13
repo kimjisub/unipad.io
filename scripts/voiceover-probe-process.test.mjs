@@ -12,7 +12,7 @@ import { withReaderTestProcesses } from './voiceover-test-processes.mjs';
 // Copy these references before enabling timer mocks.
 const realSetTimeout = timers.setTimeout;
 const realClearTimeout = timers.clearTimeout;
-import { runProbeProcess } from '../e2e/voiceover-probe-process.ts';
+import { parseProbeOutput, runProbeProcess } from '../e2e/voiceover-probe-process.ts';
 import { enterReaderPage, pageEntryDriver } from '../e2e/voiceover-entry.ts';
 
 const require = createRequire(import.meta.url);
@@ -84,8 +84,14 @@ test('readiness rejects a missing marker at the unchanged preparation deadline',
   }
 });
 
+// Where a stalled capture was cut: the step it had begun and not ended.
+const cutStep = { command: 'keys', item: 'item', crash: 'keys' };
+
 for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
-  test(`the pinned capture queue ${fault === 'none' ? 'completes one move' : `terminates a stalled ${fault} and its subprocess`}`, { skip: process.platform === 'win32' }, async t => {
+  const title = fault === 'none' ? 'completes one move'
+    : fault === 'speech' ? 'reads the cursor without waiting for a stalled speech read'
+      : `terminates a stalled ${fault} and its subprocess`;
+  test(`the pinned capture queue ${title}`, { skip: process.platform === 'win32' }, async t => {
     const folder = mkdtempSync(join(tmpdir(), 'reader-capture-'));
     try {
       await withReaderTestProcesses(t, async () => {
@@ -111,6 +117,7 @@ for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
             return 'Unique page probe button';
           };
           require(${JSON.stringify(join(lib, 'macOS/VoiceOver/lastSpokenPhrase.js'))}).lastSpokenPhrase = async () => {
+            appendFileSync(${JSON.stringify(events)}, 'speech\\n');
             if (fault === 'speech') await stalled();
             return 'Probe';
           };
@@ -121,13 +128,21 @@ for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
           locator: () => ({ focus: async () => {} }),
         }, { navigateToWebContent: async () => {} }, 'chromium', async () => {}, async remaining => {
           const output = await runProbeProcess(['--require', preload, worker, String(remaining)], remaining);
-          return JSON.parse(output).item;
+          return parseProbeOutput(output);
         });
-        // The real successful capture also collects speech; give it the unchanged entry budget.
-        if (fault === 'none') {
+        // Only the cursor text decides entry: a speech read that never answers is never waited for.
+        if (fault === 'none' || fault === 'speech') {
           await driver.prepare();
+          const started = performance.now();
           await driver.move(15_000);
+          const took = Math.round(performance.now() - started);
           assert.equal(await driver.read(), 'Unique page probe button');
+          const steps = driver.steps();
+          assert.deepEqual(steps.map(s => `${s.step}:${s.phase}`), ['load:end', 'keys:begin', 'keys:end', 'item:begin', 'item:end']);
+          assert.equal(steps.at(-1).reads, 1);
+          assert.ok(steps.every(s => Number.isInteger(s.ms) && s.ms >= 0));
+          assert.ok(!existsSync(pid), 'no stalled native read was reached');
+          t.diagnostic(`${fault}: cursor read in ${took} ms; steps ${JSON.stringify(steps)}`);
           await driver.cleanup();
         } else {
           const boundary = reachedBoundary(pid);
@@ -146,6 +161,10 @@ for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
             assert.equal(error.name, 'ReaderEntryError');
             assert.match(error.record.error, fault === 'crash' ? /Reader capture exited 1/ : /Reader cursor capture exceeded 1500 ms/);
             assert.equal(error.record.status, 'failed');
+            // The record names the step that was running when the capture was cut or crashed.
+            const steps = error.record.failedSteps.map(s => `${s.step}:${s.phase}`);
+            assert.equal(steps.at(-1), `${cutStep[fault]}:begin`, JSON.stringify(steps));
+            assert.ok(!steps.includes(`${cutStep[fault]}:end`));
             return true;
           });
           // Observe secondary assertion failures even when an earlier assertion wins.
@@ -182,8 +201,15 @@ for (const fault of ['none', 'command', 'item', 'speech', 'crash']) {
           assert.ok(query.status === 1 ? status === '' : status.startsWith('Z'), `native subprocess remains alive: ${status}`);
         }
         assert.equal(cleaned, true);
-        assert.equal(readFileSync(events, 'utf8'), 'move\n', 'exactly one command, no queued retry after cleanup');
+        // Exactly one command, no queued retry after cleanup, and no spoken-phrase read at all.
+        assert.equal(readFileSync(events, 'utf8'), 'move\n', 'exactly one command and no speech read');
       });
     } finally { rmSync(folder, { recursive: true }); }
   });
 }
+
+test('capture output keeps its step lines and ignores a line cut off by the deadline', () => {
+  const output = '{"step":"load","phase":"end","ms":40,"processMs":30}\n{"step":"keys","phase":"begin","ms":40}\n{"step":"keys","pha';
+  assert.deepEqual(parseProbeOutput(output), { steps: [{ step: 'load', phase: 'end', ms: 40, processMs: 30 }, { step: 'keys', phase: 'begin', ms: 40 }], item: undefined });
+  assert.equal(parseProbeOutput('{"step":"item","phase":"end","ms":9}\n{"item":"Reader entry 1 button"}\n').item, 'Reader entry 1 button');
+});

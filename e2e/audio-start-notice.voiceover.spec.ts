@@ -1,4 +1,4 @@
-import { voiceOverTest, type VoiceOverPlaywright } from '@guidepup/playwright';
+import type { VoiceOverPlaywright } from '@guidepup/playwright';
 import { test as plainTest, type Page, type TestInfo } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
@@ -7,6 +7,7 @@ import { expect, expectPads, installBrowserProbe, stateTimeout } from './browser
 import { openBasicWith } from './basic-pack';
 import { freezeClock, installAudioGate, notice, noticeAnnouncements, recordNoticeAnnouncements } from './audio-gate';
 import { enterReaderPage, pageEntryDriver, ReaderEntryError, recordReaderEntry, attachReaderObservation } from './voiceover-entry';
+import { voiceOverTest } from './voiceover-test';
 import en from '../src/i18n/messages/en.json';
 import ko from '../src/i18n/messages/ko.json';
 

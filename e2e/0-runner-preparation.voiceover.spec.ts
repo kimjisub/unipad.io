@@ -1,10 +1,9 @@
-import { voiceOver as guidepupVoiceOver } from '@guidepup/guidepup';
 import type { VoiceOverPlaywright } from '@guidepup/playwright';
-import { navigateVoiceOverToWebContent } from '@guidepup/playwright/lib/navigateVoiceOverToWebContent';
-import { test } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { stateTimeout } from './browser';
 import { applicationIds, enterReaderPage, pageEntryDriver, prepareReader, ReaderPreparationError, type PreparationRecord } from './voiceover-entry';
+import type { SessionEvent } from './voiceover-session';
+import { bindVoiceOver, idleReaderTest, voiceOverTest } from './voiceover-test';
 
 /**
  * Runner preparation, before any measured VoiceOver test. A fresh hosted Mac pays for VoiceOver's
@@ -12,7 +11,8 @@ import { applicationIds, enterReaderPage, pageEntryDriver, prepareReader, Reader
  * the same worker and browser the first measured test then uses (the file name keeps it first: with
  * one worker Playwright runs files in alphabetical order, and the workflow summary checks it did).
  * It opens no app page and checks nothing of the app. A failure here is reported under its own name,
- * as runner preparation, and does not change any measured test's result.
+ * as runner preparation, and does not change any measured test's result. The VoiceOver it starts is
+ * the worker's own (`./voiceover-session.ts`): it keeps running for the measured tests that follow.
  *
  * Its own limit, as it waits until the runner is ready: 60 s. A new VoiceOver start or entry
  * begins only within it, and each entry keeps the measured tests' 15 s entry limit (cut to what is
@@ -22,40 +22,37 @@ import { applicationIds, enterReaderPage, pageEntryDriver, prepareReader, Reader
  */
 const dry = process.env.VOICEOVER_DRY === '1';
 const preparationWorkMs = 60_000;
+const test = dry ? idleReaderTest : voiceOverTest;
 
 test.describe.configure({ retries: 0, timeout: 90_000 });
 
-test('runner preparation: VoiceOver and this browser read a blank page', { tag: '@runner-preparation' }, async ({ page, browser, browserName }, info) => {
+test('runner preparation: VoiceOver and this browser read a blank page', { tag: '@runner-preparation' }, async ({ page, browser, browserName, readerSession }, info) => {
   // The first test of a new worker: this includes the browser's launch.
   const workerStartToPageReadyMs = Math.round(Date.now() - performance.timeOrigin);
   await page.goto('about:blank');
   await page.setContent('<title>Runner preparation</title><main><h1>Runner preparation</h1></main>');
   const browserKey = browserName as keyof typeof applicationIds;
-  const voiceOver = guidepupVoiceOver as VoiceOverPlaywright;
-  const record: { browser: string; browserVersion: string; dryRun: boolean; workerIndex: number; workerStartToPageReadyMs: number; preparation?: PreparationRecord } = {
+  const record: { browser: string; browserVersion: string; dryRun: boolean; workerIndex: number; workerStartToPageReadyMs: number; preparation?: PreparationRecord; session?: SessionEvent[] } = {
     browser: browserName, browserVersion: browser.version(), dryRun: dry, workerIndex: info.workerIndex, workerStartToPageReadyMs,
   };
   try {
     record.preparation = await prepareReader({
       workMs: preparationWorkMs,
       entryTimeout: stateTimeout,
-      // As voiceOverTest's fixture starts it for each measured test.
-      start: async () => {
-        if (dry) return;
-        voiceOver.navigateToWebContent = ({ capture } = {}) => navigateVoiceOverToWebContent({ voiceOver, page, applicationId: applicationIds[browserKey], capture });
-        await voiceOver.start({ capture: 'initial' });
-      },
-      stop: async () => { if (!dry) await voiceOver.stop(); },
+      // The worker's VoiceOver, which the measured tests then use as it is.
+      start: async () => { await readerSession.open(); },
       enter: timeout => enterReaderPage(dry
         // Without a screen reader: the same probe, focus and cleanup, read from the focused element.
         ? pageEntryDriver(page, { perform: async () => {}, navigateToWebContent: async () => {} } as unknown as VoiceOverPlaywright, browserKey, async () => {},
           () => page.evaluate(() => `${document.activeElement?.textContent ?? ''} button`))
-        : pageEntryDriver(page, voiceOver, browserKey), { timeout }),
+        // Bound to this page as each measured test's `voiceOver` fixture binds it.
+        : pageEntryDriver(page, bindVoiceOver(page, browserKey), browserKey), { timeout }),
     });
   } catch (error) {
     if (error instanceof ReaderPreparationError) record.preparation = error.record;
     throw error;
   } finally {
+    record.session = readerSession.events;
     const body = JSON.stringify(record, null, 2);
     await writeFile(info.outputPath(`runner-preparation-${browserName}.json`), body);
     await info.attach('runner-preparation', { body, contentType: 'application/json' });

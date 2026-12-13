@@ -12,6 +12,8 @@ on:
       - 'e2e/*.voiceover.spec.ts'
       - 'e2e/voiceover-entry.ts'
       - 'e2e/voiceover-probe*'
+      - 'e2e/voiceover-session*'
+      - 'e2e/voiceover-test.ts'
       - 'scripts/voiceover-summary.mjs'
       - 'scripts/voiceover-isolation*'
       - 'scripts/build-source.mjs'
@@ -58,6 +60,9 @@ jobs:
       NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: '000000000000'
       NEXT_PUBLIC_FIREBASE_APP_ID: '1:000000000000:web:fake-ci-placeholder'
       NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: 'G-FAKE-CI'
+      # Guidepup's own timed lines for starting and quitting VoiceOver only (each test's commands are
+      # not logged): when a start or stop fails, which of its steps took the time.
+      GUIDEPUP_START_STOP_LOG: 'guidepup:VoiceOver,guidepup:start,guidepup:terminate,guidepup:quit,guidepup:isRunning'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,6 +87,7 @@ jobs:
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: voiceover-isolated/results.json
           PLAYWRIGHT_HTML_OUTPUT_DIR: voiceover-isolated/report
+          DEBUG: ${{ env.GUIDEPUP_START_STOP_LOG }}
         run: |
           status=0
           pnpm exec playwright test --config playwright.voiceover.config.ts --project=webkit --grep 'runner preparation|a refusal repeated at once.*en-US' --retries=0 --output=voiceover-isolated/output || status=$?
@@ -90,6 +96,8 @@ jobs:
       - name: Read the audio start notice with VoiceOver
         id: voiceover
         if: success() || (failure() && steps.isolated.outcome == 'failure')
+        env:
+          DEBUG: ${{ env.GUIDEPUP_START_STOP_LOG }}
         run: pnpm exec playwright test --config playwright.voiceover.config.ts --project=${{ matrix.browser }}
       - name: Report every attempt and reject retry-only passes
         shell: bash

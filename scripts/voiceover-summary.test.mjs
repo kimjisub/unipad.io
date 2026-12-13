@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
 const body = value => Buffer.from(JSON.stringify(value)).toString('base64');
@@ -15,20 +15,28 @@ function preparation(status = 'passed', { workerIndex = 0, startTime = at(0) } =
     attachments: [{ name: 'runner-preparation', body: body({ browserVersion: '26.6', workerStartToPageReadyMs: 2100, preparation: {
       status: status === 'passed' ? 'ready' : 'failed', voiceOverStarts: [{ ms: 14800, error: 'Error: VoiceOver could not be started' }, { ms: 3100 }],
       entries: [{ status: status === 'passed' ? 'entered' : 'failed', elapsedMs: 6200, prepareMs: 3400, observations: [{ elapsedMs: 6200, item: status === 'passed' ? 'Reader entry 1a2b3c4d button' : 'Runner preparation web content' }] }],
-      stop: { ms: 900 },
     } }) }],
   }] }] };
 }
 
-function summarize(attempts, { prepared = [preparation()], measuredWorker = 0 } = {}) {
+const entered = { elapsedMs: 4100, prepareMs: 400, observations: [{ elapsedMs: 4100, item: 'Reader entry 1a2b3c4d button', steps: [
+  { step: 'load', phase: 'end', ms: 60, processMs: 40 }, { step: 'keys', phase: 'begin', ms: 60 }, { step: 'keys', phase: 'end', ms: 410 },
+  { step: 'item', phase: 'begin', ms: 410 }, { step: 'item', phase: 'end', ms: 600, reads: 1 },
+] }] };
+
+function summarize(attempts, { prepared = [preparation()], measuredWorker = 0, entry = entered, session = { action: 'reuse', atMs: 30000, ms: 40, running: true }, errors = [], files = {} } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'reader-summary-'));
   try {
-    const report = { errors: [], suites: [{ specs: [...prepared, { title: 'Notice', tags: [], tests: [{ projectName: 'webkit', results: attempts.map(([status, phase], retry) => ({
+    const report = { errors, suites: [{ specs: [...prepared, { title: 'Notice', tags: [], tests: [{ projectName: 'webkit', results: attempts.map(([status, phase], retry) => ({
       status, retry, duration: 12, workerIndex: measuredWorker + retry, startTime: at(10 + retry * 10),
-      attachments: [{ name: 'reader-observation', body: body({ phase }) }, { name: 'reader-entry', body: body({ elapsedMs: 4100, prepareMs: 400 }) }],
+      attachments: [{ name: 'reader-observation', body: body({ phase }) }, { name: 'reader-entry', body: body(entry) }, { name: 'reader-session', body: body({ event: session }) }],
     })) }] }] }] };
     const path = join(folder, 'results.json');
     writeFileSync(path, JSON.stringify(report));
+    for (const [name, value] of Object.entries(files)) {
+      mkdirSync(join(folder, dirname(name)), { recursive: true });
+      writeFileSync(join(folder, name), JSON.stringify(value));
+    }
     return spawnSync(process.execPath, ['scripts/voiceover-summary.mjs', path], { encoding: 'utf8' });
   } finally { rmSync(folder, { recursive: true }); }
 }
@@ -39,12 +47,12 @@ test('a normal first attempt exits zero', () => {
   assert.match(result.stdout, /first-attempt passes 1; retry passes 0; failed 0/);
   assert.match(result.stdout, /Runner preparation: passed 1; failed 0/);
   assert.match(result.stdout, /first measured test \(Notice\) started 6000 ms after runner preparation ended, in the same worker/);
-  assert.match(result.stdout, /attempt 1; passed; 12 ms; worker 0; entry: 4100 ms \(prepare 400 ms\)/);
+  assert.match(result.stdout, /attempt 1; passed; 12 ms; worker 0; reader: reuse 40 ms \(running\); entry: 4100 ms \(prepare 400 ms\); capture load done at 60 ms, keys done at 410 ms, item done at 600 ms/);
 });
 
 test('runner preparation records its VoiceOver starts, browser and entry apart from the measured tests', () => {
   const result = summarize([['passed', 'app-check']]);
-  assert.match(result.stdout, /webkit: runner preparation \(.*\); attempt 1; passed; 4000 ms; worker 0; browser 26.6 ready 2100 ms after the worker started; VoiceOver start 14800 ms failed, 3100 ms; entry 6200 ms \(prepare 3400 ms\) entered reading "Reader entry 1a2b3c4d button"; stop 900 ms/);
+  assert.match(result.stdout, /webkit: runner preparation \(.*\); attempt 1; passed; 4000 ms; worker 0; browser 26.6 ready 2100 ms after the worker started; VoiceOver start 14800 ms failed, 3100 ms; entry 6200 ms \(prepare 3400 ms\) entered reading "Reader entry 1a2b3c4d button"; VoiceOver kept running for this worker's measured tests/);
   assert.doesNotMatch(result.stdout, /webkit: Notice;.*runner/);
 });
 
@@ -117,4 +125,42 @@ test('workflow summary pipelines retain the failing summary exit code', async ()
     const step = workflow.split(`- name: ${name}\n`)[1].split('\n      - name:')[0];
     assert.match(step, /shell: bash/, 'explicit bash enables pipefail for tee');
   }
+});
+
+test('a start that failed is shown with every cause and as its own phase', () => {
+  const result = summarize([['failed', 'reader-start']], {
+    entry: null,
+    session: { action: 'start', atMs: 0, ms: 12087, error: 'Error: VoiceOver cannot be started <- Error: spawnSync /usr/bin/osascript ETIMEDOUT' },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /reader: start 12087 ms failed: Error: VoiceOver cannot be started <- Error: spawnSync \/usr\/bin\/osascript ETIMEDOUT; entry: unrecorded; observed phase: reader-start/);
+});
+
+test('a capture cut at its deadline names the step it was still running', () => {
+  const result = summarize([['failed', 'reader-entry']], { entry: { status: 'failed', elapsedMs: 17981, prepareMs: 2889, observations: [], error: 'Error: Reader cursor capture exceeded 13400 ms', failedSteps: [
+    { step: 'load', phase: 'end', ms: 70, processMs: 45 }, { step: 'keys', phase: 'begin', ms: 70 }, { step: 'keys', phase: 'end', ms: 520 }, { step: 'item', phase: 'begin', ms: 520 },
+  ] } });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /entry: 17981 ms \(prepare 2889 ms\); capture load done at 70 ms, keys done at 520 ms, item still running from 520 ms; observed phase: reader-entry/);
+});
+
+test("each worker's VoiceOver record and a failed stop outside every test are reported, and the stop fails the job", () => {
+  const stop = { action: 'stop', atMs: 410000, ms: 31000, running: true, error: 'ReaderSessionError: VoiceOver was still running after it was stopped' };
+  const result = summarize([['passed', 'app-check']], {
+    errors: [{ message: 'ReaderSessionError: VoiceOver was still running after it was stopped' }],
+    files: { 'output/voiceover-session-webkit-worker0.json': { project: 'webkit', workerIndex: 0, events: [{ action: 'start', atMs: 10, ms: 3100 }, { action: 'reuse', atMs: 30000, ms: 40, running: true }, stop] } },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /webkit: worker 0 VoiceOver: start 3100 ms at 10 ms, reuse 40 ms \(running\) at 30000 ms, stop 31000 ms \(running\) failed: ReaderSessionError: VoiceOver was still running after it was stopped at 410000 ms/);
+  assert.match(result.stdout, /Outside any test \(worker setup or teardown\): ReaderSessionError: VoiceOver was still running/);
+  // The measured test keeps its own first-attempt pass.
+  assert.match(result.stdout, /first-attempt passes 1; retry passes 0; failed 0/);
+});
+
+test('a confirmed stop leaves a passing job passing', () => {
+  const result = summarize([['passed', 'app-check']], {
+    files: { 'voiceover-session-webkit-worker0.json': { project: 'webkit', workerIndex: 0, events: [{ action: 'start', atMs: 10, ms: 3100 }, { action: 'stop', atMs: 90000, ms: 1200, running: false }] } },
+  });
+  assert.equal(result.status, 0, result.stdout);
+  assert.match(result.stdout, /webkit: worker 0 VoiceOver: start 3100 ms at 10 ms, stop 1200 ms \(not running\) at 90000 ms/);
 });
