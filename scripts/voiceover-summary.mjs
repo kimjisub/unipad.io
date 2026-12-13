@@ -49,13 +49,14 @@ for (const { spec, test } of prepared) {
   for (const result of results) {
     const record = attachment(result, 'runner-preparation');
     const prep = record?.preparation;
+    const prepStop = record?.session?.at(-1)?.action === 'stop' ? record.session.at(-1) : undefined;
     const starts = prep?.voiceOverStarts ?? [];
     const entries = prep?.entries ?? [];
     console.log(`${test.projectName}: runner preparation (${spec.title}); attempt ${result.retry + 1}; ${result.status}; ${result.duration} ms; worker ${result.workerIndex}; `
       + `browser ${record?.browserVersion ?? '?'} ready ${ms(record?.workerStartToPageReadyMs)} after the worker started; `
       + `VoiceOver start ${starts.map(s => ms(s.ms) + (s.error ? ' failed' : '')).join(', ') || 'not reached'}; `
       + `entry ${entries.map(e => `${ms(e.elapsedMs)} (prepare ${ms(e.prepareMs)}) ${e.status} reading ${lastItem(e)}`).join(', ') || 'not reached'}; `
-      + `VoiceOver kept running for this worker's measured tests; errors: ${(result.errors ?? []).map(e => e.message).join('; ')}`);
+      + `${prepStop ? `VoiceOver ${sessionEvent(prepStop)} before the measured tests` : "VoiceOver kept running for this worker's measured tests"}; errors: ${(result.errors ?? []).map(e => e.message).join('; ')}`);
   }
 }
 
@@ -70,8 +71,11 @@ for (const { spec, test } of measured) {
     const attempt = attachment(result, 'reader-observation');
     const entry = attachment(result, 'reader-entry');
     const session = attachment(result, 'reader-session');
+    // Where each test quits its own reader: that quit, and a failed one as its own phase.
+    const stop = attachment(result, 'reader-session-stop')?.event;
+    const phase = stop?.error ? `reader-stop (after ${attempt?.phase ?? 'unrecorded'})` : attempt?.phase ?? 'unrecorded';
     console.log(`${test.projectName}: ${spec.title}; attempt ${result.retry + 1}; ${result.status}; ${result.duration} ms; worker ${result.workerIndex}; `
-      + `reader: ${sessionEvent(session?.event)}; entry: ${entryLine(entry)}; observed phase: ${attempt?.phase ?? 'unrecorded'}; errors: ${(result.errors ?? []).map(e => e.message).join('; ')}`);
+      + `reader: ${sessionEvent(session?.event)}${stop ? `, then ${sessionEvent(stop)}` : ''}; entry: ${entryLine(entry)}; observed phase: ${phase}; errors: ${(result.errors ?? []).map(e => e.message).join('; ')}`);
   }
 }
 

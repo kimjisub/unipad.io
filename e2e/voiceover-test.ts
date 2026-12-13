@@ -42,9 +42,15 @@ export function bindVoiceOver(page: Page, browser: keyof typeof applicationIds) 
 
 /**
  * In place of `@guidepup/playwright`'s `voiceOverTest`: the same `voiceOver`, but one VoiceOver per
- * worker (`./voiceover-session.ts` says why), each test's page bound to it as that fixture binds it.
+ * worker for Chromium and WebKit (`./voiceover-session.ts` says why), each test's page bound to it as
+ * that fixture binds it.
  */
 export const voiceOverTest = readerSessionTest(() => nativeVoiceOver).extend<{ voiceOver: VoiceOverPlaywright }>({
+  // Firefox keeps a new VoiceOver for each test. On hosted Macs, a VoiceOver kept running after a
+  // Firefox page had closed stopped answering the next test's cursor command or cursor read (7 of 9
+  // such tests in two runs, each held until the 15 s entry limit), while each test right after a new
+  // start entered at once. Chromium and WebKit tests read correctly with VoiceOver kept running.
+  readerRestartEachTest: async ({ browserName }, provide) => { await provide(browserName === 'firefox'); },
   voiceOver: async ({ page, browserName, readerStart }, provide) => {
     void readerStart;
     await provide(bindVoiceOver(page, browserName));

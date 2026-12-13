@@ -9,13 +9,13 @@ const body = value => Buffer.from(JSON.stringify(value)).toString('base64');
 const at = seconds => new Date(Date.UTC(2026, 11, 7, 0, 0, seconds)).toISOString();
 
 /** Runner preparation as the job runs it: first, in worker 0, before the measured test. */
-function preparation(status = 'passed', { workerIndex = 0, startTime = at(0) } = {}) {
+function preparation(status = 'passed', { workerIndex = 0, startTime = at(0), session } = {}) {
   return { title: 'runner preparation: VoiceOver and this browser read a blank page', tags: ['runner-preparation'], tests: [{ projectName: 'webkit', results: [{
     status, retry: 0, duration: 4000, workerIndex, startTime, errors: status === 'passed' ? [] : [{ message: 'Runner preparation: VoiceOver did not read a blank page in this browser' }],
     attachments: [{ name: 'runner-preparation', body: body({ browserVersion: '26.6', workerStartToPageReadyMs: 2100, preparation: {
       status: status === 'passed' ? 'ready' : 'failed', voiceOverStarts: [{ ms: 14800, error: 'Error: VoiceOver could not be started' }, { ms: 3100 }],
       entries: [{ status: status === 'passed' ? 'entered' : 'failed', elapsedMs: 6200, prepareMs: 3400, observations: [{ elapsedMs: 6200, item: status === 'passed' ? 'Reader entry 1a2b3c4d button' : 'Runner preparation web content' }] }],
-    } }) }],
+    }, session }) }],
   }] }] };
 }
 
@@ -163,4 +163,11 @@ test('a confirmed stop leaves a passing job passing', () => {
   });
   assert.equal(result.status, 0, result.stdout);
   assert.match(result.stdout, /webkit: worker 0 VoiceOver: start 3100 ms at 10 ms, stop 1200 ms \(not running\) at 90000 ms/);
+});
+
+test('preparation that quits its reader for per-test starts records that quit', () => {
+  const session = [{ action: 'start', atMs: 10, ms: 3100 }, { action: 'stop', atMs: 9000, ms: 700, running: false }];
+  const result = summarize([['passed', 'app-check']], { prepared: [preparation('passed', { session })] });
+  assert.equal(result.status, 0, result.stdout);
+  assert.match(result.stdout, /runner preparation .*; VoiceOver stop 700 ms \(not running\) before the measured tests; errors:/);
 });

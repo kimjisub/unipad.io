@@ -12,6 +12,12 @@
  * marker placed in that page, that the cursor is there (`enterReaderPage`). A VoiceOver found not
  * running between tests fails that test; it is never started again silently.
  *
+ * Firefox is the exception: there a VoiceOver kept running after a page closed stopped answering
+ * the next test's cursor commands, so each Firefox test starts its own and quits it before its page
+ * closes (`readerRestartEachTest` in `./voiceover-session-fixture.ts`). The start request takes about
+ * as long as Guidepup's 5 s limit on hosted Macs, so a start can still fail there; it fails as
+ * `reader-start` with its cause.
+ *
  * Nothing here imports the native driver, so the lifecycle can be checked without a screen reader.
  */
 

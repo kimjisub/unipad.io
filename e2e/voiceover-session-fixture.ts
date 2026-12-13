@@ -8,9 +8,13 @@ import { readerSession, type NativeReader, type ReaderSession, type SessionEvent
  * ends; a failed quit fails the run as a worker teardown error, apart from every test's own result.
  * `readerStart`: starts it for the worker's first test, or checks and clears it for a later one, and
  * attaches what it did as `reader-session`. A test that needs the reader depends on `readerStart`.
+ * `readerRestartEachTest`: quit the reader when each test ends instead (and confirm it quit), before
+ * the test's page closes, so the next test starts a new one. A failed quit is that test's own error,
+ * recorded as `reader-session-stop`.
  */
 export function readerSessionTest(createNative: () => NativeReader) {
-  return base.extend<{ readerStart: SessionEvent }, { readerSession: ReaderSession }>({
+  return base.extend<{ readerStart: SessionEvent; readerRestartEachTest: boolean }, { readerSession: ReaderSession }>({
+    readerRestartEachTest: [false, { option: true }],
     readerSession: [async ({}, provide, worker) => {
       const session = readerSession(createNative());
       try {
@@ -25,7 +29,7 @@ export function readerSessionTest(createNative: () => NativeReader) {
         if (failure) throw failure;
       }
     }, { scope: 'worker', timeout: 90_000 }],
-    readerStart: async ({ readerSession }, provide, info) => {
+    readerStart: async ({ readerSession, readerRestartEachTest }, provide, info) => {
       info.annotations.push({ type: 'reader-start-requested' });
       const earlier = readerSession.events.length;
       let event: SessionEvent | undefined;
@@ -39,6 +43,15 @@ export function readerSessionTest(createNative: () => NativeReader) {
       }
       info.annotations.push({ type: 'reader-started' });
       await provide(event);
+      if (!readerRestartEachTest) return;
+      try {
+        await readerSession.close();
+      } finally {
+        await info.attach('reader-session-stop', {
+          body: JSON.stringify({ workerIndex: info.workerIndex, event: readerSession.events.at(-1) }, null, 2),
+          contentType: 'application/json',
+        });
+      }
     },
   });
 }

@@ -3,59 +3,13 @@
 // worker in a file (READER_CONTRACT_STATE), as a real VoiceOver outlives the worker that started it.
 // No browser and no screen reader is started.
 import { expect } from '@playwright/test';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { attachReaderObservation, enterReaderPage, recordReaderEntry, type EntryDriver } from './voiceover-entry';
+import { attachReaderObservation } from './voiceover-entry';
 import { runProbeProcess } from './voiceover-probe-process';
-import type { NativeReader } from './voiceover-session';
+import { enter, fakeVoiceOver, load, pageProbe } from './voiceover-session-fake';
 import { readerSessionTest } from './voiceover-session-fixture';
-
-interface FakeState { running: boolean; starts: number; stops: number; resets: number; startFails: number[]; stopFails: number[] }
-const statePath = process.env.READER_CONTRACT_STATE!;
-const load = (): FakeState => JSON.parse(readFileSync(statePath, 'utf8'));
-const save = (state: FakeState) => writeFileSync(statePath, JSON.stringify(state));
-const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-
-const fakeVoiceOver: NativeReader = {
-  async start() {
-    const state = load();
-    state.starts++;
-    save(state);
-    await pause(20);
-    if (state.startFails.includes(state.starts)) {
-      // The shape of the hosted-runner failure: Guidepup's error, its attempt's error, the osascript timeout.
-      throw new Error('VoiceOver cannot be started', { cause: new Error('VoiceOver cannot be started', { cause: new Error('spawnSync /usr/bin/osascript ETIMEDOUT') }) });
-    }
-    // As Guidepup's start: it quits any VoiceOver left running, then starts its own.
-    save({ ...load(), running: true });
-  },
-  async stop() {
-    const state = load();
-    state.stops++;
-    save(state);
-    await pause(20);
-    if (state.stopFails.includes(state.stops)) throw new Error('VoiceOver did not quit');
-    save({ ...load(), running: false });
-  },
-  running: async () => load().running,
-  async reset() { const state = load(); state.resets++; save(state); },
-};
 
 const test = readerSessionTest(() => fakeVoiceOver);
 test.afterEach(async ({}, info) => { await attachReaderObservation(info, true); });
-
-const enter = (info: Parameters<typeof recordReaderEntry>[1], driver: EntryDriver, timeout = 1000) =>
-  recordReaderEntry(async () => {
-    const record = await enterReaderPage(driver, { timeout });
-    await info.attach('reader-entry', { body: JSON.stringify(record), contentType: 'application/json' });
-  }, info).catch(async (error: unknown) => {
-    const record = (error as { record?: unknown }).record;
-    if (record) await info.attach('reader-entry', { body: JSON.stringify(record), contentType: 'application/json' });
-    throw error;
-  });
-
-const pageProbe = (): EntryDriver => ({
-  prepare: async () => 'Page probe', focus: async () => {}, move: async () => {}, read: async () => 'Page probe button', cleanup: async () => {},
-});
 
 test('session: the first test starts the reader', async ({ readerStart }, info) => {
   expect(readerStart.action).toBe('start');
