@@ -22,7 +22,6 @@ export const StatsSection = () => {
 				index="01"
 				eyebrow={t('eyebrow')}
 				title={t('title')}
-				subtitle={t('subtitle')}
 				aside={
 					<span className="inline-flex shrink-0 items-center gap-2 self-start rounded-full md:max-w-[50%] border border-accent/35 bg-accent/10 px-4 py-2 text-sm font-semibold text-accent">
 						<Trophy className="h-4 w-4 shrink-0" aria-hidden />

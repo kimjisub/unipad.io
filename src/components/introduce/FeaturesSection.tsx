@@ -108,7 +108,7 @@ export const FeaturesSection = () => {
 
 	return (
 		<SectionContainer id="features">
-			<SectionHeader sectionId="features" index="02" eyebrow={t('eyebrow')} title={t('title')} subtitle={t('subtitle')} />
+			<SectionHeader sectionId="features" index="02" eyebrow={t('eyebrow')} title={t('title')} />
 
 			<div className="grid grid-cols-1 gap-4 md:grid-cols-6">
 				{features.map(({ key, icon: Icon, href, span, Demo }) => (
@@ -121,7 +121,6 @@ export const FeaturesSection = () => {
 							<Icon className="h-[1.125rem] w-[1.125rem] shrink-0 text-accent" aria-hidden />
 							<span className="min-w-0 [overflow-wrap:anywhere]">{t(`${key}.title`)}</span>
 						</h3>
-						<p className="mt-2.5 text-[0.9375rem] text-muted-foreground">{t(`${key}.description`)}</p>
 						<div className="mt-auto flex flex-wrap items-center justify-between gap-x-4 pt-5">
 							<span className="text-[0.8125rem] text-muted-foreground">{t(`${key}.tags`)}</span>
 							{href && (
