@@ -6,27 +6,43 @@
 
 @layer base {
   :root {
+    /* Each theme colour also as channels (`--x-rgb`), which the Tailwind colours and opacity
+       modifiers read: color-mix() is missing before Chrome 111, Safari 16.2 and Firefox 113. */
     --background: #161e2b;
+    --background-rgb: 22 30 43;
     --foreground: #ffffff;
+    --foreground-rgb: 255 255 255;
     --color-background: #161e2b;
 
     --card: #1e2a3a;
+    --card-rgb: 30 42 58;
     --card-foreground: #ffffff;
+    --card-foreground-rgb: 255 255 255;
 
     --primary: #ff8f00;
+    --primary-rgb: 255 143 0;
     --primary-foreground: #ffffff;
+    --primary-foreground-rgb: 255 255 255;
 
     --secondary: #00b8d4;
+    --secondary-rgb: 0 184 212;
     --secondary-foreground: #ffffff;
+    --secondary-foreground-rgb: 255 255 255;
 
     --muted: #414F66;
+    --muted-rgb: 65 79 102;
     --muted-foreground: #a6b4c9;
+    --muted-foreground-rgb: 166 180 201;
 
     --accent: #ff8f00;
+    --accent-rgb: 255 143 0;
     --accent-foreground: #1b1103;
+    --accent-foreground-rgb: 27 17 3;
 
     --border: #2a3650;
+    --border-rgb: 42 54 80;
     --ring: #ff8f00;
+    --ring-rgb: 255 143 0;
 
     --mesh-color-1: #ff8f00;
     --mesh-color-2: #00b8d4;
@@ -167,7 +183,7 @@
 }
 
 ::selection {
-  background-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  background-color: rgb(var(--accent-rgb) / 0.3);
   color: var(--foreground);
 }
 
