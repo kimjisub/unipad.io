@@ -85,7 +85,7 @@ test('a theme colour with its own opacity colours the switched-on option switche
   const view = render(wrapped(OptionPanel, props));
   const track = (label) => view.getByText(label, { exact: true }).closest('button').querySelector('.rounded-full').style.backgroundColor;
   assert.equal(track('Feedback Light'), 'rgba(255, 0, 255, 0.251)');
-  assert.equal(track('Slide across pads'), 'color-mix(in srgb, var(--panel-ink) 10%, transparent)');
+  assert.equal(track('Slide across pads'), 'rgb(var(--panel-ink-rgb) / 0.1)');
 });
 
 test('the options panel takes the theme option_window colour, with content that reads on it', () => {
@@ -94,15 +94,18 @@ test('the options panel takes the theme option_window colour, with content that 
     const view = render(wrapped(OptionPanel, { ...props, theme: { colors } }));
     const { backgroundColor } = view.getByRole('dialog').style;
     const ink = view.getByRole('dialog').style.getPropertyValue('--panel-ink');
+    const inkChannels = view.getByRole('dialog').style.getPropertyValue('--panel-ink-rgb');
     view.unmount();
-    return { backgroundColor, ink };
+    return { backgroundColor, ink, inkChannels };
   };
   const builtIn = panel({ checkbox: '#a6b4c9', optionWindowCheckbox: '#414F66' });
   assert.equal(builtIn.backgroundColor, 'rgba(22, 30, 43, 0.94)');
   assert.equal(builtIn.ink, '#ffffff');
+  assert.equal(builtIn.inkChannels, '255 255 255');
   const light = panel({ checkbox: '#a6b4c9', optionWindow: '#ffffff', optionWindowCheckbox: '#414F66' });
   assert.equal(light.backgroundColor, 'rgba(255, 255, 255, 0.94)');
   assert.equal(light.ink, '#161e2b');
+  assert.equal(light.inkChannels, '22 30 43');
   const dark = panel({ checkbox: '#a6b4c9', optionWindow: '#424242', optionWindowCheckbox: '#414F66' });
   assert.equal(dark.backgroundColor, 'rgba(66, 66, 66, 0.94)');
   assert.equal(dark.ink, '#ffffff');
@@ -173,7 +176,7 @@ test('on a mid blue options panel the volume level, the Open hint, unchosen segm
     view.unmount();
     return result;
   };
-  const faint = (percent) => `color-mix(in srgb, var(--panel-ink) ${percent}%, transparent)`;
+  const faint = (percent) => `rgb(var(--panel-ink-rgb) / ${percent / 100})`;
   const builtIn = drawn({ checkbox: '#a6b4c9', optionWindowCheckbox: '#414F66' });
   assert.equal(builtIn.volume, faint(40));
   assert.equal(builtIn.hint, faint(35));

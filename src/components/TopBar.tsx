@@ -109,7 +109,7 @@ const TopBar: React.FC = () => {
 				style={{
 					backdropFilter: `blur(${blurValue}px)`,
 					WebkitBackdropFilter: `blur(${blurValue}px)`,
-					backgroundColor: `color-mix(in srgb, var(--background) ${Math.round(bgOpacity * 100)}%, transparent)`,
+					backgroundColor: `rgb(var(--background-rgb) / ${Math.round(bgOpacity * 100) / 100})`,
 				}}
 			>
 				<div className="h-14 max-w-6xl mx-auto px-5 md:px-8 [@media(max-width:12em)]:px-2 flex items-center justify-between">

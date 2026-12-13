@@ -6,7 +6,7 @@ import type { UniPackInfo } from '@/lib/unipack/types';
 import type { ThemeAssets } from '@/lib/unipack/ThemeManager';
 import type { PlayMode, TraceLogStyle } from './useUniPadEngine';
 import { playMenuTitle } from './packTitle';
-import { optionPanelColors, panelInk, type OptionPanelColors, type SegmentColors, type SwitchColors } from './optionPanelColors';
+import { optionPanelColors, panelInk, panelInkChannels, type OptionPanelColors, type SegmentColors, type SwitchColors } from './optionPanelColors';
 import { websiteUrl } from '@/lib/unipack/websiteUrl';
 
 /** Width of the menu sheet on the right edge; notices shown beside it stay left of it. */
@@ -22,6 +22,7 @@ const VOLUME_REST = panelInk(20);
 const panelStyle = (colors: OptionPanelColors): React.CSSProperties => ({
   backgroundColor: colors.background,
   ['--panel-ink' as string]: colors.ink,
+  ['--panel-ink-rgb' as string]: panelInkChannels(colors.ink),
   ['--panel-ink-secondary' as string]: colors.inkSecondary,
   ['--panel-youtube' as string]: colors.card.linkHover.youtube,
   ['--panel-website' as string]: colors.card.linkHover.website,

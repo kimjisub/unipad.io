@@ -1,9 +1,10 @@
 import type { Config } from 'tailwindcss'
 import typography from '@tailwindcss/typography'
 
-// Theme colors are hex CSS variables, so opacity modifiers (e.g. `bg-card/50`) need color-mix.
-const withAlpha = (variable: string) =>
-  `color-mix(in srgb, var(${variable}) calc(<alpha-value> * 100%), transparent)`
+// Opacity modifiers (e.g. `bg-card/50`) read each theme colour's channels (`--card-rgb` beside the
+// hex `--card` in globals.css), not color-mix(), which browsers before Chrome 111, Safari 16.2 and
+// Firefox 113 drop along with the whole declaration.
+const withAlpha = (variable: string) => `rgb(var(${variable}-rgb) / <alpha-value>)`
 
 const config: Config = {
   darkMode: ['class'],

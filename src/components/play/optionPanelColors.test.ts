@@ -27,10 +27,10 @@ const ratio = (a: Rgb, b: Rgb) => {
 const screens = (optionWindow: string): Rgb[] =>
   ([[0, 0, 0], [255, 255, 255]] as Rgb[]).map((screen) => mix(rgbOf(optionWindow), 0.94, mix([0, 0, 0], 0.5, screen)));
 
-/** `#rrggbb`, `rgba(…)` or the panel's content colour at a percentage, as [colour, opacity]. */
+/** `#rrggbb`, `rgba(…)` or the panel's content colour at an opacity, as [colour, opacity]. */
 function resolve(css: string, ink: string): [Rgb, number] {
-  const inkMix = /var\(--panel-ink\) ([\d.]+)%/.exec(css);
-  if (inkMix) return [rgbOf(ink), Number(inkMix[1]) / 100];
+  const inkMix = /^rgb\(var\(--panel-ink-rgb\) \/ ([\d.]+)\)$/.exec(css);
+  if (inkMix) return [rgbOf(ink), Number(inkMix[1])];
   const rgba = /rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/.exec(css);
   if (rgba) return [[1, 2, 3].map((i) => Number(rgba[i])) as Rgb, Number(rgba[4])];
   return [rgbOf(css === 'var(--panel-ink)' ? ink : css), 1];

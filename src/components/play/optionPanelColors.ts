@@ -23,8 +23,11 @@ export const OPTION_PANEL_MARKS = {
 export const MIN_TEXT_CONTRAST = 4.5;
 export const MIN_GRAPHIC_CONTRAST = 3;
 
-/** The panel's content colour (`--panel-ink`, set on the panel) at `percent` opacity. */
-export const panelInk = (percent: number) => `color-mix(in srgb, var(--panel-ink) ${percent}%, transparent)`;
+/**
+ * The panel's content colour at `percent` opacity, from its channels (`--panel-ink-rgb`, set on the
+ * panel beside `--panel-ink`): color-mix() is missing before Chrome 111, Safari 16.2 and Firefox 113.
+ */
+export const panelInk = (percent: number) => `rgb(var(--panel-ink-rgb) / ${percent / 100})`;
 
 const SECONDARY_TEXT_PERCENT = 65;
 const VOLUME_VALUE_PERCENT = 40;
@@ -106,6 +109,12 @@ const WHITE: Color = { r: 255, g: 255, b: 255, alpha: 1 };
 const SCRIM: Color = { ...BLACK, alpha: 0.5 };
 
 const channels = (color: string): Color => themeColorChannels(color) ?? BLACK;
+
+/** The content colour (`#rrggbb`) as the space-separated channels `panelInk` reads from `--panel-ink-rgb`. */
+export const panelInkChannels = (ink: string) => {
+  const { r, g, b } = channels(ink);
+  return `${r} ${g} ${b}`;
+};
 const withAlpha = (color: Color, alpha: number): Color => ({ ...color, alpha: color.alpha * alpha });
 
 function over(top: Color, bottom: Color): Color {
