@@ -15,6 +15,19 @@ function attachment(result, name) {
 }
 
 const ms = value => value === undefined ? '?' : `${value} ms`;
+
+/** Where an unfinished reading stood when it stopped, and what each kind of part cost. */
+function readingCost(record) {
+  if (!record) return '';
+  const now = record.current;
+  const where = now
+    ? `stopped in ${now.state} ${now.part}${now.steps === undefined ? '' : ` step ${now.step}/${now.steps}`} ${now.startedMs} ms in`
+      + (now.error ? ` (first failure there: ${now.error.split('\n')[0]})` : '')
+    : 'finished';
+  const parts = Object.entries(record.byPart ?? {}).map(([part, sum]) => `${part} ${sum.ms} ms x${sum.count}`
+    + (sum.steps === undefined ? '' : ` (${sum.steps} steps, ${sum.emptySteps} empty taking ${sum.emptyMs} ms)`));
+  return `; reading ${record.totalMs} ms, ${where}: ${parts.join(', ')}`;
+}
 const lastItem = entry => JSON.stringify(entry?.observations?.at(-1)?.item ?? '');
 
 function collect(suites) {
@@ -57,7 +70,8 @@ for (const { spec, test } of measured) {
     const attempt = attachment(result, 'reader-observation');
     const entry = attachment(result, 'reader-entry');
     console.log(`${test.projectName}: ${spec.title}; attempt ${result.retry + 1}; ${result.status}; ${result.duration} ms; worker ${result.workerIndex}; `
-      + `entry: ${entry ? `${ms(entry.elapsedMs)} (prepare ${ms(entry.prepareMs)})` : 'unrecorded'}; observed phase: ${attempt?.phase ?? 'unrecorded'}; errors: ${(result.errors ?? []).map(e => e.message).join('; ')}`);
+      + `entry: ${entry ? `${ms(entry.elapsedMs)} (prepare ${ms(entry.prepareMs)})` : 'unrecorded'}; observed phase: ${attempt?.phase ?? 'unrecorded'}`
+      + `${readingCost(attachment(result, 'reader-cost'))}; errors: ${(result.errors ?? []).map(e => e.message).join('; ')}`);
   }
 }
 
