@@ -63,7 +63,7 @@ export function runProbeProcess(args: string[], timeout: number): Promise<string
   });
 }
 
-export type ReaderCursorCommand = 'focus' | 'top' | 'interact' | 'next';
+export type ReaderCursorCommand = 'focus' | 'top' | 'interact' | 'next' | 'read';
 
 /** Move the reader itself and capture its position within the caller's remaining deadline, with each step's record. */
 export async function captureReaderPosition(remaining: number, command: ReaderCursorCommand): Promise<{ item: string; steps: ProbeStep[] }> {

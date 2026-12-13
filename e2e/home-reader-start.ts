@@ -18,7 +18,12 @@ export async function confirmHomeReaderStart(name: string, {
       async move(remaining) {
         // DOM focus is not a cursor position in Chromium. Move VoiceOver itself to the
         // first page item (VO-Shift-Home), then enter any enclosing navigation/group.
-        const command = first ? 'top' : /(?:navigation|group|web content)$/.test(item) ? 'interact' : 'next';
+        // AppleScript's `missing value` means no cursor text (Guidepup cleans it to an empty
+        // string). After entering the skip navigation the first cursor read can be absent.
+        // Advancing from an unread cursor skips that link. Read the
+        // same cursor again, within the existing entry deadline, before choosing another move.
+        const absent = item.trim() === '' || item.trim() === 'missing value';
+        const command = first ? 'top' : absent ? 'read' : /(?:navigation|group|web content)$/.test(item) ? 'interact' : 'next';
         first = false;
         const started = now();
         const observation: typeof moves[number] = { command, durationMs: 0 };

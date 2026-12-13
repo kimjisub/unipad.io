@@ -8,7 +8,8 @@
 //
 // Each step is written as a line as it begins and ends, so a capture stopped at its deadline
 // still tells which step was running. The command (argument 3: focus, the page entry; top,
-// interact or next, the home-start moves) is sent the same way for each.
+// interact or next, the home-start moves) is sent the same way for each. `read` observes the
+// current cursor without sending a key when the last move had no readable cursor text yet.
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
@@ -41,12 +42,14 @@ const commands = {
   next: keyboard.commands.moveToNext,
 };
 const commandName = process.argv[3] ?? 'focus';
-if (!Object.hasOwn(commands, commandName)) throw new Error('Unknown reader cursor command');
-const command = commands[commandName];
-if (!command) throw new Error('Unknown reader cursor command');
-await step('keys', async () => {
-  await keyboard.perform(command, { capture: false, retries: 1, timeout: remaining() });
-});
+if (commandName !== 'read') {
+  if (!Object.hasOwn(commands, commandName)) throw new Error('Unknown reader cursor command');
+  const command = commands[commandName];
+  if (!command) throw new Error('Unknown reader cursor command');
+  await step('keys', async () => {
+    await keyboard.perform(command, { capture: false, retries: 1, timeout: remaining() });
+  });
+}
 
 let item = '';
 await step('item', async () => {

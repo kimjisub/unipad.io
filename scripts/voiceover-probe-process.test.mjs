@@ -123,7 +123,8 @@ test('readiness rejects a missing marker at the unchanged preparation deadline',
 const cutStep = { command: 'keys', item: 'item', crash: 'keys' };
 
 const scenarios = ['focus', 'top', 'interact', 'next'].flatMap(command =>
-  ['none', 'command', 'item', 'speech', 'crash'].map(fault => ({ command, fault })));
+  ['none', 'command', 'item', 'speech', 'crash'].map(fault => ({ command, fault })))
+  .concat(['none', 'item', 'speech'].map(fault => ({ command: 'read', fault })));
 for (const { command, fault } of scenarios) {
   test(`the pinned ${command} capture queue ${fault === 'none' ? 'completes one move' : fault === 'speech' ? 'reads the cursor without waiting for a stalled speech read' : `terminates a stalled ${fault} and its subprocess`}`, { skip: process.platform === 'win32' }, async t => {
     const folder = mkdtempSync(join(tmpdir(), 'reader-capture-'));
@@ -132,6 +133,7 @@ for (const { command, fault } of scenarios) {
         const events = join(folder, 'events');
         const pid = join(folder, 'pid');
         const preload = join(folder, 'native-stubs.cjs');
+        writeFileSync(events, '');
         // Only OS boundaries are mocked; the worker uses the real pinned keyboard/client queue.
         writeFileSync(preload, `
           const { appendFileSync, writeFileSync } = require('node:fs');
@@ -143,6 +145,7 @@ for (const { command, fault } of scenarios) {
           });
           require(${JSON.stringify(join(lib, 'macOS/sendKeys/sendKeys.js'))}).sendKeys = async (actual) => {
             const assert = require('node:assert/strict');
+            assert.notEqual(${JSON.stringify(command)}, 'read', 'observing an unread cursor must not send a key');
             const commands = require(${JSON.stringify(join(lib, 'macOS/VoiceOver/keyCodeCommands.js'))}).keyCodeCommands;
             const key = { focus: 'moveCursorToKeyboardFocus', top: 'moveToAreaTop', interact: 'interactWithItem', next: 'moveToNext' }[${JSON.stringify(command)}];
             assert.deepEqual(actual, commands[key], 'the requested reader command must reach the OS boundary');
@@ -176,7 +179,9 @@ for (const { command, fault } of scenarios) {
           const took = Math.round(performance.now() - started);
           assert.equal(await driver.read(), 'Unique page probe button');
           const steps = driver.steps();
-          assert.deepEqual(steps.map(s => `${s.step}:${s.phase}`), ['load:end', 'keys:begin', 'keys:end', 'item:begin', 'item:end']);
+          assert.deepEqual(steps.map(s => `${s.step}:${s.phase}`), command === 'read'
+            ? ['load:end', 'item:begin', 'item:end']
+            : ['load:end', 'keys:begin', 'keys:end', 'item:begin', 'item:end']);
           assert.equal(steps.at(-1).reads, 1);
           assert.ok(steps.every(s => Number.isInteger(s.ms) && s.ms >= 0));
           assert.ok(!existsSync(pid), 'no stalled native read was reached');
@@ -240,7 +245,8 @@ for (const { command, fault } of scenarios) {
         }
         assert.equal(cleaned, true);
         // Exactly one command, no queued retry after cleanup, and no spoken-phrase read at all.
-        assert.equal(readFileSync(events, 'utf8'), 'move\n', 'exactly one command and no speech read');
+        assert.equal(readFileSync(events, 'utf8'), command === 'read' ? '' : 'move\n',
+          'one key for a move, none for observation, and no speech read');
       });
     } finally { rmSync(folder, { recursive: true }); }
   });
