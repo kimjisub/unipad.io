@@ -4,7 +4,7 @@
 // No browser and no screen reader is started.
 import { expect } from '@playwright/test';
 import { attachReaderObservation } from './voiceover-entry';
-import { runProbeProcess } from './voiceover-probe-process';
+import { ProbeCaptureError } from './voiceover-probe-process';
 import { enter, fakeVoiceOver, load, pageProbe } from './voiceover-session-fake';
 import { readerSessionTest } from './voiceover-session-fixture';
 
@@ -36,11 +36,17 @@ test('session: a start failure in a new worker', async ({ readerStart }) => {
 
 test('session: a cursor capture delay, then the stop fails', async ({ readerStart }, info) => {
   expect(readerStart.action).toBe('start');
-  // The real capture supervisor and a capture that ends its key step, then never ends its item read.
-  const stalled = `const out = r => process.stdout.write(JSON.stringify(r) + '\\n');
-    out({ step: 'load', phase: 'end', ms: 5, processMs: 30 }); out({ step: 'keys', phase: 'begin', ms: 5 });
-    out({ step: 'keys', phase: 'end', ms: 40 }); out({ step: 'item', phase: 'begin', ms: 40 }); setInterval(() => {}, 1000);`;
-  await enter(info, { ...pageProbe(), async move(remaining) { await runProbeProcess(['-e', stalled], remaining); } }, 1000);
+  // This contract checks reporting across worker teardown, so inject the capture failure
+  // without racing process startup against a wall-clock deadline. The real supervisor's
+  // deadline, partial output and process cleanup are covered by voiceover-probe-process.test.mjs.
+  await enter(info, { ...pageProbe(), async move(remaining) {
+    throw new ProbeCaptureError(`Reader cursor capture exceeded ${remaining} ms`, [
+      { step: 'load', phase: 'end', ms: 5, processMs: 30 },
+      { step: 'keys', phase: 'begin', ms: 5 },
+      { step: 'keys', phase: 'end', ms: 40 },
+      { step: 'item', phase: 'begin', ms: 40 },
+    ]);
+  } }, 1000);
 });
 
 test('session: the next worker starts afresh after a failed stop', async ({ readerStart }, info) => {
