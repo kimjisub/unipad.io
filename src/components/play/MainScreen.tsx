@@ -1,12 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import Image from 'next/image';
+import { Ellipsis } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { LogoText } from '@/components/LogoText';
 import type { StoredUniPack, StoredTheme } from '@/lib/unipack';
 import { packAccessibleName, packDisplayTitle, packIdentifyingTitle } from '@/lib/unipack/packTitle';
+import { folderOf } from '@/lib/unipack/packFolders';
 import { getSetting, setSetting } from '@/lib/unipack/storage';
 import { EXTERNAL_LINKS, GET_STARTED_PATH } from '@/lib/constants';
 import { useWindowKeyDown } from '@/hooks/useWindowKeyDown';
@@ -14,8 +16,14 @@ import { useModalKeyboard } from '@/hooks/useModalKeyboard';
 import { listboxTargetIndex, targetHandlesOwnKeys } from './listboxNavigation';
 import { isSearchShortcut, isTextEntryTarget } from './keyboardShortcuts';
 import { FULL_SCREEN_HEIGHT } from './screenHeight';
+import { EmptyFolder, FolderHeader, FolderOverview, FoldersButton, PackPicker, SelectionBar } from './FolderViews';
+import { useFolderActions, type FolderNotice } from './useFolderActions';
+import type { LibraryView, PackFoldersController } from './usePackFolders';
 
 interface MainScreenProps {
+  folders: PackFoldersController;
+  onFolderNotice: FolderNotice;
+  onRefreshPacks: () => Promise<unknown>;
   savedPacks: StoredUniPack[];
   savedThemes: StoredTheme[];
   activeThemeId?: string | null;
@@ -46,6 +54,9 @@ interface PendingDeletion {
 }
 
 export function MainScreen({
+  folders,
+  onFolderNotice,
+  onRefreshPacks,
   savedPacks,
   savedThemes,
   activeThemeId,
@@ -66,13 +77,13 @@ export function MainScreen({
   onToggleBookmark,
 }: MainScreenProps) {
   const t = useTranslations('play.main');
+  const tFolders = useTranslations('play.folders');
   const reduceMotion = useReducedMotion();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const packListRef = useRef<HTMLDivElement | null>(null);
   const detailsPanelRef = useRef<HTMLDivElement | null>(null);
   const [pendingDeletion, setPendingDeletion] = useState<PendingDeletion | null>(null);
   const deleteConfirmationOpen = pendingDeletion !== null;
-  const listKeyboardDisabled = keyboardDisabled || deleteConfirmationOpen;
   const [selectedId, setSelectedId] = useState<string | null>(lastPlayedPackId ?? null);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortMethod, setSortMethod] = useState<SortMethod>('date');
@@ -80,15 +91,58 @@ export function MainScreen({
   const [sortReady, setSortReady] = useState(false);
   const sortChangedRef = useRef(false);
   const [showSortMenu, setShowSortMenu] = useState(false);
+  const handleDelete = useCallback((id: string) => {
+    setPendingDeletion({ kind: 'pack', id });
+  }, []);
+
+  const { view, record: folderRecord } = folders;
+  const setFolderView = folders.setView;
+  // Each list is searched on its own.
+  const navigate = useCallback((next: LibraryView) => {
+    setSearchQuery('');
+    setFolderView(next);
+  }, [setFolderView]);
+  const folderActions = useFolderActions({
+    folders, packs: savedPacks, navigate, onNotice: onFolderNotice, onRefreshPacks, onDeletePack: handleDelete,
+  });
+  const { selection } = folderActions;
+  const foldersReady = folders.status === 'ready';
+  const openFolder = typeof view === 'object' ? folderRecord.folders.find(({ id }) => id === view.folder) ?? null : null;
+  const overview = view === 'folders';
+  const listKeyboardDisabled = keyboardDisabled || deleteConfirmationOpen || folderActions.dialogOpen;
+  const packsInView = useMemo(() => {
+    if (view === 'all') return savedPacks;
+    // Which packs belong here is unknown until the folders are read; never show that as an empty list.
+    if (!foldersReady || view === 'folders') return [];
+    const folder = view === 'unfiled' ? null : view.folder;
+    return savedPacks.filter(pack => folderOf(folderRecord, pack.id) === folder);
+  }, [savedPacks, view, foldersReady, folderRecord]);
+  const listPanelRef = useRef<HTMLDivElement>(null);
+  const viewKey = typeof view === 'object' ? view.folder : view;
+  const shownViewRef = useRef(viewKey);
+  const listScrollRef = useRef<HTMLDivElement>(null);
+  // The lists share one scrolling box; each opens at its first row.
+  useLayoutEffect(() => {
+    if (listScrollRef.current) listScrollRef.current.scrollTop = 0;
+  }, [viewKey]);
+  // The control that changed the list may be gone; keep keyboard and screen reader users at its title.
+  useEffect(() => {
+    if (shownViewRef.current === viewKey) return;
+    shownViewRef.current = viewKey;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const headings = Array.from(listPanelRef.current?.querySelectorAll('h1') ?? []);
+    headings.find(heading => heading.getClientRects().length > 0)?.focus({ preventScroll: true });
+  }, [viewKey]);
+
   const filteredAndSortedPacks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = q
-      ? savedPacks.filter((pack) => (
+      ? packsInView.filter((pack) => (
         pack.title.toLowerCase().includes(q)
         || pack.producerName.toLowerCase().includes(q)
         || (pack.storeCode ?? '').toLowerCase().includes(q)
       ))
-      : savedPacks;
+      : packsInView;
     return [...filtered].sort((a, b) => {
       // Bookmarked packs always come first
       const aBookmark = a.bookmark ? 1 : 0;
@@ -109,7 +163,7 @@ export function MainScreen({
       }
       return sortAsc ? cmp : -cmp;
     });
-  }, [savedPacks, searchQuery, sortMethod, sortAsc]);
+  }, [packsInView, searchQuery, sortMethod, sortAsc]);
   const selectedPack = filteredAndSortedPacks.find((p) => p.id === selectedId) ?? null;
   // Start at playback unless a focused detail control needs to remain in view.
   useLayoutEffect(() => {
@@ -179,6 +233,11 @@ export function MainScreen({
       searchInputRef.current?.focus();
       return;
     }
+    // While packs are being checked no key plays, deletes or changes the single selection.
+    if (selection) {
+      if (event.key === 'Escape') folderActions.cancelSelection();
+      return;
+    }
 
     if (isTextInput || !sortReady || filteredAndSortedPacks.length === 0) return;
 
@@ -231,10 +290,6 @@ export function MainScreen({
   const handleItemDoubleClick = useCallback((id: string) => {
     onPlay(id);
   }, [onPlay]);
-
-  const handleDelete = useCallback((id: string) => {
-    setPendingDeletion({ kind: 'pack', id });
-  }, []);
 
   const handleDeleteTheme = useCallback((id: string) => {
     setPendingDeletion({ kind: 'theme', id });
@@ -300,8 +355,68 @@ export function MainScreen({
     );
   }
 
+  // Folder names under packs help only in the mixed list, once there is a folder to tell apart.
+  const folderLabel = (packId: string) => (
+    view === 'all' && foldersReady && folderRecord.folders.length > 0
+      ? folderActions.nameOf(folderOf(folderRecord, packId))
+      : null
+  );
+  const viewTitle = view === 'all' ? tFolders('all')
+    : view === 'unfiled' ? tFolders('unfiled')
+      : openFolder?.name ?? tFolders('packs');
+  const openFolders = overview || selection || folders.status === 'failed' ? undefined : () => navigate('folders');
+  const folderHeader = (onBack?: () => void) => (
+    <FolderHeader
+      title={viewTitle}
+      onBack={onBack}
+      onSelect={foldersReady && !overview && !selection && packsInView.length > 0 ? () => folderActions.startSelection() : undefined}
+      onMenu={foldersReady && openFolder && !selection ? () => folderActions.openFolderMenu(openFolder) : undefined}
+      onRetry={folders.status === 'failed' ? folderActions.retryRead : undefined}
+    />
+  );
+  const packList = () => {
+    if (!sortReady) return null;
+    if (overview) {
+      return foldersReady && (
+        <FolderOverview record={folderRecord} packs={savedPacks} onOpen={navigate} onCreate={folderActions.openCreate} />
+      );
+    }
+    if (filteredAndSortedPacks.length === 0) {
+      if (searchQuery.trim()) return <NoResults query={searchQuery.trim()} onClear={() => setSearchQuery('')} />;
+      return foldersReady && <EmptyFolder onChoose={openFolder ? () => folderActions.startSelection(openFolder) : undefined} />;
+    }
+    if (selection) {
+      return <PackPicker packs={filteredAndSortedPacks} checked={selection.packs} folderName={folderLabel} onToggle={folderActions.toggle} />;
+    }
+    return (
+      <div
+        ref={packListRef}
+        role="listbox"
+        aria-label={t('packListAriaLabel')}
+        className="flex flex-col gap-1"
+        onKeyDown={handlePackListKeyDown}
+      >
+        {filteredAndSortedPacks.map((pack, index) => (
+          <UnipackListItem
+            key={pack.id}
+            pack={pack}
+            folderName={folderLabel(pack.id)}
+            isSelected={pack.id === selectedId}
+            isTabStop={pack.id === tabStopId}
+            onClick={() => handleItemClick(pack.id)}
+            onDoubleClick={() => handleItemDoubleClick(pack.id)}
+            onPlay={() => onPlay(pack.id)}
+            index={index}
+            reduceMotion={Boolean(reduceMotion)}
+          />
+        ))}
+      </div>
+    );
+  };
+
   return (
-    <div className={`${FULL_SCREEN_HEIGHT} flex flex-col md:flex-row bg-[var(--background)] text-white overflow-hidden relative`}>
+    <>
+    <div className={`library-screen ${FULL_SCREEN_HEIGHT} flex flex-col md:flex-row bg-[var(--background)] text-white overflow-hidden relative`}>
       {/* Ambient radial glows (brand style). Clipped here, not only by the screen below: glows past
           the screen's bottom give it scroll room, and Firefox then shifts the whole screen up when
           it brings a selected row into view, leaving the top cut off with no way to scroll back. */}
@@ -324,13 +439,14 @@ export function MainScreen({
         }} />
       </div>
 
-      <div ref={detailsPanelRef} className="w-full md:w-2/5 md:min-w-[280px] md:max-w-[380px] p-3 md:p-5 md:pt-8 flex flex-col items-center min-h-0 overflow-y-auto relative z-10">
+      {!selection && <div ref={detailsPanelRef} className="w-full md:w-2/5 md:min-w-[280px] md:max-w-[380px] p-3 md:p-5 md:pt-8 flex flex-col items-center min-h-0 overflow-y-auto relative z-10">
         {selectedPack ? (
           <PackDetailPanel
             pack={selectedPack}
             onPlay={() => onPlay(selectedPack.id)}
             onDelete={() => handleDelete(selectedPack.id)}
             onToggleBookmark={() => onToggleBookmark(selectedPack.id)}
+            onOpenMenu={foldersReady ? () => folderActions.openPackMenu(selectedPack) : undefined}
           />
         ) : (
           <TotalPanel
@@ -342,15 +458,16 @@ export function MainScreen({
             onClearTheme={onClearTheme}
           />
         )}
-      </div>
+      </div>}
 
       {/* Right Panel - Pack List */}
-      <div className="flex-1 flex flex-col min-w-0 md:min-h-0 p-3 md:p-5 md:pl-0 md:border-l md:border-white/[0.06] relative z-10">
+      <div ref={listPanelRef} className={`flex-1 flex flex-col min-w-0 md:min-h-0 p-3 md:p-5 relative z-10 ${selection ? '' : 'md:pl-0 md:border-l md:border-white/[0.06]'}`}>
+        <div className="library-roomy shrink-0">{folderHeader(openFolders)}</div>
         {/* Top Bar: the buttons take their own row when they would leave the search box too narrow. */}
         <div className="flex flex-wrap items-center gap-2 shrink-0 pb-3 mb-3 border-b border-white/[0.06]">
           {savedPacks.length > 0 && (
             <>
-              <div className="relative">
+              {!overview && <div className="relative">
                 <button
                   className="flex items-center gap-1 px-2 md:px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-xs text-white/50 transition-colors"
                   onClick={() => setShowSortMenu(!showSortMenu)}
@@ -379,16 +496,18 @@ export function MainScreen({
                     </div>
                   </>
                 )}
-              </div>
-              <button
+              </div>}
+              {!overview && <button
                 className="px-2 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-xs text-white/50 transition-colors"
                 onClick={() => changeSort(sortMethod, !sortAsc)}
                 aria-label={sortAsc ? t('sortAscending') : t('sortDescending')}
               >
                 {sortAsc ? '↑' : '↓'}
-              </button>
+              </button>}
 
-              <div className="flex-[1_1_11.25rem] min-w-0 relative">
+              <div className={`flex-[1_1_11.25rem] min-w-0 flex items-center gap-[4px] ${openFolders ? 'library-search' : ''}`}>
+              {openFolders && <div className="library-tight -my-2 shrink-0"><FoldersButton onClick={openFolders} /></div>}
+              <div className="flex-1 min-w-0 relative">
                 <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3 h-3 text-white/25 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                 </svg>
@@ -396,7 +515,11 @@ export function MainScreen({
                   aria-label={t('searchAriaLabel')}
                   ref={searchInputRef}
                   value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
+                  onChange={(event) => {
+                    // The folders themselves have nothing to search, so typing there searches every pack.
+                    if (overview) navigate('all');
+                    setSearchQuery(event.target.value);
+                  }}
                   onKeyDown={(event) => {
                     if (event.key === 'Escape') {
                       event.preventDefault();
@@ -408,10 +531,11 @@ export function MainScreen({
                   className="w-full pl-7 pr-3 py-1.5 rounded-lg bg-white/[0.04] text-xs text-white placeholder:text-white/25 outline-none border border-transparent focus:border-accent/30 focus:bg-white/[0.07] transition-colors"
                 />
               </div>
+              </div>
             </>
           )}
 
-          <div className="flex flex-wrap items-center gap-1.5 md:gap-2 ml-auto">
+          {!selection && <div className="flex flex-wrap items-center gap-1.5 md:gap-2 ml-auto">
             {savedPacks.length > 0 && <div className="hidden lg:block w-px h-5 bg-white/[0.08] shrink-0" />}
 
             <button
@@ -450,41 +574,24 @@ export function MainScreen({
               <span className="absolute -inset-[1px] rounded-xl bg-gradient-to-r from-accent via-secondary to-accent opacity-40 blur-sm -z-10 group-hover:opacity-60 transition-opacity" />
               + {t('import')}
             </button>
-          </div>
+          </div>}
         </div>
 
         {/* Pack List: this minimum plus the toolbar sizes the mobile panel, so a wrapped
-            button row takes its height from the details and not from the first pack. */}
-        <div className="grow basis-0 overflow-y-auto overflow-x-hidden min-h-[72px] md:min-h-0 rounded-xl">
-          {!sortReady ? null : filteredAndSortedPacks.length === 0 ? (
-            <NoResults query={searchQuery.trim()} onClear={() => setSearchQuery('')} />
-          ) : (
-            <div
-              ref={packListRef}
-              role="listbox"
-              aria-label={t('packListAriaLabel')}
-              className="flex flex-col gap-1"
-              onKeyDown={handlePackListKeyDown}
-            >
-              {filteredAndSortedPacks.map((pack, index) => (
-                <UnipackListItem
-                  key={pack.id}
-                  pack={pack}
-                  isSelected={pack.id === selectedId}
-                  isTabStop={pack.id === tabStopId}
-                  onClick={() => handleItemClick(pack.id)}
-                  onDoubleClick={() => handleItemDoubleClick(pack.id)}
-                  onPlay={() => onPlay(pack.id)}
-                  index={index}
-                  reduceMotion={Boolean(reduceMotion)}
-                />
-              ))}
-            </div>
-          )}
+            button row takes its height from the details and not from the first pack.
+            While a notice covers the bottom, the last row can be scrolled clear of it. */}
+        <div ref={listScrollRef} className={`grow basis-0 overflow-y-auto overflow-x-hidden min-h-[72px] md:min-h-0 rounded-xl ${shortcutHintsHidden && !selection ? 'pb-14' : ''}`}>
+          {/* All packs needs no title there; any other list says at its top what it shows. */}
+          {(view !== 'all' || folders.status === 'failed') && <div className="library-tight">{folderHeader()}</div>}
+          {packList()}
         </div>
 
-        {savedPacks.length > 0 && (
-        <div style={{ visibility: shortcutHintsHidden ? 'hidden' : undefined }} className="shrink-0 px-4 py-3 text-[10px] text-white/20 hidden md:flex items-center justify-center gap-4 border-t border-white/[0.04]">
+        {selection && (
+          <SelectionBar count={selection.packs.size} onCancel={folderActions.cancelSelection} onMove={folderActions.moveSelection} />
+        )}
+
+        {savedPacks.length > 0 && !selection && !overview && (
+        <div style={{ visibility: shortcutHintsHidden ? 'hidden' : undefined }} className="shrink-0 px-4 py-3 text-[10px] text-white/20 hidden md:flex [@media(max-height:480px)]:hidden items-center justify-center gap-4 border-t border-white/[0.04]">
           <KeyHint keys="↑↓" label={t('keyHintSelect')} />
           <KeyHint keys="Enter" label={t('keyHintPlay')} />
           <KeyHint keys="Del" label={t('keyHintDelete')} />
@@ -493,8 +600,11 @@ export function MainScreen({
         )}
       </div>
 
-      {deletionDialog}
     </div>
+    {/* Outside the screen, whose container would keep them under the dialogs of the page. */}
+    {deletionDialog}
+    {folderActions.dialogs}
+    </>
   );
 }
 
@@ -674,13 +784,17 @@ function PackDetailPanel({
   onPlay,
   onDelete,
   onToggleBookmark,
+  onOpenMenu,
 }: {
   pack: StoredUniPack;
   onPlay: () => void;
   onDelete: () => void;
   onToggleBookmark: () => void;
+  /** Absent while the folders cannot be read: nothing in the menu would work. */
+  onOpenMenu?: () => void;
 }) {
   const t = useTranslations('play.main');
+  const tFolders = useTranslations('play.folders');
   const tBadge = useTranslations('play.badge');
   const tCommon = useTranslations('play.common');
   const addedDate = new Date(pack.addedAt).toLocaleDateString();
@@ -719,8 +833,18 @@ function PackDetailPanel({
         </button>
         </div>
 
-        {/* Bookmark toggle */}
-        <div className="w-full flex justify-end mb-1">
+        {/* Pack menu and bookmark toggle */}
+        <div className="w-full flex items-center justify-end mb-1">
+          {onOpenMenu && (
+            <button
+              className="-my-1.5 -ml-2 mr-auto w-11 h-11 inline-flex items-center justify-center rounded-lg text-[#A6B4C9] hover:text-white hover:bg-white/[0.08] transition-colors"
+              onClick={onOpenMenu}
+              aria-label={tFolders('packMenu')}
+              title={tFolders('packMenu')}
+            >
+              <Ellipsis aria-hidden className="w-5 h-5" />
+            </button>
+          )}
           <button
             className="p-1.5 rounded-lg hover:bg-white/[0.08] transition-colors"
             onClick={onToggleBookmark}
@@ -820,6 +944,7 @@ function PropertyBlock({ label, value }: { label: string; value: string }) {
 
 function UnipackListItem({
   pack,
+  folderName,
   isSelected,
   isTabStop,
   onClick,
@@ -829,6 +954,8 @@ function UnipackListItem({
   reduceMotion,
 }: {
   pack: StoredUniPack;
+  /** Named after the producer in lists that mix folders. */
+  folderName: string | null;
   isSelected: boolean;
   isTabStop: boolean;
   onClick: () => void;
@@ -840,6 +967,7 @@ function UnipackListItem({
   const t = useTranslations('play.main');
   const tBadge = useTranslations('play.badge');
   const tCommon = useTranslations('play.common');
+  const folderLabelId = useId();
 
   return (
     <motion.div
@@ -851,6 +979,7 @@ function UnipackListItem({
       role="option"
       tabIndex={isTabStop ? 0 : -1}
       aria-label={packAccessibleName(pack) || undefined}
+      aria-describedby={folderName ? folderLabelId : undefined}
       aria-selected={isSelected}
       className="flex min-h-[72px] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl overflow-hidden"
       onClick={onClick}
@@ -905,6 +1034,7 @@ function UnipackListItem({
           <div className={`text-sm font-semibold truncate ${isSelected ? 'text-white' : 'text-white/85'}`}>{packDisplayTitle(pack)}</div>
           <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
             <span className={`text-xs truncate ${isSelected ? 'text-white/45' : 'text-white/35'}`}>{pack.producerName}</span>
+            {folderName && <span className="text-xs truncate text-[#A6B4C9]" id={folderLabelId} data-pack-folder="">{pack.producerName && '· '}{folderName}</span>}
           </div>
           <div className="flex flex-wrap items-center gap-x-1 sm:gap-x-2 gap-y-0.5 mt-0.5 whitespace-nowrap">
             <span className="shrink-0 text-[10px] text-white/25">{t('chainCountShort', { count: pack.chain })}</span>

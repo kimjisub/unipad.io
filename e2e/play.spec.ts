@@ -2,7 +2,6 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import JSZip from 'jszip';
-import ts from 'typescript';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { delayImportStages, expectImportStageDelays, readImportStages } from './import-stages';
 import { test, expect, expectAudioOutputRunning, expectPads, expectSavedPlaybackPack } from './browser';
@@ -15,6 +14,7 @@ import { LAUNCHPAD_PROFILE_OPTIONS } from '../src/lib/unipack/MidiProfiles';
 import { openWithStoppedOutput, notice } from './audio-gate';
 import { pointerTouch } from './pointer-touch';
 import { toastDurationMs } from '../src/components/play/toastDuration';
+import { serveStorageModule } from './storage-module';
 import { withStoredSetting } from './stored-setting';
 
 const pack = resolve('e2e/fixtures/basic.uni');
@@ -228,16 +228,11 @@ for (const { value: profile } of LAUNCHPAD_PROFILE_OPTIONS) {
 for (const abort of [false, true]) test(`setting writes ${abort ? 'reject an abort' : 'resolve'} only after a transaction held beyond five seconds finishes`, async ({ page }, info) => {
   // Load the real storage module on an otherwise empty origin. Only the test's chained native
   // requests keep the settings transaction alive; request success, commit and reads stay native.
-  for (const [url, file] of [['setting-storage', 'storage'], ['bufferLifetime', 'bufferLifetime']]) {
-    const source = await readFile(`src/lib/unipack/${file}.ts`, 'utf8');
-    await page.route(`**/${url}`, route => route.fulfill({ contentType: 'text/javascript', body: ts.transpileModule(source, {
-      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-    }).outputText }));
-  }
+  await serveStorageModule(page);
   await page.route('**/setting-observer', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Setting observer</title>' }));
   await page.goto('/setting-observer');
   const probe = await page.evaluateHandle(async abort => {
-    const url = '/setting-storage';
+    const url = '/storage-module.mjs';
     const storage: typeof import('../src/lib/unipack/storage') = await import(url);
     await storage.setSetting('midiProfile', 'auto');
     const events: { phase: string; time: number }[] = [];
