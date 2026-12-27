@@ -866,6 +866,41 @@ async function expectNoticeOnTop(notice: Locator) {
   })).toBe(true);
 }
 
+test('a browser not yet asked for MIDI gets no prompt from the page, the first pack or the next, only from the connect button', async ({ page }, info) => {
+  // The browser's own permission answer, not the probe's already-allowed one; the probe still
+  // records every request, which would show the prompt in a real browser.
+  await page.addInitScript(() => { Reflect.deleteProperty(navigator.permissions, 'query'); });
+  await page.goto('/play');
+  test.skip(!await hasWebMidi(page), noWebMidi);
+  const requests = () => page.evaluate(() => window.browserProbe.midi.requests);
+  const answer = await page.evaluate(() => navigator.permissions.query({ name: 'midi', sysex: true } as PermissionDescriptor)
+    .then(status => status.state, (error: Error) => `query failed: ${error.name}`));
+  expect(answer, 'this browser has not allowed MIDI before the test').not.toBe('granted');
+  const record: Record<string, unknown> = { permissionBeforeTest: answer, afterEntry: await requests() };
+
+  await page.locator('input[data-unipack-import]').setInputFiles(pack);
+  await expectPads(page);
+  await expect(page).toHaveTitle(/^Browser Test Pack \|/);
+  await tapPad(page, '0,0', 1);
+  record.afterFirstPack = await requests();
+
+  const zip = await JSZip.loadAsync(await readFile(pack));
+  zip.file('info', (await zip.file('info')!.async('string')).replace(/^title=.*$/m, 'title=Second Pack'));
+  await page.locator('input[data-unipack-import]').setInputFiles({ name: 'second.uni', mimeType: 'application/zip', buffer: await zip.generateAsync({ type: 'nodebuffer' }) });
+  await expect(page).toHaveTitle(/^Second Pack \|/);
+  await expectPads(page);
+  await tapPad(page, '0,0', 2);
+  record.afterNextPack = await requests();
+  await info.attach('midi-requests-without-permission', { body: JSON.stringify(record), contentType: 'application/json' });
+  expect(record).toEqual({ permissionBeforeTest: answer, afterEntry: [], afterFirstPack: [], afterNextPack: [] });
+
+  const dialog = await openLaunchpadSettingsFromMenu(page);
+  await expect(dialog.getByText('Disconnected', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(dialog.getByText('Connected', { exact: true })).toBeVisible();
+  expect(await requests()).toEqual([{ sysex: true }]);
+});
+
 /**
  * Chrome asks for MIDI devices and for their control (SysEx) in one prompt. `refuse` is what the
  * person turned down there: only the control, or MIDI devices altogether.
@@ -874,6 +909,7 @@ async function refuseMidiPermission(page: Page, refuse: 'control' | 'all') {
   await page.addInitScript(refuse => {
     const grant = navigator.requestMIDIAccess?.bind(navigator);
     if (!grant) return;
+    window.browserProbe.midi.permission = { sysex: 'denied', plain: refuse === 'all' ? 'denied' : 'granted' };
     Object.defineProperty(navigator, 'requestMIDIAccess', {
       configurable: true,
       value: async (options?: MIDIOptions) => {
@@ -897,7 +933,9 @@ async function openLaunchpadSettingsFromMenu(page: Page) {
 test('a launchpad still plays when only device control is refused, and its lights go out without control messages', async ({ page }, info) => {
   await refuseMidiPermission(page, 'control');
   const dialog = await openLaunchpadSettingsFromMenu(page);
-  // Opening the pack already connected the launchpad, without device control.
+  // The browser allowed the devices but not their control, so opening the pack reconnected the
+  // launchpad without control and without asking for it.
+  expect(await page.evaluate(() => window.browserProbe.midi.requests)).toEqual([{ sysex: false }]);
   await expect(dialog.getByText('Connected', { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'Reconnect', exact: true }).click();
   const notice = page.getByText('MIDI connected without device control, so some Launchpads may not light up. To allow it, click the icon at the left of the address bar, then connect again.', { exact: true });
@@ -921,6 +959,8 @@ test('a launchpad still plays when only device control is refused, and its light
 
 test('refused MIDI devices explain how to allow them again above the settings dialog', async ({ page }, info) => {
   await refuseMidiPermission(page, 'all');
+  // Opening the pack does not ask a browser that refused MIDI devices.
+  expect(await page.evaluate(() => window.browserProbe.midi.requests)).toEqual([]);
   const dialog = await openLaunchpadSettingsFromMenu(page);
   await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
   const notice = page.getByText('MIDI devices are blocked for this site. To allow them, click the icon at the left of the address bar, then connect again. The on-screen pads still work.', { exact: true });
