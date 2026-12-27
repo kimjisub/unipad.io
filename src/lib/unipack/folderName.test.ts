@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
-import { checkFolderName, folderNameKey, graphemes, restoredFolderName } from './folderName';
+import { checkFolderName, folderNameInput, folderNameKey, graphemes, restoredFolderName } from './folderName';
 
 // Expected values shared by the Android, iOS and web apps; copied unchanged.
 const cases = JSON.parse(readFileSync(resolve('src/lib/unipack/__fixtures__/folder-cases.json'), 'utf8')) as {
@@ -43,6 +43,12 @@ test('visible characters follow Unicode 15.1, not the running engine', () => {
     assert.equal(graphemes(text).length, count, JSON.stringify(text));
     assert.equal(graphemes(text).join(''), text);
   }
+});
+
+test('text put into the name field gets one space for each run of control characters', () => {
+  for (const [typed, shown] of [
+    ['a\tb', 'a b'], ['a\r\n\u0000b', 'a b'], ['a\u0085\u2028\u2029b', 'a b'], ['\t연습', ' 연습'], ['Live  set', 'Live  set'], ['👩🏽‍🚀', '👩🏽‍🚀'],
+  ]) assert.equal(folderNameInput(typed), shown, JSON.stringify(typed));
 });
 
 test('a line break or separator inside a name is refused', () => {

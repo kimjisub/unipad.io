@@ -116,6 +116,11 @@ export const folderNameKey = (name: string) => caseFold(normalized(name)).normal
 
 const reservedKeys = new Set(RESERVED.map(folderNameKey));
 
+const CONTROL = /[\p{Cc}\u2028\u2029]+/gu;
+
+/** What the name field shows for typed or pasted text: a space in place of characters no name can have. */
+export const folderNameInput = (text: string) => text.replace(CONTROL, ' ');
+
 export function checkFolderName(input: string): FolderNameCheck {
   const name = normalized(input);
   const length = graphemes(name).length;

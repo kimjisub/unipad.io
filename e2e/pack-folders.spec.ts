@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { test, expect, expectPads, stateTimeout } from './browser';
 import { importSavedPackForPlayback, seedSavedPacks, storedPackSummaries, type SeededPack } from './saved-packs';
 import { openStorageModule } from './storage-module';
@@ -56,6 +56,12 @@ const overviewRow = (page: Page, name: string) => page.locator('[data-folder-ove
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true }).or(page.getByRole('alertdialog', { name, exact: true }));
 const toast = (page: Page) => page.getByRole('status').filter({ has: page.locator('div') }).last();
 const visibleTitles = (page: Page) => rows(page).evaluateAll(options => options.map(option => option.getAttribute('aria-label')!.replace(' by UniPad', '')));
+
+/** Presses a button with the keyboard, which leaves focus on it in every engine; a click does not in WebKit. */
+async function pressButton(page: Page, target: Locator) {
+  await target.focus();
+  await page.keyboard.press('Enter');
+}
 
 async function openFolder(page: Page, name: string) {
   await button(page, '폴더 모음').click();
@@ -408,18 +414,87 @@ for (const cause of ['a failed read', 'a damaged record', 'a newer version'] as 
   });
 }
 
-test('a pack imported from an open folder lands in Unfiled, even when the folders cannot be written', async ({ page }) => {
-  await openLibrary(page, filed);
+for (const from of ['an open folder', 'the list of folders'] as const) {
+  test(`a pack imported from ${from} is selected in Unfiled, even when the folders cannot be written`, async ({ page }) => {
+    await openLibrary(page, filed);
+    if (from === 'an open folder') await openFolder(page, '연습');
+    else await button(page, '폴더 모음').click();
+    await failFolderWrites(page);
+    await importSavedPackForPlayback(page, 'e2e/fixtures/basic.uni', packs.length + 1);
+    const id = new URL(page.url()).searchParams.get('pack')!;
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    await button(page, '메뉴 열기').dispatchEvent('click');
+    await button(page, '나가기').dispatchEvent('click');
+    await expect(heading(page, '미분류')).toBeVisible();
+    await expect(row(page, 'Browser Test Pack')).toHaveAttribute('aria-selected', 'true');
+    expect(await storedFolders(page)).toEqual(filed);
+  });
+}
+
+test('Escape in the search field clears the search and keeps the checked packs', async ({ page }) => {
+  await openLibrary(page, record([practice], {}));
   await openFolder(page, '연습');
-  await failFolderWrites(page);
-  await importSavedPackForPlayback(page, 'e2e/fixtures/basic.uni', packs.length + 1);
-  const id = new URL(page.url()).searchParams.get('pack')!;
-  expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-  await button(page, '메뉴 열기').dispatchEvent('click');
-  await button(page, '나가기').dispatchEvent('click');
-  await expect(heading(page, '미분류')).toBeVisible();
-  await expect(row(page, 'Browser Test Pack')).toHaveAttribute('aria-selected', 'true');
-  expect(await storedFolders(page)).toEqual(filed);
+  // Started from an empty folder, a dropped selection would also leave this list.
+  await button(page, '팩 고르기').click();
+  await row(page, 'Pulse Study').click();
+  await row(page, 'Warm Up').click();
+  const search = page.getByRole('textbox', { name: '유니팩 검색' });
+  await search.fill('Quiet');
+  await expect.poll(() => visibleTitles(page)).toEqual(['Quiet Pattern']);
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(search).not.toBeFocused();
+  await expect(page.getByText('2개 선택', { exact: true })).toBeVisible();
+  await expect(heading(page, '전체')).toBeVisible();
+  await expect(rows(page).and(page.locator('[aria-selected="true"]'))).toHaveCount(2);
+  // Away from the field, Escape ends the selection as before.
+  await page.keyboard.press('Escape');
+  await expect(heading(page, '연습')).toBeVisible();
+});
+
+for (const [menu, item] of [['폴더 메뉴', '이름 바꾸기'], ['폴더 메뉴', '폴더만 삭제'], ['팩 메뉴', '폴더로 옮기기'], ['팩 메뉴', '팩 삭제']] as const) {
+  test(`canceling ${item} returns the keyboard to the menu button it was opened from`, async ({ page }) => {
+    await openLibrary(page, filed);
+    await openFolder(page, '연습');
+    await row(page, 'Pulse Study').click();
+    await pressButton(page, button(page, menu));
+    await pressButton(page, page.getByRole('dialog').getByRole('button', { name: item, exact: true }));
+    const opened = page.getByRole('dialog').or(page.getByRole('alertdialog'));
+    await expect(opened.getByRole('button', { name: '취소', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(opened).toHaveCount(0);
+    await expect(button(page, menu)).toBeFocused();
+  });
+}
+
+test('a retried move that closes two dialogs at once returns the keyboard to the pack menu button', async ({ page }) => {
+  await openLibrary(page, filed);
+  await row(page, 'Pulse Study').click();
+  const release = await failFolderWrites(page);
+  await pressButton(page, button(page, '팩 메뉴'));
+  await pressButton(page, dialog(page, 'Pulse Study').getByRole('button', { name: '폴더로 옮기기' }));
+  const move = dialog(page, '폴더로 옮기기');
+  await pressButton(page, move.getByRole('button', { name: '공연', exact: true }));
+  await pressButton(page, move.getByRole('button', { name: '옮기기', exact: true }));
+  await expect(dialog(page, '폴더 정보를 저장하지 못했어요').getByRole('button', { name: '다시 시도' })).toBeFocused();
+  await release();
+  await page.keyboard.press('Enter');
+  await expect(toast(page)).toContainText('팩 1개를 공연으로 옮겼어요');
+  await expect(button(page, '팩 메뉴')).toBeFocused();
+});
+
+test('control characters put into a folder name become a space', async ({ page }) => {
+  await openLibrary(page, filed);
+  await button(page, '폴더 모음').click();
+  await button(page, '폴더 만들기').click();
+  const input = page.getByRole('textbox', { name: '폴더 이름' });
+  await expect(input).toBeFocused();
+  await page.keyboard.insertText('주말\t\u0007연습');
+  await expect(input).toHaveValue('주말 연습');
+  await expect(input).toHaveAttribute('aria-invalid', 'false');
+  await page.keyboard.press('Enter');
+  await expect(heading(page, '주말 연습')).toBeVisible();
+  expect((await storedFolders(page))!.folders.map(folder => folder.name)).toContain('주말 연습');
 });
 
 test('packs can be checked and moved with the keyboard alone', async ({ page, browserName }) => {

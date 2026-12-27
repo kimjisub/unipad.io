@@ -19,7 +19,7 @@ export interface PackFoldersController {
   record: PackFolders;
   view: LibraryView;
   setView: (view: LibraryView) => void;
-  /** A pack was added. It is in no folder, so an open folder gives way to the list that has it. */
+  /** A pack was added. It is in no folder, so a list without it gives way to Unfiled. */
   showNewPack: () => void;
   refresh: () => Promise<boolean>;
   create: (folder: PackFolder) => Promise<FolderOutcome>;
@@ -81,7 +81,7 @@ export function usePackFolders({ onLeaveView }: { onLeaveView: () => void }): Pa
   }, [onLeaveView, refresh]);
 
   const showNewPack = useCallback(() => {
-    setShownView(current => (typeof current === 'object' ? 'unfiled' : current));
+    setShownView(current => (current === 'all' ? current : 'unfiled'));
   }, []);
 
   const actions = useMemo(() => ({

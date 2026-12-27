@@ -4,7 +4,7 @@ import { useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslations } from 'next-intl';
 import { ArrowRight, Folder, Inbox, Pencil, Plus, SquareCheck, Trash2, type LucideIcon } from 'lucide-react';
 import { useModalKeyboard } from '@/hooks/useModalKeyboard';
-import { checkFolderName, FOLDER_NAME_MAX } from '@/lib/unipack/folderName';
+import { checkFolderName, FOLDER_NAME_MAX, folderNameInput } from '@/lib/unipack/folderName';
 import type { PackFolder } from '@/lib/unipack/packFolders';
 import { isComposingKey, targetHandlesOwnKeys } from './listboxNavigation';
 
@@ -78,7 +78,7 @@ export function FolderNameDialog({ folder, isTaken, onSubmit, onClose }: {
       <button type="button" className={primaryButton} disabled={!check.valid || taken} onClick={submit}>{folder ? t('save') : t('createAction')}</button>
     </>}>
       <label htmlFor={fieldId} className="block mb-2 text-[#A6B4C9]">{t('folderName')}</label>
-      <input id={fieldId} ref={inputRef} value={input} autoComplete="off" onChange={event => setInput(event.target.value)}
+      <input id={fieldId} ref={inputRef} value={input} autoComplete="off" onChange={event => setInput(folderNameInput(event.target.value))}
         aria-invalid={invalid} aria-describedby={invalid ? `${fieldId}-problem` : undefined}
         className={`w-full min-h-12 px-4 rounded-lg bg-[#161E2B] border text-base text-white ${invalid ? 'border-[#FF6B4E]' : 'border-[#A6B4C9]'}`} />
       <p id={`${fieldId}-problem`} role="alert" className="mt-2 text-[#FF6B4E] empty:hidden">

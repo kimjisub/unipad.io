@@ -233,9 +233,10 @@ export function MainScreen({
       searchInputRef.current?.focus();
       return;
     }
-    // While packs are being checked no key plays, deletes or changes the single selection.
+    // While packs are being checked no key plays, deletes or changes the single selection. In the
+    // search field Escape only clears the search.
     if (selection) {
-      if (event.key === 'Escape') folderActions.cancelSelection();
+      if (event.key === 'Escape' && !isTextInput) folderActions.cancelSelection();
       return;
     }
 
