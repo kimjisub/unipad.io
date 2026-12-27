@@ -89,6 +89,12 @@ for (const locale of ['ko', 'en']) {
       [`${all.stores.ios}${all.stores.appStore}`, 'https://apps.apple.com/app/id6760479102', '_blank'],
       [all.hero.guide + all.hero.phone.guide, '/docs/get-started', null],
     ]);
+    // Geometry at the six visible phone heights belongs to home.spec.ts and large-text.spec.ts.
+    // Keep the source order usable at those heights when enlarged text needs vertical scrolling.
+    const actions = view.container.querySelector('.hero-actions');
+    assert.deepEqual([...actions.children].map(el => el.className.includes('hero-install') ? 'install' : el.className.includes('hero-next') ? 'next' : el.getAttribute('data-start-link')), ['web', 'next', 'install']);
+    assert.ok(actions.querySelector('.hero-install h2').textContent.includes(all.hero.phone.install));
+    assert.deepEqual([...actions.querySelectorAll('.hero-stores a')].map(el => el.getAttribute('data-start-link')), ['google_play', 'app_store']);
     const startLinks = [...view.container.querySelectorAll('a')].map((a) => a.getAttribute('data-start-link'));
     assert.deepEqual(startLinks, ['web', 'google_play', 'app_store', null], 'the three start buttons are recorded by name');
   });
