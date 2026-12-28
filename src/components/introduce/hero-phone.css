@@ -177,7 +177,9 @@
   }
 }
 
-@media (max-width: 639px) and (orientation: portrait) and (max-height: 650px) {
+/* Phone browsers leave about 610-760px of the screen height below their bars. Tighten the spacing there
+   so the three start buttons stay on the first screen; taller screens keep the open layout. */
+@media (max-width: 639px) and (orientation: portrait) and (max-height: 760px) {
   #hero .hero-layout {
     padding-top: .75rem;
   }
@@ -185,15 +187,7 @@
     margin-top: .75rem;
   }
   #hero .demo-board {
-    width: min(100%, 10.5rem);
-    padding: 8px;
-    border-radius: 12px;
-  }
-  #hero .demo-cells {
-    gap: 3px;
-  }
-  #hero .demo-chain {
-    margin-left: 2px;
+    width: min(100%, 15rem);
   }
   #hero .demo-hint {
     margin-top: .25rem;
@@ -204,6 +198,20 @@
   #hero .hero-install {
     margin-top: .875rem;
     padding-top: .875rem;
+  }
+}
+
+@media (max-width: 639px) and (orientation: portrait) and (max-height: 650px) {
+  #hero .demo-board {
+    width: min(100%, 10.5rem);
+    padding: 8px;
+    border-radius: 12px;
+  }
+  #hero .demo-cells {
+    gap: 3px;
+  }
+  #hero .demo-chain {
+    margin-left: 2px;
   }
 }
 
