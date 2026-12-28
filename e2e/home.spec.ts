@@ -147,7 +147,8 @@ for (const l of locales) {
               }
               if (cssWidth < 640) {
                 const boxes = await Promise.all([c.play, c.googlePlay, c.appStore].map(control => control.boundingBox()));
-                for (const box of boxes) expect(box!.height).toBeGreaterThanOrEqual(52);
+                // Firefox lays out in 1/60 px units and reports a 52px button at a fractional y as 51.99997.
+                for (const box of boxes) expect(box!.height).toBeGreaterThanOrEqual(52 - 0.01);
                 const demo = (await c.hero.locator('.demo-board').boundingBox())!;
                 const install = (await c.hero.locator('.hero-install h2').boundingBox())!;
                 expect(demo.y + demo.height).toBeLessThan(boxes[0]!.y);
