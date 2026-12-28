@@ -169,5 +169,34 @@ export function g6Cases() {
       autoPlay: [['on', 0, 0, 0, 0], ['delay', 1], ['on', 0, 1, 0, 0], ['off', 0, 1, 0], ['delay', 99], ['chain', 1], ['delay', 100]],
     }));
   }
+
+  // Ownership after a chain change, and turning autoPlay off while the player holds a pad. The 2026-11-11
+  // independent review ran these as local probes; they are shared cases from here on.
+  // The second press lights another pad, so each release shows which lights it owns; whether a release
+  // turns off a pad that a later press of another chain has relit is not decided by this case.
+  run('RUN-G619', ['RS-05', 'RS-06', 'RS-07', 'RL-03'], 'a second input on another chain does not stop the first input\'s endless sound and light',
+    pack({ keySound: '1 1 1 a.wav 0\n2 1 1 b.wav 0', keyLed: { '1 1 1 0': endless, '2 1 1 0': 'o 2 2 00FF00\nd 1000\nf 2 2' } }),
+    [watch, press(0, 0, 'pointer:1'), advance(20), observe, chain(1), advance(20), observe, press(0, 0, 'pointer:2'), advance(20), observe,
+      release(0, 0, 'pointer:2'), advance(20), observe, release(0, 0, 'pointer:1'), advance(20), observe],
+    [[snd(0, 'a.wav', -1), on], [], [snd(1, 'b.wav', -1), ['ledOn', 1, 1, 'ff00ff00', 4]], [stop(1, 'b.wav'), ['ledOff', 1, 1]], [stop(0), off]],
+    ['android'], { screenInputs: true });
+  run('RUN-G620', ['RS-05', 'RL-03', 'RA-02', 'PB-04'], 'turning autoPlay off keeps the endless sound and light of a pad the player holds',
+    pack({ keySound: '1 1 1 a.wav 0', keyLed: { '1 1 1 0': endless }, autoPlay: 'on 1 2\nd 300\noff 1 2\nd 1000' }),
+    [watch, press(), advance(20), observe, { do: 'autoplay', toPads: true }, advance(20), observe, { do: 'autoplayOff' }, advance(20), observe, release(), advance(20), observe],
+    [[snd(0, 'a.wav', -1), on], [['autoOn', 0, 1]], [], [stop(0), off]], ['android', 'web'], { screenInputs: true });
+  run('RUN-G621', ['RS-05', 'RS-07', 'RA-02', 'PB-04'], 'turning autoPlay off stops the endless sound autoPlay took over on a pad the player holds',
+    pack({ keySound: '1 1 1 a.wav 0', autoPlay: 'd 300\non 1 1\nd 5000\noff 1 1' }),
+    [watch, press(), advance(20), observe, { do: 'autoplay', toPads: true }, advance(320), observe, { do: 'autoplayOff' }, advance(20), observe, release(), advance(20), observe],
+    [[snd(0, 'a.wav', -1)], [['autoOn', 0, 0], stop(0), snd(0, 'a.wav', -1)], [stop(0)], []], ['web'], { screenInputs: true });
+
+  // S-11 `..`: resolved inside sounds/ as written; a name that would leave sounds/ names no sound, even
+  // when sounds/ or the pack root holds a file of the remaining name.
+  add('KS-G626', ['S-11'], 'a parent step that stays inside sounds finds the file the author named',
+    pack({ keySound: '1 1 1 fx/../a.wav\n1 2 1 fx\\..\\fx\\s.wav', sounds: ['a.wav', 'fx/s.wav'] }),
+    loaded({ sounds: [cell(0, 0, 0, [q('a.wav')]), cell(0, 1, 0, [q('fx/s.wav')])] }), ['android', 'ios']);
+  add('KS-G627', ['S-11'], 'a name that leaves sounds is a missing sound, never a file outside it or a clamped path',
+    pack({ keySound: '1 1 1 ../a.wav\n1 2 1 fx/../../a.wav', sounds: ['a.wav', 'fx/s.wav'], extra: [{ path: 'a.wav', asset: 'tone-660' }] }),
+    loaded({ errors: ['keySound:missing-file', 'keySound:missing-file'] }), ['android', 'ios']);
+
   return cases;
 }
