@@ -155,3 +155,17 @@ for (const phone of [true, false]) {
     assert.equal(frames.size, 0);
   });
 }
+
+test('portrait phones up to the heights browser bars leave get the tightened first screen; taller ones keep the open layout', () => {
+  // Phone browsers leave 610-760px below their bars (360x680, 390x664, 384x720 among the measured ones).
+  // At those heights the open layout put the store buttons near y = 700, below the first screen;
+  // 412x780 and 390x844 keep the open layout. home.spec.ts measures the buttons at each of these sizes.
+  const css = readFileSync(new URL('./hero-phone.css', import.meta.url), 'utf8');
+  const portraitHeights = [...css.matchAll(/@media \(max-width: 639px\) and \(orientation: portrait\) and \(max-height: (\d+)px\) \{/g)]
+    .map(match => Number(match[1]))
+    .sort((a, b) => a - b);
+  assert.deepEqual(portraitHeights, [650, 760], 'one tier shrinks the pad on short screens, one tightens spacing up to 760px');
+  const tier = css.slice(css.indexOf('(max-height: 760px) {'), css.indexOf('(max-height: 650px) {'));
+  assert.match(tier, /\.demo-board \{\s*width: min\(100%, 15rem\);\s*\}/, 'the pad shrinks only a little below the open 17rem');
+  assert.doesNotMatch(tier, /min-height|font-size|color|order:/, 'only spacing and the pad size change');
+});
