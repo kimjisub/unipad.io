@@ -12,10 +12,15 @@ const locales = [
   { locale: 'en', path: '/en', title: 'Your Launchpad, anywhere.', play: 'Play on Web', guide: 'New here? Read the getting-started guide', menu: 'Open menu', closeMenu: 'Close menu', guideHeading: 'Play your first pack' },
 ] as const;
 
-/** Phone sizes come from the design measurements; 768 and 820 are the common tablet widths. */
+/** Phone heights include the space left by browser bars; 768 and 820 cover tablets. */
 const sizes = [
   { width: 320, height: 568, aboveFold: true, guideAboveFold: false },
   { width: 360, height: 640, aboveFold: true, guideAboveFold: false },
+  { width: 360, height: 680, aboveFold: true, guideAboveFold: false },
+  { width: 390, height: 664, aboveFold: true, guideAboveFold: false },
+  { width: 384, height: 720, aboveFold: true, guideAboveFold: false },
+  { width: 412, height: 780, aboveFold: true, guideAboveFold: false },
+  { width: 780, height: 412, aboveFold: false, guideAboveFold: false },
   { width: 639, height: 900, aboveFold: true, guideAboveFold: false },
   { width: 640, height: 900, aboveFold: false, guideAboveFold: false },
   { width: 390, height: 844, aboveFold: true, guideAboveFold: true },
@@ -66,7 +71,7 @@ for (const l of locales) {
     // One page per width: reloading a page in another width cancels the link prefetches the previous
     // width started, which Linux WebKit reports as an uncaught error.
     for (const size of sizes) {
-      test.describe(`${size.width}px`, () => {
+      test.describe(`${size.width}x${size.height}`, () => {
         test.use({ viewport: { width: size.width, height: size.height } });
 
         if (size.width === 390 || size.width === 1440) {
@@ -105,6 +110,7 @@ for (const l of locales) {
         for (const bigText of [false, true]) {
           test(`title, description, three start buttons and the lower sections fit${bigText ? ' at 200% text' : ''}`, async ({ page }, info) => {
             await page.goto(l.path);
+            await expect(page.locator('html')).toHaveAttribute('lang', l.locale);
             // A larger default font size scales everything set in rem, as the browser setting does. Pages use
             // the system font, so a wide one stands in for the widest of them: Verdana where it is installed,
             // otherwise Linux's DejaVu Sans, which is as wide. Neither has Hangul; Windows draws it in Malgun
@@ -115,7 +121,7 @@ for (const l of locales) {
               });
             }
             const c = heroControls(page);
-            await info.attach(`home-${l.locale}-${size.width}-${bigText ? 'large' : 'default'}`, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
+            await info.attach(`home-${l.locale}-${size.width}x${size.height}-${bigText ? 'large' : 'default'}`, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
 
             const cssWidth = await page.evaluate(() => document.documentElement.clientWidth);
             // Native WebKit reserves an 8px scrollbar inside the requested viewport on macOS.
@@ -130,9 +136,25 @@ for (const l of locales) {
 
             if (!bigText && size.aboveFold) {
               const fold = [c.play, c.googlePlay, c.appStore, ...(size.guideAboveFold ? [c.guide] : [])];
-              for (const control of fold) {
+              const measurements = await Promise.all(fold.map(async control => {
                 const box = (await control.boundingBox())!;
-                expect(box.y + box.height, 'above the fold').toBeLessThanOrEqual(size.height);
+                return { text: await control.innerText(), ...box, bottom: box.y + box.height };
+              }));
+              await info.attach('first-screen-buttons', { body: JSON.stringify(measurements, null, 2), contentType: 'application/json' });
+              for (const box of measurements) {
+                expect(box.y, 'starts inside the first screen').toBeGreaterThanOrEqual(0);
+                expect(box.bottom, 'above the fold').toBeLessThanOrEqual(size.height);
+              }
+              if (cssWidth < 640) {
+                const boxes = await Promise.all([c.play, c.googlePlay, c.appStore].map(control => control.boundingBox()));
+                // Firefox lays out in 1/60 px units and reports a 52px button at a fractional y as 51.99997.
+                for (const box of boxes) expect(box!.height).toBeGreaterThanOrEqual(52 - 0.01);
+                const demo = (await c.hero.locator('.demo-board').boundingBox())!;
+                const install = (await c.hero.locator('.hero-install h2').boundingBox())!;
+                expect(demo.y + demo.height).toBeLessThan(boxes[0]!.y);
+                expect(boxes[0]!.y + boxes[0]!.height).toBeLessThan(install.y);
+                expect(install.y + install.height).toBeLessThan(boxes[1]!.y);
+                expect(boxes[1]!.y).toBe(boxes[2]!.y);
               }
             }
 
