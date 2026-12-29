@@ -16,7 +16,10 @@ function refused(name: string) {
 }
 
 /** One controller on `profile`, behind a browser whose person answered the prompt with `refusal`. */
-function browser(t: { after(fn: () => void): void }, refusal: Refusal, portName = 'Launchpad X MIDI', refusalName = 'NotAllowedError') {
+/** What the browser's permission query answers for MIDI with and without device control; absent: no query. */
+type PermissionAnswer = (sysex: boolean) => PermissionState;
+
+function browser(t: { after(fn: () => void): void }, refusal: Refusal, portName = 'Launchpad X MIDI', refusalName = 'NotAllowedError', permission?: PermissionAnswer) {
   const requests: Array<MIDIOptions | undefined> = [];
   const sent: number[][] = [];
   const input = { name: portName, onmidimessage: null as ((event: { data: Uint8Array }) => void) | null };
@@ -29,7 +32,15 @@ function browser(t: { after(fn: () => void): void }, refusal: Refusal, portName 
     return access;
   };
   for (const [key, value] of Object.entries({
-    navigator: { requestMIDIAccess },
+    navigator: {
+      requestMIDIAccess,
+      ...(permission && {
+        permissions: { query: async ({ name, sysex }: { name: string; sysex?: boolean }) => {
+          assert.equal(name, 'midi');
+          return { state: permission(sysex === true) };
+        } },
+      }),
+    },
     window: { setTimeout: (fn: () => void) => { fn(); return 1; }, clearTimeout: () => {} },
   })) {
     const original = Object.getOwnPropertyDescriptor(globalThis, key);
@@ -38,17 +49,24 @@ function browser(t: { after(fn: () => void): void }, refusal: Refusal, portName 
   }
   const pads: Array<[number, number, boolean]> = [];
   const functions: number[] = [];
+  const listener = {
+    onPadTouch: (x: number, y: number, pressed: boolean) => pads.push([x, y, pressed]),
+    onChainTouch: () => {},
+    onFunctionKey: (key: number) => functions.push(key),
+  };
   const connect = (profile: LaunchpadProfile = 'auto') => {
     const midi = new MidiConnection();
-    const result = midi.connect({
-      onPadTouch: (x, y, pressed) => pads.push([x, y, pressed]),
-      onChainTouch: () => {},
-      onFunctionKey: key => functions.push(key),
-    }, { profile });
+    const result = midi.connect(listener, { profile });
+    return { midi, result };
+  };
+  /** What opening a pack does: reconnect only what the browser already granted. */
+  const reconnect = () => {
+    const midi = new MidiConnection();
+    const result = midi.reconnectIfAllowed(listener, { profile: 'auto' });
     return { midi, result };
   };
   const emit = (data: number[]) => input.onmidimessage?.({ data: new Uint8Array(data) });
-  return { requests, sent, pads, functions, connect, emit };
+  return { requests, sent, pads, functions, connect, reconnect, emit };
 }
 
 const sysex = (messages: number[][]) => messages.filter(message => message[0] === 0xf0);
@@ -103,5 +121,54 @@ test('a failure that is not a refusal is not asked again', async t => {
   const device = browser(t, 'other');
   const { result } = device.connect();
   assert.equal(await result, 'failed');
+  assert.deepEqual(device.requests, [{ sysex: true }]);
+});
+
+// Opening a pack must never show the browser's prompt: it reconnects only what the person already
+// allowed, and otherwise leaves the asking to the connect button.
+const NOT_GRANTED: Array<[string, PermissionAnswer | undefined]> = [
+  ['not asked yet', () => 'prompt'],
+  ['refused', () => 'denied'],
+  ['answered by a browser without a MIDI permission query', undefined],
+];
+for (const [label, permission] of NOT_GRANTED) test(`opening a pack requests nothing when MIDI is ${label}`, async t => {
+  const device = browser(t, 'none', undefined, undefined, permission);
+  const { midi, result } = device.reconnect();
+  assert.equal(await result, 'notAllowed');
+  assert.deepEqual(device.requests, []);
+  assert.equal(midi.getStatus().connected, false);
+});
+
+test('opening a pack requests nothing when the permission query fails', async t => {
+  const device = browser(t, 'none', undefined, undefined, () => { throw new TypeError("'midi' is not a valid PermissionName"); });
+  const { result } = device.reconnect();
+  assert.equal(await result, 'notAllowed');
+  assert.deepEqual(device.requests, []);
+});
+
+test('opening a pack reconnects with device control when it was already allowed', async t => {
+  const device = browser(t, 'none', undefined, undefined, () => 'granted');
+  const { midi, result } = device.reconnect();
+  assert.equal(await result, 'connected');
+  assert.deepEqual(device.requests, [{ sysex: true }]);
+  assert.equal(midi.getStatus().resolvedProfile, 'launchpad_x');
+  assert.equal(sysex(device.sent).length, 2, 'the model is switched into its lighting mode');
+  device.emit([0x90, 81, 100]);
+  assert.deepEqual(device.pads, [[0, 0, true]]);
+});
+
+test('opening a pack reconnects without device control when only the devices were allowed', async t => {
+  // Asking for control here would show the prompt the person has not answered for it.
+  const device = browser(t, 'control', undefined, undefined, sysexAsked => (sysexAsked ? 'prompt' : 'granted'));
+  const { result } = device.reconnect();
+  assert.equal(await result, 'connectedWithoutSysEx');
+  assert.deepEqual(device.requests, [{ sysex: false }]);
+  assert.deepEqual(sysex(device.sent), []);
+});
+
+test('the connect button still asks when opening the pack did not', async t => {
+  const device = browser(t, 'none', undefined, undefined, () => 'prompt');
+  assert.equal(await device.reconnect().result, 'notAllowed');
+  assert.equal(await device.connect().result, 'connected');
   assert.deepEqual(device.requests, [{ sysex: true }]);
 });

@@ -1607,7 +1607,8 @@ export function useUniPadEngine() {
 
       requestScreenWakeLock();
 
-      // MIDI 연결은 비동기로 처리 (권한 다이얼로그가 로딩을 차단하지 않도록)
+      // Opening a pack never shows the browser's device prompt; only the connect button asks. A
+      // browser that already granted the devices reconnects here without asking.
       const midi = new MidiConnection();
       midiRef.current = midi;
       const midiListener: MidiControllerListener = {
@@ -1674,7 +1675,7 @@ export function useUniPadEngine() {
         },
       };
       midiListenerRef.current = midiListener;
-      midi.connect(midiListener, {
+      void midi.reconnectIfAllowed(midiListener, {
         profile: midiProfileRef.current,
         onStatusChange: status => { if (midiRef.current === midi) applyControllerStatus(status); },
       });

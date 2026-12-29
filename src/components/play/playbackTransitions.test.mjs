@@ -23,6 +23,8 @@ stub('../../lib/unipack/index.ts', { ...real,
   MidiConnection: class {
     constructor() { midiConnections.push(this); this.released = false; this.connected = nextMidiConnected; }
     async connect(listener, options) { midiListener = listener; const gate = midiConnectGate; midiConnectGate = null; if (gate) await gate; options?.onStatusChange?.(this.getStatus()); return this.connected; }
+    // A browser that already allowed MIDI: opening a pack reconnects as the connect button does.
+    reconnectIfAllowed(listener, options) { return this.connect(listener, options); }
     getStatus() { return { connected: this.connected, requestedProfile: 'auto', resolvedProfile: this.connected ? 'launchpad_x' : 'none', inputName: this.connected ? 'Launchpad X' : null, outputName: this.connected ? 'Launchpad X' : null }; }
     release() { this.released = true; } sendPadLed(x, y, value) { midiLog.push(['pad', x, y, value]); } sendChainLed() {} sendFunctionKeyLed(index, value) { midiLog.push(['round', index, value]); } clearAllLeds() { midiLog.push(['clear']); }
   },

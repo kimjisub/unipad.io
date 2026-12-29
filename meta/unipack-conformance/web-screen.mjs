@@ -34,6 +34,7 @@ stub('../../src/lib/unipack/index.ts', { ...real,
   getSetting: async () => null, setSetting: async () => {},
   MidiConnection: class {
     async connect(listener) { midi = listener; return false; }
+    async reconnectIfAllowed(listener) { midi = listener; return 'notAllowed'; }
     getStatus() { return { connected: false, requestedProfile: 'auto', resolvedProfile: 'none', inputName: null, outputName: null }; }
     release() {} sendPadLed() {} sendChainLed() {} sendFunctionKeyLed() {} clearAllLeds() {}
   },
