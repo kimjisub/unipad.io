@@ -11,6 +11,7 @@ import { PadGrid } from './PadGrid';
 import { ChainBar } from './ChainBar';
 import { ControlPanel } from './ControlPanel';
 import { OptionPanel, OPTION_PANEL_WIDTH_PX } from './OptionPanel';
+import { packCover } from '@/lib/unipack/packCover';
 import { MainScreen, ConfirmDialog } from './MainScreen';
 import { StoreModal } from './StoreModal';
 import { SkinImage } from './SkinImage';
@@ -38,7 +39,6 @@ import {
   updateUniPackLastOpened,
   saveUniPackAutoPlay,
   saveUniPackCover,
-  packCover,
   toggleUniPackBookmark,
   saveTheme,
   getTheme,
@@ -751,12 +751,16 @@ export function PlayPage() {
     setPadGuideReplay(false);
     const packId = currentPackIdRef.current;
     if (packId) setLastPlayedPackId(packId);
-    // Packs saved before covers get theirs from the pack already in memory; the archive is not read again.
-    if (packId && state.unipack && savedPacks.some((pack) => pack.id === packId && !pack.cover)) {
-      saveUniPackCover(packId, packCover(state.unipack)).catch(() => {});
-    }
     setLoadingPackTitle(null);
     unload();
+    // Packs saved before covers get theirs from the pack already in memory; the archive is not read again.
+    try {
+      if (packId && state.unipack && savedPacks.some((pack) => pack.id === packId && !pack.cover)) {
+        saveUniPackCover(packId, packCover(state.unipack)).catch(() => {});
+      }
+    } catch {
+      // A cover is only a picture; leaving the pack never waits for one.
+    }
     currentPackIdRef.current = null;
     syncPackUrl(null);
     refreshLists();
