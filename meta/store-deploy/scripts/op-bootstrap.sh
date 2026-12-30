@@ -112,12 +112,16 @@ elif [ "$PLATFORM" = "ios" ]; then
   VAULT="${OP_VAULT:-}"
   if [ -z "$VAULT" ]; then
     # Node, not plutil: the script's tests run on Linux CI, where plutil does not exist.
+    # The item JSON carries the field values. An uncaught JSON.parse error makes node print the
+    # offending input line to stderr, so a cut-off or prefixed answer would leak the key: the parse
+    # is caught and exits silently, and node's stderr is discarded as a second guard.
     VAULT="$(op item get "$ITEM" --format json | node -e '
       let s = ""; process.stdin.on("data", c => { s += c; }).on("end", () => {
-        const id = JSON.parse(s)?.vault?.id;
+        let id;
+        try { id = JSON.parse(s)?.vault?.id; } catch { process.exit(1); }
         if (typeof id !== "string" || !id) process.exit(1);
         process.stdout.write(id);
-      });')" || {
+      });' 2>/dev/null)" || {
       echo "ERROR: could not find the vault of 1Password item '$ITEM'; set OP_VAULT to its vault." >&2
       exit 1
     }

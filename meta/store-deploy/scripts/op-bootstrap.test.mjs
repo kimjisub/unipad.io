@@ -158,6 +158,23 @@ test('without OP_VAULT an item whose vault cannot be found stops with the OP_VAU
   assert.doesNotMatch(calls(), /^read /m);
 });
 
+// The item JSON holds the field values; a malformed answer must not have them echoed by a parse error.
+const LEAKY = `{"id":"item1","fields":[{"label":"key_p8_base64","value":"${FIELDS.key_p8_base64}"}],"vault":{"id":"vaultid9"}}`;
+for (const [name, summary] of [
+  ['text after the JSON', `${LEAKY} trailing`],
+  ['a cut-off answer', LEAKY.slice(0, 75)],
+  ['a warning before the JSON', `[WARN] update available ${LEAKY}`],
+]) {
+  test(`without OP_VAULT an unreadable item answer (${name}) stops with the OP_VAULT hint and shows no value`, t => {
+    const { result, calls } = runIos(t, { summary });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /could not find the vault of 1Password item 'UniPad ASC API Key'; set OP_VAULT/);
+    assert.equal(result.stdout, '');
+    assert.doesNotMatch(result.stdout + result.stderr, /LS0tLS1CRUdJTi/);
+    assert.doesNotMatch(calls(), /^read /m);
+  });
+}
+
 test('a failed iOS field read stops with op\'s message and prints no source line', t => {
   const { result } = runIos(t, { vault: 'Agent', readError: '[ERROR] could not read secret: no such field' });
   assert.notEqual(result.status, 0);
