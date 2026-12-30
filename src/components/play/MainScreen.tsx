@@ -588,7 +588,7 @@ function TotalPanel({
   return (
     <div className="flex min-h-full lg:gap-8 lg:p-8 xl:gap-12 xl:px-10">
       {/* A pointer shortcut only, without names: the list beside it holds the same packs as controls. */}
-      <div aria-hidden className="hidden min-w-0 flex-1 grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] content-start gap-5 lg:grid">
+      <div aria-hidden className="hidden min-w-0 flex-1 grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] content-start gap-5 lg:grid">
         {shownPacks.map((pack) => (
           <div key={pack.id} className="cursor-pointer rounded-2xl transition-colors hover:bg-control" onClick={() => onSelect(pack.id)}>
             <CoverTile pack={pack} className="aspect-square rounded-2xl p-3.5 hover:bg-transparent" />
@@ -734,7 +734,7 @@ function PackDetailPanel({
 
         {/* On narrow screens the actions stay at the panel's bottom edge while the facts scroll behind them. */}
         <div className="sticky bottom-0 order-last mt-auto flex flex-wrap items-center gap-1 bg-surface py-3 lg:static lg:order-none lg:my-8 lg:bg-transparent lg:py-0">
-          <button className="btn btn-primary order-last min-h-[52px] flex-1 px-4 lg:order-none lg:mr-2 lg:flex-none lg:px-7" onClick={onPlay}>
+          <button className="btn btn-primary order-last min-h-[52px] flex-1 px-4 lg:order-none lg:mr-1 lg:flex-none lg:pl-5 lg:pr-6" onClick={onPlay}>
             <Play aria-hidden className="h-[20px] w-[20px] shrink-0" fill="currentColor" />
             {tCommon('play')}
           </button>
@@ -832,7 +832,7 @@ function UnipackListItem({
       <div className="min-w-0 flex-1 self-center py-1">
         <div className="truncate text-base font-medium leading-snug">{packDisplayTitle(pack)}</div>
         {/* The producer gives way; what the pack can do always reads whole. */}
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground lg:flex-nowrap">
           <span className="min-w-0 max-w-full flex-[0_1_auto] truncate">{pack.producerName}</span>
           <span className="flex shrink-0 flex-wrap items-center gap-x-2 whitespace-nowrap">
             {pack.keyLedExist && <span>{tBadge('led')}</span>}
