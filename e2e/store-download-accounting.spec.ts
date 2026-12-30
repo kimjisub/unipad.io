@@ -420,11 +420,13 @@ test('a separate new download gets a fresh receipt and adds one more after save'
 test('phone-width store information stays unchanged while a saved pack is counted', async ({ page }, info) => {
   await page.setViewportSize({ width: 844, height: 390 });
   const f = await setup(page);
-  await expect(f.row.getByText('1 downloads', { exact: true })).toBeVisible();
+  const downloads = page.getByRole('dialog', { name: 'Store', exact: true }).locator('dl > div').filter({ hasText: 'Downloads' }).locator('dd');
+  await expect(downloads).toBeVisible();
+  await expect(downloads).toHaveText('1');
   await f.row.getByRole('button', { name: 'Download', exact: true }).click();
   await expect(f.row.getByRole('button', { name: 'Play now', exact: true })).toBeVisible();
   await expect.poll(f.count).toBe(2);
-  await expect(f.row.getByText('1 downloads', { exact: true })).toBeVisible();
+  await expect(downloads).toHaveText('1');
   expect(f.forbidden).toEqual([]);
   await info.attach('phone-store', { body: await page.screenshot(), contentType: 'image/png' });
 });
