@@ -759,7 +759,7 @@ function PackDetailPanel({
 
         {/* On narrow screens the actions stay at the panel's bottom edge while the facts scroll behind them. */}
         <div className="sticky bottom-0 order-last mt-auto flex flex-wrap items-center gap-1 bg-surface py-3 lg:static lg:order-none lg:my-8 lg:bg-transparent lg:py-0">
-          <button className="btn btn-primary order-last min-h-[52px] flex-1 px-4 lg:order-none lg:mr-1 lg:flex-none lg:pl-5 lg:pr-6" onClick={onPlay}>
+          <button className="btn btn-primary order-last min-h-[52px] flex-1 px-[16px] lg:order-none lg:mr-1 lg:flex-none lg:pl-5 lg:pr-6" onClick={onPlay}>
             <Play aria-hidden className="h-[20px] w-[20px] shrink-0" fill="currentColor" />
             {tCommon('play')}
           </button>

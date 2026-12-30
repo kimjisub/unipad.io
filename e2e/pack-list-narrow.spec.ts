@@ -351,7 +351,8 @@ for (const text of locales) {
         }
         await testInfo.attach('bookmarked-pack', { body: await page.screenshot(), contentType: 'image/png' });
         await testInfo.attach('feature-label-bounds', { body: JSON.stringify(measurements), contentType: 'application/json' });
-        expect(measurements.length).toBeGreaterThanOrEqual(3);
+        // LED and Autoplay. The bookmark is an icon, checked on its own above and below.
+        expect(measurements.length).toBeGreaterThanOrEqual(2);
         expect(measurements.every(label => label.inside), JSON.stringify(measurements)).toBe(true);
         const bookmark = await row.locator('svg.lucide-bookmark').boundingBox();
         expect(bookmark!.width, 'bookmark retains its icon width').toBeGreaterThanOrEqual(12);

@@ -662,7 +662,7 @@ function FilterChip({
   return (
     <button
       aria-pressed={active}
-      className={`min-h-11 min-w-11 whitespace-nowrap rounded-full px-3 text-sm font-semibold transition-colors lg:[@media(pointer:fine)]:min-h-9 ${
+      className={`min-h-11 min-w-11 whitespace-nowrap rounded-full px-[12px] text-sm font-semibold transition-colors lg:[@media(pointer:fine)]:min-h-9 ${
         active ? 'bg-control text-white' : 'text-muted-foreground hover:text-white'
       }`}
       onClick={onClick}
