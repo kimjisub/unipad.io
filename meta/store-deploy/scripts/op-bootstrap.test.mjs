@@ -84,7 +84,7 @@ for (const platform of ['android', 'ios']) {
 const FIELDS = { key_id: 'KEYID12345', issuer_id: '00000000-1111-2222-3333-444444444444', key_p8_base64: 'LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0t' };
 const SUMMARY = '{"id":"item1","title":"UniPad ASC API Key","vault":{"id":"vaultid9","name":"Agent"}}';
 
-function runIos(t, { vault, readError = '' } = {}) {
+function runIos(t, { vault, readError = '', summary = SUMMARY } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'op-bootstrap-ios-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const scripts = join(root, 'web/meta/store-deploy/scripts');
@@ -116,7 +116,7 @@ function runIos(t, { vault, readError = '' } = {}) {
     '',
   ].join('\n'));
   chmodSync(join(bin, 'op'), 0o755);
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_LOG: log, FAKE_SUMMARY: SUMMARY,
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_LOG: log, FAKE_SUMMARY: summary,
     FAKE_VAULT: vault ?? 'vaultid9', FAKE_READ_ERROR: readError };
   delete env.OP_VAULT;
   if (vault) env.OP_VAULT = vault;
@@ -148,6 +148,14 @@ test('without OP_VAULT the iOS key fields are read from the vault the item is in
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(sourced(envFile), FIELDS);
   assert.match(calls(), /^read op:\/\/vaultid9\/UniPad ASC API Key\/key_id$/m);
+});
+
+test('without OP_VAULT an item whose vault cannot be found stops with the OP_VAULT hint', t => {
+  const { result, calls } = runIos(t, { summary: '{"id":"item1","title":"UniPad ASC API Key"}' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /could not find the vault of 1Password item 'UniPad ASC API Key'; set OP_VAULT/);
+  assert.equal(result.stdout, '');
+  assert.doesNotMatch(calls(), /^read /m);
 });
 
 test('a failed iOS field read stops with op\'s message and prints no source line', t => {

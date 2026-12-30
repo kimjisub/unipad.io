@@ -111,7 +111,13 @@ elif [ "$PLATFORM" = "ios" ]; then
   # so without OP_VAULT (a signed-in person) the vault is taken from the item itself.
   VAULT="${OP_VAULT:-}"
   if [ -z "$VAULT" ]; then
-    VAULT="$(op item get "$ITEM" --format json | plutil -extract vault.id raw -o - -)" || {
+    # Node, not plutil: the script's tests run on Linux CI, where plutil does not exist.
+    VAULT="$(op item get "$ITEM" --format json | node -e '
+      let s = ""; process.stdin.on("data", c => { s += c; }).on("end", () => {
+        const id = JSON.parse(s)?.vault?.id;
+        if (typeof id !== "string" || !id) process.exit(1);
+        process.stdout.write(id);
+      });')" || {
       echo "ERROR: could not find the vault of 1Password item '$ITEM'; set OP_VAULT to its vault." >&2
       exit 1
     }
