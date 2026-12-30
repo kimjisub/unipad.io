@@ -221,12 +221,23 @@ retain their original hashes and expectations as history, including the supersed
 
 ## G6 cases and current app corrections
 
-`g6-cases.mjs` adds 57 cases (49 initial cases, six archive-identity collision cases and two song-time wormhole cases). Each declares `expectedFailing`: the apps expected to need a
+`g6-cases.mjs` adds 62 cases (49 initial cases, six archive-identity collision cases, two song-time wormhole cases, three ownership cases and two `..` path cases). Each declares `expectedFailing`: the apps expected to need a
 correction at the original code-comparison baseline. These historical annotations do not describe
 the latest app versions: use results from the exact app commit and corpus hash for current status.
 In particular, RUN-G605/RUN-G616 retain their pre-song-time implementation annotations so the
 393-case corpus stays byte-identical to the reviewed app copies. This field never changes
 classification or expected output.
+
+RUN-G619..621 come from the 2026-11-11 independent review's local probes. RUN-G619: after a chain
+change, a second input on the same pad starts its own endless sound and light; releasing it stops only
+those, and the first input's sound and light end at its own release (RS-05..07, RL-03). Its second
+press lights another pad, so whether a release turns off a pad that a later press of another chain has
+relit is left open. RUN-G620: turning autoPlay off keeps what the player holds. RUN-G621: once autoPlay
+has pressed the player's held pad again in the same chain, the endless sound is autoPlay's and turning
+autoPlay off stops it. KS-G626/627 resolve `..` inside `sounds/` and treat a name that leaves it as
+missing, with a same-named file both in `sounds/` and at the pack root. GRAMMAR.md's last column names,
+for each item without a case (F-05, F-06, A-03..A-05, A-07, PB-01..03, PB-05, PB-06, PB-09) and for
+pausing autoPlay's last wait (PB-04), why no case reaches it and the apps' tests with the same input.
 Observed failures can be recorded in `divergences.json`; the report still calls them `fail`.
 KS-B08 and KL-BE10 deliberately have no Android pin or representation exception.
 
@@ -526,8 +537,8 @@ current corpus and hash; historical pins never change what gets copied.
 
 `product-cases.mjs` extends the same canonical corpus with 122 cases: 21 exact integer costs,
 85 physical audio files, eight physical WAV generation recipes, one ordered selection, five mapper
-outputs and two trailing-wait observations. Together with the two song-time wormhole cases above,
-the corpus has 393 cases. The nine PB items in
+outputs and two trailing-wait observations. Together with the two song-time wormhole cases, the
+three ownership cases and the two `..` path cases above, the corpus has 398 cases. The nine PB items in
 GRAMMAR.md state the adopted behavior. Their app-level confirmation remains limited: common operation
 results never certify interruption, screen input ownership, stored settings, atomic backup/restore,
 real decoding, device output or resource failures. Missing app evidence remains unverified.

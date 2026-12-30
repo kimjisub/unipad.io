@@ -426,17 +426,26 @@ test.describe('the scroll-to-top button', () => {
 });
 
 for (const locale of ['ko', 'en']) {
-  for (const width of [320, 390]) {
-    largeText(`portrait home actions stay reachable at ${width}px with 200% browser text in ${locale}`, async ({ page, browserName }, info) => {
-      test.skip(browserName === 'webkit', 'WebKit exposes no browser default-font preference; the root-font checks remain supplemental.');
-      await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
-      await useLargeText(page);
-      await page.goto(`/${locale}`);
+  for (const { width, height } of [
+    { width: 320, height: 568 }, { width: 360, height: 640 },
+    { width: 360, height: 680 }, { width: 390, height: 664 },
+    { width: 384, height: 720 }, { width: 412, height: 780 },
+    { width: 390, height: 844 },
+  ]) {
+    largeText(`portrait home actions stay reachable at ${width}x${height} with 200% browser text in ${locale}`, async ({ page, browserName, baseURL }, info) => {
+      await page.setViewportSize({ width, height });
+      // WebKit has no default-font preference; use the same rem scaling as the supplemental checks.
+      if (browserName === 'webkit') await useLargeRootText(page);
+      else await useLargeText(page);
+      await page.context().addCookies([{ name: 'NEXT_LOCALE', value: locale, url: baseURL! }]);
+      await page.goto('/');
+      await expect(page.locator('html')).toHaveAttribute('lang', locale);
       await expect(page.locator('html')).toHaveCSS('font-size', '32px');
       const hero = page.locator('#hero');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
       const clipped = await hero.locator('h1, h2, p, a').evaluateAll(elements => elements.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent));
       expect(clipped).toEqual([]);
+      expect(await hero.locator('h1, h2, p, a').evaluateAll(elements => elements.filter(el => getComputedStyle(el).textOverflow === 'ellipsis').map(el => el.textContent))).toEqual([]);
       await info.attach('portrait-large-first-screen', { body: await page.screenshot(), contentType: 'image/png' });
       for (const [index, control] of (await hero.locator('a').all()).entries()) {
         // scrollIntoViewIfNeeded leaves a link that overhangs the bottom edge by under a pixel where it is.

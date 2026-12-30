@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { waitForReaderTestExit } from './voiceover-process-exit.mjs';
 
 const scripts = new URL('./', import.meta.url);
 
@@ -26,7 +27,7 @@ TrackedChild.prototype.spawn = function (options) {
 `;
 
 for (const scenario of ['late capture deadline', 'unrecognized runner start']) {
-  test(`fault-test cleanup reports ${scenario} without external termination`, { skip: process.platform === 'win32' }, t => {
+  test(`fault-test cleanup reports ${scenario} without external termination`, { skip: process.platform === 'win32' }, async t => {
     const folder = mkdtempSync(join(tmpdir(), 'reader-fault-cleanup-'));
     let children = [];
     let fixturePid;
@@ -65,17 +66,9 @@ for (const scenario of ['late capture deadline', 'unrecognized runner start']) {
       assert.match(output, probe ? /termination must start exactly at the deadline/ : /Reader test real-time watchdog exceeded 30000 ms/);
       assert.doesNotMatch(output, /Reader test process cleanup exceeded/);
       assert.ok(children.length > 0, 'the real fixture must have spawned its runner');
-      // Read actual group members, including collectors whose leader already exited.
-      const query = spawnSync('ps', ['-ax', '-o', 'pid=,pgid=,stat='], { encoding: 'utf8' });
-      assert.ifError(query.error);
-      assert.equal(query.status, 0, query.stderr);
-      for (const child of children) {
-        const alive = query.stdout.trim().split('\n').filter(line => {
-          const [pid, group, state] = line.trim().split(/\s+/);
-          return (child.detached ? Number(group) === child.pid : Number(pid) === child.pid) && !state.startsWith('Z');
-        });
-        assert.deepEqual(alive, [], `fixture left processes for ${child.pid}`);
-      }
+      // A leader's close event does not mean its killed descendants have finished
+      // exiting. Observe completion separately; never send another kill to pass.
+      await waitForReaderTestExit(children);
       t.diagnostic(`${scenario}: exit 1 without outer watchdog; ${children.length} owned process group(s) reaped in ${Math.round(performance.now() - started)} ms; pids=${children.map(child => child.pid).join(",")}`);
     } finally {
       // Fallback is only for a failed regression; it cannot make the test pass.

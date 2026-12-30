@@ -56,6 +56,8 @@ stub('../../lib/unipack/index.ts', { ...real,
   },
   MidiConnection: class {
     async connect() { started.midi++; return false; }
+    // A browser that already allowed MIDI: opening a pack reconnects as the connect button does.
+    reconnectIfAllowed(listener, options) { return this.connect(listener, options); }
     getStatus() { return { connected: false, requestedProfile: 'auto', resolvedProfile: 'none', inputName: null, outputName: null }; }
     release() {} sendPadLed() {} sendChainLed() {} sendFunctionKeyLed() {} clearAllLeds() {}
   },

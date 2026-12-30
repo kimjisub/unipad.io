@@ -88,7 +88,7 @@ test('iOS sound-stop and chain-reset cases require observed results', () => {
 
 test('G6 cases cannot count a missing result, a claimed pass or an injected wrong output', () => {
   const added = corpus.cases.filter((c) => /-G6/.test(c.id));
-  assert.equal(added.length, 57);
+  assert.equal(added.length, 62);
   for (const c of added) for (const platform of PLATFORMS) {
     const only = { corpus: { ...corpus, cases: [c] }, sha256: canonical.sha256 };
     const result = (cases) => ({ platform, corpusSha256: canonical.sha256, cases });

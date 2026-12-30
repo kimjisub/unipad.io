@@ -12,7 +12,11 @@ export interface BrowserProbe {
     outputSamplesSinceStart: () => number | null;
   };
   /** `messages` reach the launchpad output, `synthMessages` the synthesizer Windows always lists. */
-  midi: { supported: boolean; requests: MIDIOptions[]; messages: number[][]; synthMessages: number[][]; emit: (data: number[]) => void; unplug: () => void; plugAnother: () => void };
+  midi: {
+    supported: boolean; requests: MIDIOptions[]; messages: number[][]; synthMessages: number[][]; emit: (data: number[]) => void; unplug: () => void; plugAnother: () => void;
+    /** What the browser's permission query answers, with and without device control (SysEx). */
+    permission: { sysex: PermissionState; plain: PermissionState };
+  };
 }
 
 declare global {
@@ -315,7 +319,7 @@ export async function installBrowserProbe(page: Page) {
           return Math.floor((context.currentTime - output.runningSince) * context.sampleRate);
         },
       };
-      const midi: BrowserProbe['midi'] = { supported: typeof navigator.requestMIDIAccess === 'function', requests: [], messages: [], synthMessages: [], emit: () => {}, unplug: () => {}, plugAnother: () => {} };
+      const midi: BrowserProbe['midi'] = { supported: typeof navigator.requestMIDIAccess === 'function', requests: [], messages: [], synthMessages: [], emit: () => {}, unplug: () => {}, plugAnother: () => {}, permission: { sysex: 'granted', plain: 'granted' } };
       window.browserProbe = { audio, midi };
       // Insert a transparent analyser AFTER the application's output gain, before the
       // native destination. Measuring a source would miss a muted/disconnected output.
@@ -380,6 +384,16 @@ export async function installBrowserProbe(page: Page) {
       if (midi.supported) Object.defineProperty(navigator, 'requestMIDIAccess', {
         configurable: true,
         value: async (options: MIDIOptions) => { midi.requests.push(options); return access; },
+      });
+      // The fake controller stands for a browser that already allowed MIDI, so opening a pack
+      // reconnects it without a prompt; a test that needs a browser not yet asked uses the real query.
+      const query = navigator.permissions?.query.bind(navigator.permissions);
+      if (midi.supported && query) Object.defineProperty(navigator.permissions, 'query', {
+        configurable: true,
+        value: async (descriptor: PermissionDescriptor & { sysex?: boolean }) => {
+          if (descriptor.name !== 'midi') return query(descriptor);
+          return { name: 'midi', state: descriptor.sysex ? midi.permission.sysex : midi.permission.plain, onchange: null } as unknown as PermissionStatus;
+        },
       });
     });
 }

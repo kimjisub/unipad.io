@@ -26,6 +26,11 @@ export interface MidiConnectionStatus {
  */
 export type MidiConnectResult = 'connected' | 'connectedWithoutSysEx' | 'noDevice' | 'denied' | 'unsupported' | 'failed' | 'superseded';
 
+interface MidiConnectOptions {
+  profile?: LaunchpadProfile;
+  onStatusChange?: (status: MidiConnectionStatus) => void;
+}
+
 type ResolvedProfile = Exclude<LaunchpadProfile, 'auto'>;
 
 /** An output that gets lights, encoded for the model it is. */
@@ -220,13 +225,32 @@ export class MidiConnection {
   private connectionRevision = 0;
   private sysexAllowed = true;
 
-  async connect(
+  /** Asks the browser for MIDI devices, showing its prompt when it has not been answered yet. */
+  async connect(listener: MidiControllerListener, options?: MidiConnectOptions): Promise<MidiConnectResult> {
+    const result = await this.open(listener, options, requestMidiAccess);
+    // The prompt always answers; a refusal arrives as a rejection, never as nothing granted.
+    return result === 'notAllowed' ? 'denied' : result;
+  }
+
+  /**
+   * Opens devices only when the browser already granted them, so opening a pack never shows the
+   * prompt; otherwise (not asked yet, refused, or the browser cannot say) nothing is requested and
+   * the person connects from the connect button.
+   */
+  reconnectIfAllowed(listener: MidiControllerListener, options?: MidiConnectOptions): Promise<MidiConnectResult | 'notAllowed'> {
+    return this.open(listener, options, async () => {
+      const granted = await grantedMidiAccess();
+      if (!granted) return null;
+      const sysex = granted === 'sysex';
+      return { access: await navigator.requestMIDIAccess({ sysex }), sysex };
+    });
+  }
+
+  private async open(
     listener: MidiControllerListener,
-    options?: {
-      profile?: LaunchpadProfile;
-      onStatusChange?: (status: MidiConnectionStatus) => void;
-    },
-  ): Promise<MidiConnectResult> {
+    options: MidiConnectOptions | undefined,
+    request: () => Promise<{ access: MIDIAccess; sysex: boolean } | null>,
+  ): Promise<MidiConnectResult | 'notAllowed'> {
     const revision = ++this.connectionRevision;
     this.listener = listener;
     this.requestedProfile = options?.profile ?? 'auto';
@@ -237,8 +261,10 @@ export class MidiConnection {
     }
 
     try {
-      const { access, sysex } = await requestMidiAccess();
+      const granted = await request();
       if (revision !== this.connectionRevision) return 'superseded';
+      if (!granted) return 'notAllowed';
+      const { access, sysex } = granted;
       this.midiAccess = access;
       this.sysexAllowed = sysex;
       this.setupDevices();
@@ -826,6 +852,24 @@ async function requestMidiAccess(): Promise<{ access: MIDIAccess; sysex: boolean
     if (!isPermissionRefusal(err)) throw err;
     return { access: await navigator.requestMIDIAccess({ sysex: false }), sysex: false };
   }
+}
+
+/**
+ * The access the browser already granted, read without a prompt: `sysex` when device control was
+ * allowed, `plain` when only the devices were. Null when not asked yet, refused, or the browser has
+ * no MIDI permission query or fails it (Firefox throws for unknown names).
+ */
+async function grantedMidiAccess(): Promise<'sysex' | 'plain' | null> {
+  if (typeof navigator.permissions?.query !== 'function') return null;
+  const state = async (sysex: boolean) =>
+    (await navigator.permissions.query({ name: 'midi', sysex } as PermissionDescriptor)).state;
+  try {
+    if (await state(true) === 'granted') return 'sysex';
+    if (await state(false) === 'granted') return 'plain';
+  } catch {
+    // Unknown to this browser's permission query: treat as not granted.
+  }
+  return null;
 }
 
 /** The Web MIDI spec names a refused permission SecurityError; Chrome rejects with NotAllowedError. */
