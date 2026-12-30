@@ -1,23 +1,28 @@
-import { fadeThemeColor, themeColorChannels, type ThemeColorChannels as Color } from '@/lib/unipack/ThemeManager';
+import { fadeThemeColor, getDefaultTheme, themeColorChannels, type ThemeColorChannels as Color } from '@/lib/unipack/ThemeManager';
 
-/** The play screen's own options panel background, shown when the theme sets no `option_window`. */
-export const DEFAULT_OPTION_PANEL_BACKGROUND = 'rgba(22,30,43,0.94)';
+/**
+ * The play screen's own menu, used when the theme sets no `option_window`: the player's surfaces from
+ * globals.css, and its cyan for what is on where the theme sets no `option_window_checkbox` either.
+ */
+export const DEFAULT_MENU = {
+  background: '#161e2b',
+  ink: '#ffffff',
+  inkSecondary: '#a6b4c9',
+  control: '#2e3a4e',
+  controlHover: '#3a485f',
+  sliderRest: '#414f66',
+  accent: '#00b8d4',
+} as const;
+
+/** The theme's own accent, or the menu's where the theme leaves `option_window_checkbox` at the built-in colour. */
+export const menuAccent = (optionWindowCheckbox: string | undefined) =>
+  !optionWindowCheckbox || optionWindowCheckbox === getDefaultTheme().colors.optionWindowCheckbox ? DEFAULT_MENU.accent : optionWindowCheckbox;
 
 /** The apps draw a theme's `option_window` at 94% opacity. */
 const OPTION_PANEL_OPACITY = 0.94;
 
 const LIGHT_INK = '#ffffff';
 const DARK_INK = '#161e2b';
-const SEGMENT_TEXT = '#000000';
-
-/** The colours the panel draws besides its content colour and the theme's accent. */
-export const OPTION_PANEL_MARKS = {
-  danger: '#FF6B6B',
-  record: '#ef4444',
-  youtube: '#f87171',
-  website: '#60a5fa',
-  midiConnected: '#22c55e',
-} as const;
 
 /** WCAG AA contrast for text, and for icons and marks that stand for a control or its state. */
 export const MIN_TEXT_CONTRAST = 4.5;
@@ -30,82 +35,34 @@ export const MIN_GRAPHIC_CONTRAST = 3;
 export const panelInk = (percent: number) => `rgb(var(--panel-ink-rgb) / ${percent / 100})`;
 
 const SECONDARY_TEXT_PERCENT = 65;
-const VOLUME_VALUE_PERCENT = 40;
-const HINT_PERCENT = 35;
-const LINK_ICON_PERCENT = 30;
-const LINK_HOVER_PERCENT = 8;
-const SEGMENT_TRACK_PERCENT = 6;
-const INFO_CARD_PERCENT = 6;
-const SEGMENT_IDLE_TEXT_PERCENT = 70;
-const SWITCH_TRACK_ON_FACTOR = 0.5;
-const SWITCH_TRACK_OFF_PERCENT = 10;
-const SWITCH_THUMB_OFF_PERCENT = 70;
-
-export interface SwitchColors {
-  track: string;
-  thumb: string;
-}
-
-export interface SegmentColors {
-  /** Behind all the segments. */
-  track: string;
-  /** The chosen segment's fill and text. */
-  fill: string;
-  text: string;
-  /** The text of the segments not chosen. */
-  idleText: string;
-}
-
-export interface LinkColors {
-  youtube: string;
-  website: string;
-}
-
-export interface CardColors {
-  /** The tint of the content colour the pack info card is filled with. */
-  fill: string;
-  /** The pack title, and the producer and size lines below it. */
-  text: string;
-  secondaryText: string;
-  /** The YouTube and website link icons while not hovered. */
-  linkIcon: string;
-  /** The tint behind a link icon while it is hovered. */
-  linkHoverFill: string;
-  /** The same icons while hovered, on the card with the hover tint behind them. */
-  linkHover: LinkColors;
-}
+const CONTROL_PERCENT = 12;
+const CONTROL_HOVER_PERCENT = 18;
+const CONTROL_ICON_PERCENT = 70;
+const SLIDER_REST_PERCENT = 25;
 
 export interface OptionPanelColors {
   background: string;
-  /** Text, icons, fills and switch parts on the panel. */
+  /** Titles and the labels of what is on. */
   ink: string;
-  /** Section titles and other secondary text. */
+  /** Everything else written on the panel. */
   inkSecondary: string;
-  /** The volume level beside the slider. */
-  volumeValue: string;
-  /** Faint text beside a row's label, such as "Open". */
-  hint: string;
-  /** The close and Quit marks. */
-  danger: string;
-  /** Icons drawn in the theme's accent. */
-  accent: string;
-  midiConnected: string;
-  accentSwitch: SwitchColors;
-  recordSwitch: SwitchColors;
-  switchOff: SwitchColors;
-  segment: SegmentColors;
-  /** The pack info card, which tints the panel behind its text. */
-  card: CardColors;
-  /**
-   * Safari draws the volume slider's thumb white whatever its accent colour, which is lost on a light
-   * panel; there the panel draws the slider itself in its content colour.
-   */
-  drawnVolumeSlider: boolean;
+  /** Behind round toggles that are off, the current mode's row and the buttons, at rest and hovered. */
+  control: string;
+  controlHover: string;
+  /** Text and icons on that fill. */
+  controlInk: string;
+  controlIcon: string;
+  /** The current mode's icon on that fill. */
+  here: string;
+  /** A toggle that is on (and the filled part of the volume slider), and its icon. */
+  on: string;
+  onIcon: string;
+  sliderRest: string;
 }
 
 const BLACK: Color = { r: 0, g: 0, b: 0, alpha: 1 };
 const WHITE: Color = { r: 255, g: 255, b: 255, alpha: 1 };
-/** The dimming laid over the play screen behind the open panel. */
+/** The dimming laid over the play screen behind the menu's columns. */
 const SCRIM: Color = { ...BLACK, alpha: 0.5 };
 
 const channels = (color: string): Color => themeColorChannels(color) ?? BLACK;
@@ -238,54 +195,30 @@ function contentOn(fill: Color, backdrops: Color[], preferred: string, minRatio:
   return contrast(LIGHT_INK) >= contrast(DARK_INK) ? LIGHT_INK : DARK_INK;
 }
 
-function switchOn(color: string, ink: string, backdrops: Color[]): SwitchColors {
-  const css = fadeThemeColor(color, SWITCH_TRACK_ON_FACTOR);
-  const faded = withAlpha(channels(color), SWITCH_TRACK_ON_FACTOR);
-  const track = readable(css, faded, backdrops, MIN_GRAPHIC_CONTRAST);
-  const thumb = contentOn(track === css ? faded : channels(track), backdrops, ink, MIN_GRAPHIC_CONTRAST);
-  return { track, thumb };
-}
-
 /**
- * The options panel colours for a loaded theme colour (`#rrggbb` or `#rrggbbaa`) and the theme's
- * accent: the theme's `option_window` at 94% opacity, replacing any opacity of its own as the
- * Android app does, with content in whichever of white or dark reads better on it. As in the Android
- * app, each colour drawn on the panel keeps its value where it reads on every backdrop the panel can
- * have (text 4.5:1, marks 3:1) and is otherwise moved in lightness until it does; the track behind
- * the segments and the pack info card are thinned on mid greys so their text can read, and what is
- * drawn on them is measured on them, the hovered link icons with the hover tint as well. The faint
- * content colours count too: the volume level, hints and segments not chosen are text; the link
- * icons stand for links, and while hovered stay light where the content colour is light and dark
- * where it is dark. The speaker icon, the expand arrow and the MIDI dot add nothing their row does
- * not say, so they keep their faint colour, as the Android app's expand arrow does.
- * Without a theme colour, the panel keeps its own dark background and its colours as they are.
+ * The menu colours for a loaded theme colour (`#rrggbb` or `#rrggbbaa`) and the accent (`menuAccent`):
+ * the theme's `option_window` at 94% opacity, replacing any opacity of its own as the Android app
+ * does, with content in whichever of white or dark reads better on it. As in the Android app, each
+ * colour drawn on the panel keeps its value where it reads on every backdrop the panel can have (text
+ * 4.5:1, marks 3:1) and is otherwise moved in lightness until it does; the fills behind text are
+ * thinned on mid greys so that text can read, and what is drawn on them is measured on them.
+ * Without a theme colour the menu has its own surfaces, and only the accent is measured.
  */
 export function optionPanelColors(optionWindow: string | undefined, accent: string): OptionPanelColors {
-  const switchOff = { track: panelInk(SWITCH_TRACK_OFF_PERCENT), thumb: panelInk(SWITCH_THUMB_OFF_PERCENT) };
-  if (!optionWindow) {
-    const thumbOn = 'var(--panel-ink)';
+  const accentColor = channels(accent);
+  const accentOn = (backdrops: Color[], controls: Color[]) => {
+    const on = readable(accent, accentColor, backdrops, MIN_GRAPHIC_CONTRAST);
     return {
-      background: DEFAULT_OPTION_PANEL_BACKGROUND,
-      ink: LIGHT_INK,
-      inkSecondary: panelInk(SECONDARY_TEXT_PERCENT),
-      volumeValue: panelInk(VOLUME_VALUE_PERCENT),
-      hint: panelInk(HINT_PERCENT),
-      danger: OPTION_PANEL_MARKS.danger,
-      accent,
-      midiConnected: OPTION_PANEL_MARKS.midiConnected,
-      accentSwitch: { track: fadeThemeColor(accent, SWITCH_TRACK_ON_FACTOR), thumb: thumbOn },
-      recordSwitch: { track: fadeThemeColor(OPTION_PANEL_MARKS.record, SWITCH_TRACK_ON_FACTOR), thumb: thumbOn },
-      switchOff,
-      segment: { track: panelInk(SEGMENT_TRACK_PERCENT), fill: accent, text: SEGMENT_TEXT, idleText: panelInk(SEGMENT_IDLE_TEXT_PERCENT) },
-      card: {
-        fill: panelInk(INFO_CARD_PERCENT),
-        text: 'var(--panel-ink)',
-        secondaryText: panelInk(SECONDARY_TEXT_PERCENT),
-        linkIcon: panelInk(LINK_ICON_PERCENT),
-        linkHoverFill: panelInk(LINK_HOVER_PERCENT),
-        linkHover: { youtube: OPTION_PANEL_MARKS.youtube, website: OPTION_PANEL_MARKS.website },
-      },
-      drawnVolumeSlider: false,
+      here: readable(accent, accentColor, controls, MIN_GRAPHIC_CONTRAST),
+      on,
+      onIcon: contentOn(channels(on), backdrops, DARK_INK, MIN_GRAPHIC_CONTRAST),
+    };
+  };
+  if (!optionWindow) {
+    const { background, ink, inkSecondary, control, controlHover, sliderRest } = DEFAULT_MENU;
+    return {
+      background, ink, inkSecondary, control, controlHover, controlInk: ink, controlIcon: inkSecondary, sliderRest,
+      ...accentOn([channels(background)], [channels(control), channels(controlHover)]),
     };
   }
 
@@ -295,52 +228,22 @@ export function optionPanelColors(optionWindow: string | undefined, accent: stri
   const ink = readable(content, channels(content), backdrops, MIN_TEXT_CONTRAST);
   const inkColor = channels(ink);
   const towards = directionOf(inkColor);
-  const mark = (css: string, on = backdrops, toward?: Color) => readable(css, channels(css), on, MIN_GRAPHIC_CONTRAST, toward);
-  const accentMark = mark(accent);
   /** The content colour at `percent` where it reaches `minRatio` on `on`, else moved further from the panel. */
   const faintInk = (percent: number, minRatio: number, on = backdrops) =>
     readable(panelInk(percent), withAlpha(inkColor, percent / 100), on, minRatio, towards);
-  /** A tint of the content colour laid behind text, and the backdrops that text then has. */
-  const fill = (nominalPercent: number) => {
-    const percent = tintPercentUnder(inkColor, towards, backdrops, nominalPercent);
-    return { css: panelInk(percent), on: tinted(inkColor, percent, backdrops) };
-  };
-  const track = fill(SEGMENT_TRACK_PERCENT);
-  const card = fill(INFO_CARD_PERCENT);
-  const hoveredLink = tinted(inkColor, LINK_HOVER_PERCENT, card.on);
+  const controlPercent = tintPercentUnder(inkColor, towards, backdrops, CONTROL_PERCENT);
+  const hoverPercent = tintPercentUnder(inkColor, towards, backdrops, CONTROL_HOVER_PERCENT);
+  const controls = [controlPercent, hoverPercent].flatMap((percent) => tinted(inkColor, percent, backdrops));
 
   return {
     background: fadeThemeColor(optionWindow.slice(0, 7), OPTION_PANEL_OPACITY),
     ink,
     inkSecondary: faintInk(SECONDARY_TEXT_PERCENT, MIN_TEXT_CONTRAST),
-    volumeValue: faintInk(VOLUME_VALUE_PERCENT, MIN_TEXT_CONTRAST),
-    hint: faintInk(HINT_PERCENT, MIN_TEXT_CONTRAST),
-    danger: mark(OPTION_PANEL_MARKS.danger),
-    accent: accentMark,
-    midiConnected: mark(OPTION_PANEL_MARKS.midiConnected),
-    accentSwitch: switchOn(accent, ink, backdrops),
-    recordSwitch: switchOn(OPTION_PANEL_MARKS.record, ink, backdrops),
-    switchOff: {
-      track: switchOff.track,
-      thumb: faintInk(SWITCH_THUMB_OFF_PERCENT, MIN_GRAPHIC_CONTRAST),
-    },
-    segment: {
-      track: track.css,
-      fill: accentMark,
-      text: contentOn(channels(accentMark), backdrops, SEGMENT_TEXT, MIN_TEXT_CONTRAST),
-      idleText: faintInk(SEGMENT_IDLE_TEXT_PERCENT, MIN_TEXT_CONTRAST, track.on),
-    },
-    card: {
-      fill: card.css,
-      text: readable(ink, inkColor, card.on, MIN_TEXT_CONTRAST, towards),
-      secondaryText: faintInk(SECONDARY_TEXT_PERCENT, MIN_TEXT_CONTRAST, card.on),
-      linkIcon: faintInk(LINK_ICON_PERCENT, MIN_GRAPHIC_CONTRAST, card.on),
-      linkHoverFill: panelInk(LINK_HOVER_PERCENT),
-      linkHover: {
-        youtube: mark(OPTION_PANEL_MARKS.youtube, hoveredLink, towards),
-        website: mark(OPTION_PANEL_MARKS.website, hoveredLink, towards),
-      },
-    },
-    drawnVolumeSlider: towards === BLACK,
+    control: panelInk(controlPercent),
+    controlHover: panelInk(hoverPercent),
+    controlInk: readable(ink, inkColor, controls, MIN_TEXT_CONTRAST, towards),
+    controlIcon: faintInk(CONTROL_ICON_PERCENT, MIN_GRAPHIC_CONTRAST, controls),
+    sliderRest: panelInk(SLIDER_REST_PERCENT),
+    ...accentOn(backdrops, controls),
   };
 }

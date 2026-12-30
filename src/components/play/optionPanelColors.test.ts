@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  DEFAULT_OPTION_PANEL_BACKGROUND,
+  DEFAULT_MENU,
   MIN_GRAPHIC_CONTRAST,
   MIN_TEXT_CONTRAST,
-  OPTION_PANEL_MARKS,
+  menuAccent,
   optionPanelColors,
   panelInk,
 } from './optionPanelColors';
@@ -27,13 +28,13 @@ const ratio = (a: Rgb, b: Rgb) => {
 const screens = (optionWindow: string): Rgb[] =>
   ([[0, 0, 0], [255, 255, 255]] as Rgb[]).map((screen) => mix(rgbOf(optionWindow), 0.94, mix([0, 0, 0], 0.5, screen)));
 
-/** `#rrggbb`, `rgba(…)` or the panel's content colour at an opacity, as [colour, opacity]. */
+/** `#rrggbb`, `#rrggbbaa`, `rgba(…)` or the panel's content colour at an opacity, as [colour, opacity]. */
 function resolve(css: string, ink: string): [Rgb, number] {
   const inkMix = /^rgb\(var\(--panel-ink-rgb\) \/ ([\d.]+)\)$/.exec(css);
   if (inkMix) return [rgbOf(ink), Number(inkMix[1])];
   const rgba = /rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/.exec(css);
   if (rgba) return [[1, 2, 3].map((i) => Number(rgba[i])) as Rgb, Number(rgba[4])];
-  return [rgbOf(css === 'var(--panel-ink)' ? ink : css), 1];
+  return [rgbOf(css), css.length === 9 ? parseInt(css.slice(7), 16) / 255 : 1];
 }
 
 /**
@@ -51,30 +52,35 @@ function worst(optionWindow: string, css: string, ink: string, under: string | s
   }));
 }
 
-test('without a theme options panel colour every panel colour stays as the play screen has always drawn it', () => {
-  assert.deepEqual(optionPanelColors(undefined, ACCENT), {
-    background: DEFAULT_OPTION_PANEL_BACKGROUND,
-    ink: '#ffffff',
-    inkSecondary: panelInk(65),
-    volumeValue: panelInk(40),
-    hint: panelInk(35),
-    danger: OPTION_PANEL_MARKS.danger,
-    accent: ACCENT,
-    midiConnected: OPTION_PANEL_MARKS.midiConnected,
-    accentSwitch: { track: 'rgba(65, 79, 102, 0.5)', thumb: 'var(--panel-ink)' },
-    recordSwitch: { track: 'rgba(239, 68, 68, 0.5)', thumb: 'var(--panel-ink)' },
-    switchOff: { track: panelInk(10), thumb: panelInk(70) },
-    segment: { track: panelInk(6), fill: ACCENT, text: '#000000', idleText: panelInk(70) },
-    card: {
-      fill: panelInk(6),
-      text: 'var(--panel-ink)',
-      secondaryText: panelInk(65),
-      linkIcon: panelInk(30),
-      linkHoverFill: panelInk(8),
-      linkHover: { youtube: OPTION_PANEL_MARKS.youtube, website: OPTION_PANEL_MARKS.website },
-    },
-    drawnVolumeSlider: false,
+test('without a theme options panel colour the menu has the player surfaces, with cyan only on what is on', () => {
+  assert.deepEqual(optionPanelColors(undefined, menuAccent('#414F66')), {
+    background: '#161e2b', ink: '#ffffff', inkSecondary: '#a6b4c9',
+    control: '#2e3a4e', controlHover: '#3a485f', controlInk: '#ffffff', controlIcon: '#a6b4c9',
+    here: '#00b8d4', on: '#00b8d4', onIcon: '#161e2b', sliderRest: '#414f66',
   });
+});
+
+test('the menu surfaces are the ones globals.css gives the player', () => {
+  const css = readFileSync('src/app/globals.css', 'utf8');
+  const variables = { background: 'background', ink: 'foreground', inkSecondary: 'muted-foreground', control: 'control', controlHover: 'control-hover', sliderRest: 'line', accent: 'secondary' } as const;
+  for (const [key, name] of Object.entries(variables)) {
+    assert.equal(new RegExp(`--${name}: (#\\w{6});`).exec(css)?.[1].toLowerCase(), DEFAULT_MENU[key as keyof typeof variables], key);
+  }
+});
+
+test('a theme that sets only its accent keeps the menu surfaces and has that accent on what is on, moved until it shows', () => {
+  assert.equal(menuAccent('#ff9800'), '#ff9800');
+  assert.equal(menuAccent(undefined), DEFAULT_MENU.accent);
+  const orange = optionPanelColors(undefined, '#ff9800');
+  assert.equal(orange.background, DEFAULT_MENU.background);
+  assert.equal(orange.on, '#ff9800');
+  const over = (css: string, base: string) => ratio(rgbOf(css), rgbOf(base));
+  for (const accent of ['#000000', '#414F67', '#161e2b', '#2e3a4e']) {
+    const { on, onIcon, here } = optionPanelColors(undefined, accent);
+    assert.ok(over(on, DEFAULT_MENU.background) >= MIN_GRAPHIC_CONTRAST, `${accent}: on ${on}`);
+    assert.ok(over(onIcon, on) >= MIN_GRAPHIC_CONTRAST, `${accent}: icon ${onIcon} on ${on}`);
+    for (const fill of [DEFAULT_MENU.control, DEFAULT_MENU.controlHover]) assert.ok(over(here, fill) >= MIN_GRAPHIC_CONTRAST, `${accent}: here ${here} on ${fill}`);
+  }
 });
 
 test('a theme options panel colour is drawn at 94% opacity, as the apps draw it', () => {
@@ -99,26 +105,18 @@ test('a nearly transparent light colour is drawn as the opaque light panel its d
 });
 
 test('on a dark panel colours that already read keep their exact values', () => {
-  const colors = optionPanelColors('#000000', '#4FC3F7');
-  assert.equal(colors.ink, '#ffffff');
-  assert.equal(colors.inkSecondary, panelInk(65));
-  assert.equal(colors.danger, OPTION_PANEL_MARKS.danger);
-  assert.equal(colors.accent, '#4FC3F7');
-  assert.deepEqual(colors.card.linkHover, { youtube: OPTION_PANEL_MARKS.youtube, website: OPTION_PANEL_MARKS.website });
-  assert.equal(colors.midiConnected, OPTION_PANEL_MARKS.midiConnected);
-  assert.equal(colors.accentSwitch.track, 'rgba(79, 195, 247, 0.5)');
-  assert.deepEqual(colors.switchOff, { track: panelInk(10), thumb: panelInk(70) });
-  assert.deepEqual(colors.segment, { track: panelInk(6), fill: '#4FC3F7', text: '#000000', idleText: panelInk(70) });
-  assert.equal(colors.drawnVolumeSlider, false);
+  assert.deepEqual(optionPanelColors('#000000', '#4FC3F7'), {
+    background: 'rgba(0, 0, 0, 0.94)', ink: '#ffffff', inkSecondary: panelInk(65),
+    control: panelInk(12), controlHover: panelInk(18), controlInk: '#ffffff', controlIcon: panelInk(70),
+    here: '#4FC3F7', on: '#4FC3F7', onIcon: '#161e2b', sliderRest: panelInk(25),
+  });
 });
 
-test('the red close and Quit marks darken on a white panel only as far as 3:1, and stay red', () => {
-  const { danger, ink } = optionPanelColors('#ffffff', ACCENT);
-  assert.ok(worst('#ffffff', OPTION_PANEL_MARKS.danger, ink) < MIN_GRAPHIC_CONTRAST, 'the old red already read on white');
-  assert.ok(worst('#ffffff', danger, ink) >= MIN_GRAPHIC_CONTRAST, `${danger} on white`);
-  assert.ok(worst('#ffffff', danger, ink) < MIN_GRAPHIC_CONTRAST + 0.2, `${danger} moved further than needed`);
-  const [r, g, b] = rgbOf(danger);
-  assert.ok(r > g + 50 && r > b + 50, `${danger} is no longer red`);
+test('an accent that is lost on a white panel darkens only as far as 3:1', () => {
+  const { on, ink } = optionPanelColors('#ffffff', DEFAULT_MENU.accent);
+  assert.ok(worst('#ffffff', DEFAULT_MENU.accent, ink) < MIN_GRAPHIC_CONTRAST, 'the cyan already showed on white');
+  assert.ok(worst('#ffffff', on, ink) >= MIN_GRAPHIC_CONTRAST, `${on} on white`);
+  assert.ok(worst('#ffffff', on, ink) < MIN_GRAPHIC_CONTRAST + 0.2, `${on} moved further than needed`);
 });
 
 const PANELS = ['#ffffff', '#ffeb3b', '#777777', '#424242', '#0d47a1', '#2196f3', '#808080', '#9e9e9e'];
@@ -139,113 +137,43 @@ test('panel text reaches 4.5:1 over any play screen, or is the best black or whi
   }
 });
 
-test('marks for a control or its state reach 3:1 on every panel colour', () => {
-  for (const panel of PANELS) {
-    for (const accent of [ACCENT, '#ffeb3b', '#ff00ff80']) {
-      const colors = optionPanelColors(panel, accent);
-      const { ink } = colors;
-      for (const key of ['danger', 'accent', 'midiConnected'] as const) {
-        assert.ok(worst(panel, colors[key], ink) >= MIN_GRAPHIC_CONTRAST, `${panel}/${accent}: ${key} ${colors[key]}`);
+/** Colours where the hover fill pulls the panel past the middle, so what is drawn on it could flip between light and dark. */
+const ALL_PANELS = ['#000000', ...PANELS, '#666666', '#1565c0', '#1976d2', '#f44336', '#e91e63', '#607d8b'];
+const ACCENTS = [ACCENT, DEFAULT_MENU.accent, '#ffeb3b', '#ff00ff80'];
+
+test('marks for a control or its state reach 3:1 on every panel colour, at rest and hovered', () => {
+  for (const panel of ALL_PANELS) {
+    for (const accent of ACCENTS) {
+      const { ink, on, onIcon, here, control, controlHover, controlIcon } = optionPanelColors(panel, accent);
+      assert.ok(worst(panel, on, ink) >= MIN_GRAPHIC_CONTRAST, `${panel}/${accent}: on ${on}`);
+      assert.ok(worst(panel, onIcon, ink, on) >= MIN_GRAPHIC_CONTRAST, `${panel}/${accent}: icon ${onIcon} on ${on}`);
+      for (const fill of [control, controlHover]) {
+        assert.ok(worst(panel, here, ink, fill) >= MIN_GRAPHIC_CONTRAST, `${panel}/${accent}: current mode ${here} on ${fill}`);
+        assert.ok(worst(panel, controlIcon, ink, fill) >= MIN_GRAPHIC_CONTRAST, `${panel}: icon ${controlIcon} on ${fill}`);
       }
-      for (const key of ['accentSwitch', 'recordSwitch'] as const) {
-        const { track, thumb } = colors[key];
-        assert.ok(worst(panel, track, ink) >= MIN_GRAPHIC_CONTRAST, `${panel}/${accent}: ${key} track ${track}`);
-        assert.ok(worst(panel, thumb, ink, track) >= MIN_GRAPHIC_CONTRAST, `${panel}/${accent}: ${key} thumb ${thumb} on ${track}`);
-      }
-      assert.ok(worst(panel, colors.switchOff.thumb, ink) >= MIN_GRAPHIC_CONTRAST, `${panel}: switched-off thumb`);
-      const { fill, text } = colors.segment;
-      assert.ok(worst(panel, fill, ink) >= MIN_GRAPHIC_CONTRAST, `${panel}/${accent}: chosen segment ${fill}`);
-      assert.ok(worst(panel, text, ink, fill) >= MIN_TEXT_CONTRAST, `${panel}/${accent}: chosen segment text ${text} on ${fill}`);
     }
   }
 });
 
-test('the volume level, hints and segments not chosen reach 4.5:1 on every panel colour', () => {
+test('text on the filled rows and buttons reaches 4.5:1 on every panel colour, at rest and hovered', () => {
   for (const panel of PANELS) {
-    const { ink, volumeValue, hint, segment } = optionPanelColors(panel, ACCENT);
     if (NO_READABLE_TEXT.has(panel)) continue;
-    assert.ok(worst(panel, volumeValue, ink) >= MIN_TEXT_CONTRAST, `${panel}: volume level ${volumeValue}`);
-    assert.ok(worst(panel, hint, ink) >= MIN_TEXT_CONTRAST, `${panel}: hint ${hint}`);
-    assert.ok(worst(panel, segment.idleText, ink, segment.track) >= MIN_TEXT_CONTRAST, `${panel}: segment not chosen ${segment.idleText}`);
-  }
-});
-
-const DARK_PANELS = ['#000000', ...PANELS];
-
-test('the link icons reach 3:1 on the pack info card they sit on, not just on the bare panel', () => {
-  for (const panel of DARK_PANELS) {
-    const { ink, card } = optionPanelColors(panel, ACCENT);
-    assert.ok(worst(panel, card.linkIcon, ink, card.fill) >= MIN_GRAPHIC_CONTRAST, `${panel}: link icon ${card.linkIcon} on ${card.fill}`);
-  }
-});
-
-/** Panel colours where the hover tint pulls the card past the middle, so a hovered icon could flip between light and dark. */
-const HOVER_PANELS = [...DARK_PANELS, '#666666', '#1565c0', '#1976d2', '#f44336', '#e91e63', '#607d8b'];
-
-test('the hovered link icons reach 3:1 on the pack info card with the hover tint behind them', () => {
-  for (const panel of HOVER_PANELS) {
-    const { ink, card } = optionPanelColors(panel, ACCENT);
-    for (const key of ['youtube', 'website'] as const) {
-      const hovered = card.linkHover[key];
-      assert.ok(worst(panel, hovered, ink, [card.fill, card.linkHoverFill]) >= MIN_GRAPHIC_CONTRAST, `${panel}: hovered ${key} ${hovered}`);
-    }
-  }
-});
-
-/** Whether `css` is lighter than what is right behind it on every possible play screen; null where it differs by screen. */
-function lighterThanBehind(optionWindow: string, css: string, ink: string, under: string[]): boolean | null {
-  const [color, alpha] = resolve(css, ink);
-  const sides = screens(optionWindow).map((panel) => {
-    const behind = under.reduce((below, layer) => mix(...resolve(layer, ink), below), panel);
-    return luminance(mix(color, alpha, behind)) > luminance(behind);
-  });
-  return sides.every((side) => side === sides[0]) ? sides[0] : null;
-}
-
-test('a hovered link icon stays light where the content colour is light and dark where it is dark', () => {
-  for (const panel of HOVER_PANELS) {
-    const { ink, card } = optionPanelColors(panel, ACCENT);
-    const under = [card.fill, card.linkHoverFill];
-    const inkSide = lighterThanBehind(panel, ink, ink, under);
-    for (const key of ['youtube', 'website'] as const) {
-      const hovered = card.linkHover[key];
-      assert.equal(lighterThanBehind(panel, hovered, ink, under), inkSide, `${panel}: hovered ${key} ${hovered} with content ${ink}`);
-    }
-  }
-});
-
-test('the pack title, producer and size reach 4.5:1 on the pack info card', () => {
-  for (const panel of DARK_PANELS) {
-    if (NO_READABLE_TEXT.has(panel)) continue;
-    const { ink, card } = optionPanelColors(panel, ACCENT);
-    const text = card.text === 'var(--panel-ink)' ? ink : card.text;
-    assert.ok(worst(panel, text, ink, card.fill) >= MIN_TEXT_CONTRAST, `${panel}: title ${text} on ${card.fill}`);
-    assert.ok(worst(panel, card.secondaryText, ink, card.fill) >= MIN_TEXT_CONTRAST, `${panel}: producer ${card.secondaryText} on ${card.fill}`);
+    const { ink, control, controlHover, controlInk } = optionPanelColors(panel, ACCENT);
+    for (const fill of [control, controlHover]) assert.ok(worst(panel, controlInk, ink, fill) >= MIN_TEXT_CONTRAST, `${panel}: ${controlInk} on ${fill}`);
   }
 });
 
 test('faint content that already reads keeps its value, and the rest moves only as far as needed', () => {
-  assert.equal(optionPanelColors('#000000', ACCENT).segment.idleText, panelInk(70));
-  assert.equal(optionPanelColors('#ffffff', ACCENT).segment.idleText, panelInk(70));
-  assert.equal(optionPanelColors('#2196f3', ACCENT).segment.track, panelInk(6));
-  const { ink, volumeValue } = optionPanelColors('#2196f3', ACCENT);
-  assert.ok(worst('#2196f3', panelInk(40), ink) < MIN_TEXT_CONTRAST, 'the old volume level already read on blue');
-  assert.ok(worst('#2196f3', volumeValue, ink) < MIN_TEXT_CONTRAST + 0.3, `${volumeValue} moved further than needed`);
+  assert.equal(optionPanelColors('#000000', ACCENT).inkSecondary, panelInk(65));
+  assert.equal(optionPanelColors('#ffffff', ACCENT).control, panelInk(12));
+  const { ink, inkSecondary } = optionPanelColors('#2196f3', ACCENT);
+  assert.ok(worst('#2196f3', panelInk(65), ink) < MIN_TEXT_CONTRAST, 'the faint text already read on blue');
+  assert.ok(worst('#2196f3', inkSecondary, ink) < MIN_TEXT_CONTRAST + 0.3, `${inkSecondary} moved further than needed`);
 });
 
-test('on a mid grey the track behind the segments is thinned so their text can read, as the Android app thins its fills', () => {
-  const { ink, segment } = optionPanelColors('#808080', ACCENT);
-  assert.ok(worst('#808080', '#000000', ink, panelInk(6)) < MIN_TEXT_CONTRAST, 'black already read on the full track');
-  assert.notEqual(segment.track, panelInk(6));
-  assert.ok(worst('#808080', segment.idleText, ink, segment.track) >= MIN_TEXT_CONTRAST, `${segment.idleText} on ${segment.track}`);
-  const { card } = optionPanelColors('#808080', ACCENT);
-  assert.notEqual(card.fill, panelInk(6));
-  assert.ok(worst('#808080', card.secondaryText, ink, card.fill) >= MIN_TEXT_CONTRAST, `${card.secondaryText} on ${card.fill}`);
-});
-
-test('the panel draws the volume slider itself only where its content is dark', () => {
-  assert.equal(optionPanelColors(undefined, ACCENT).drawnVolumeSlider, false);
-  assert.equal(optionPanelColors('#424242', ACCENT).drawnVolumeSlider, false);
-  assert.equal(optionPanelColors('#ffffff', ACCENT).drawnVolumeSlider, true);
-  assert.equal(optionPanelColors('#ffeb3b', ACCENT).drawnVolumeSlider, true);
+test('on a mid grey the fill behind text is thinned so the text can read, as the Android app thins its fills', () => {
+  const { ink, control, controlInk } = optionPanelColors('#808080', ACCENT);
+  assert.ok(worst('#808080', ink, ink, panelInk(12)) < MIN_TEXT_CONTRAST, 'the text already read on the full fill');
+  assert.notEqual(control, panelInk(12));
+  assert.ok(worst('#808080', controlInk, ink, control) >= MIN_TEXT_CONTRAST, `${controlInk} on ${control}`);
 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BESIDE_MIN_WIDTH, besidePadsWidth, fitPadUnit, padGroupOffsetX } from './padGroupOffset';
+import { BESIDE_MIN_WIDTH, besidePadsWidth, fitPadUnit, menuSideWidth, padGroupOffsetX } from './padGroupOffset';
 
 const INSET = 8;
 const STRIP = 122;
@@ -101,4 +101,23 @@ test('with doubled text the indicator needs a column twice as wide before it sta
   assert.equal(besidePadsWidth({ screenWidth: 768, padGroupRight: 700, padGroupTop: 184, reservedTop: 40, rem: 32 }), 736);
   assert.equal(besidePadsWidth({ screenWidth: 768, padGroupRight: 700, padGroupTop: 120, reservedTop: 40, rem: 32 }), 44);
   assert.equal(besidePadsWidth({ screenWidth: 768, padGroupRight: 700, padGroupTop: 120, reservedTop: 40 }), 736);
+});
+
+test('the open menu keeps the pads their size where its columns fit beside them, and shrinks them only where they do not', () => {
+  const open = (screenWidth: number, screenHeight: number, rem = 16) => {
+    const side = menuSideWidth(screenWidth, rem);
+    const unit = fitPadUnit(screenWidth - 2 * side, screenHeight - 2 * INSET, 9, 8);
+    const left = side + padGroupOffsetX({ screenWidth, stageLeft: side, stageWidth: screenWidth - 2 * side, padWidth: unit * 8, leftChainWidth: 0, rightChainWidth: unit });
+    return { side, unit, left, right: screenWidth - left - unit * 9 };
+  };
+  for (const [width, height] of [[1920, 1080], [1440, 900], [1280, 720], [874, 402], [740, 332]]) {
+    const { side, unit, left, right } = open(width, height);
+    assert.equal(unit, layout(width, height, false, true).padWidth / 8, `${width}x${height}: pad size`);
+    assert.ok(left >= side && right >= side && side >= 160, `${width}x${height}: columns ${left} and ${right}`);
+  }
+  for (const [width, height, rem] of [[1024, 700, 16], [820, 1180, 16], [874, 402, 32], [740, 332, 32]]) {
+    const { side, unit, left, right } = open(width, height, rem);
+    assert.ok(unit < layout(width, height, false, true).padWidth / 8 && unit * 8 >= width * 0.3, `${width}x${height}: pads ${unit * 8}px`);
+    assert.ok(left >= side && right >= side, `${width}x${height}: columns ${left} and ${right}`);
+  }
 });

@@ -227,6 +227,7 @@
       "back": "뒤로"
     },
     "playMode": {
+      "free": "자유 연주",
       "auto": "자동",
       "guide": "가이드",
       "step": "스텝",

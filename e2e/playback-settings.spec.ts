@@ -38,8 +38,8 @@ async function expectPlaybackSettings(page: Page, feedback: boolean, stored: str
   await expectPads(page);
   await expect.poll(() => playbackSettings(page)).toEqual({ feedbackLight: stored, watermark: 'false', volumeLevel: '2' });
   await page.getByRole('button', { name: 'Open menu', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Feedback Light', exact: true }).locator('div.absolute')).toHaveCSS('left', feedback ? '18px' : '2px');
-  await expect(page.getByRole('button', { name: 'Watermark', exact: true }).locator('div.absolute')).toHaveCSS('left', '2px');
+  await expect(page.getByRole('button', { name: 'Feedback Light', exact: true })).toHaveAttribute('aria-pressed', String(feedback));
+  await expect(page.getByRole('button', { name: 'Watermark', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('input[type=range][max="7"]')).toHaveValue('2');
   await page.getByRole('button', { name: 'Close menu', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Menu', exact: true })).toHaveCount(0);
@@ -51,7 +51,7 @@ async function expectPlaybackSettings(page: Page, feedback: boolean, stored: str
 
 async function expectFeedback(page: Page, enabled: boolean, stored: string | null) {
   await page.getByRole('button', { name: 'Open menu', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Feedback Light', exact: true }).locator('div.absolute')).toHaveCSS('left', enabled ? '18px' : '2px');
+  await expect(page.getByRole('button', { name: 'Feedback Light', exact: true })).toHaveAttribute('aria-pressed', String(enabled));
   await page.getByRole('button', { name: 'Close menu', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Menu', exact: true })).toHaveCount(0);
   await page.keyboard.down('q');
@@ -552,7 +552,7 @@ test('pack opening reads all playback preferences through one database connectio
     expect(reads).toEqual(['volumeLevel', 'watermark', 'slideMode', 'traceLogStyle']);
     await page.getByRole('button', { name: 'Open menu', exact: true }).click();
     await expect(page.locator('input[type=range][max="7"]')).toHaveValue('0');
-    await expect(page.getByRole('button', { name: 'Watermark', exact: true }).locator('div.absolute')).toHaveCSS('left', '2px');
+    await expect(page.getByRole('button', { name: 'Watermark', exact: true })).toHaveAttribute('aria-pressed', 'false');
     await page.getByRole('button', { name: 'Close menu', exact: true }).click();
     await page.keyboard.down('q');
     await expect.poll(() => page.evaluate(() => window.browserProbe.audio.starts.length)).toBe(1);

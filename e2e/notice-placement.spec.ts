@@ -208,10 +208,10 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 1024, height: 136
   });
 }
 
-// The menu is a sheet on the right edge whose last row is Quit; a notice raised from the menu
-// (here: MIDI unsupported) stays in the space left of it so Quit stays visible and pressable.
+// The menu's columns stand beside the pads; a notice raised from the menu (here: MIDI unsupported)
+// stays between them, over the pads, so every control of the menu stays visible and pressable.
 for (const locale of ['en', 'ko']) for (const viewport of [{ width: 820, height: 1180 }, { width: 844, height: 390 }]) {
-  test(`${locale} ${viewport.width}x${viewport.height}: a notice raised from the menu leaves Quit uncovered`, async ({ page, baseURL }, info) => {
+  test(`${locale} ${viewport.width}x${viewport.height}: a notice raised from the menu leaves the menu's controls uncovered`, async ({ page, baseURL }, info) => {
     const t = playMessages(locale);
     await page.setViewportSize(viewport);
     await page.context().addCookies([{ name: 'NEXT_LOCALE', value: locale, url: baseURL }]);
@@ -232,17 +232,19 @@ for (const locale of ['en', 'ko']) for (const viewport of [{ width: 820, height:
     const quit = menu.getByRole('button', { name: t.menu.quit, exact: true });
 
     await expect.poll(async () => {
-      const [box, quitBox, menuBox] = await Promise.all([notice.boundingBox(), quit.boundingBox(), menu.boundingBox()]);
-      if (!box || !quitBox || !menuBox) return null;
+      const box = await notice.locator('..').boundingBox();
+      if (!box) return null;
+      const columns = await Promise.all(['left', 'right'].map(side => menu.locator(`[data-menu-column=${side}]`).boundingBox()));
+      const [left, right] = [columns[0]!.x + columns[0]!.width, columns[1]!.x];
+      const controls = await menu.locator('button, input, a').evaluateAll(elements => elements.map(e => e.getBoundingClientRect().toJSON()));
       return {
-        clearOfQuit: box.x + box.width <= quitBox.x || box.y + box.height <= quitBox.y || box.y >= quitBox.y + quitBox.height,
-        clearOfMenu: box.x + box.width <= menuBox.x,
-        centredBesideMenu: Math.abs(box.x + box.width / 2 - menuBox.x / 2) <= 1,
-        onScreen: box.x >= 0,
+        controls: controls.length > 10,
+        covered: controls.filter(c => box.x < c.right && box.x + box.width > c.left && box.y < c.bottom && box.y + box.height > c.top).length,
+        clearOfMenu: box.x >= left && box.x + box.width <= right,
+        centredBetweenColumns: Math.abs(box.x + box.width / 2 - (left + right) / 2) <= 1,
       };
-    }).toEqual({ clearOfQuit: true, clearOfMenu: true, centredBesideMenu: true, onScreen: true });
+    }).toEqual({ controls: true, covered: 0, clearOfMenu: true, centredBetweenColumns: true });
     await info.attach('notice-beside-menu', { body: await page.screenshot(), contentType: 'image/png' });
-    // The icon side of Quit is the part the notice used to cover.
     await quit.click({ position: { x: 34, y: 20 }, trial: true });
   });
 }

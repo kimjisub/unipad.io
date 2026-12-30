@@ -125,7 +125,7 @@ const quit = async () => {
   }
   await tap(`document.querySelector('button[aria-label="Open menu"]')`);
   await until(`!!document.querySelector('[role="dialog"]')`);
-  // The menu slides in; on a busy machine the slide can start late, so wait for it to end.
+  // The menu fades in; on a busy machine the fade can start late, so wait for it to end.
   await until(settled(button('Quit')));
   await tap(button('Quit'));
   await until(`!!${row} && !document.querySelector('[data-pad]')`);
