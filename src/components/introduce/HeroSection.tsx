@@ -29,7 +29,8 @@ export const HeroSection = () => {
 					{t('headline1')}<br />{t('headline2')}
 				</h1>
 				<div className="w-full min-w-0 sm:w-auto">
-					<p className="mt-[12px] text-base leading-[1.6] text-muted-foreground lg:mt-[20px] lg:text-[1.1875rem] lg:leading-[1.6]">{t('description')}</p>
+					{/* Slightly smaller at 320px, where a wide Korean system font would push it to a second line. */}
+					<p className="mt-[12px] text-base leading-[1.6] text-muted-foreground max-[340px]:text-[0.9375rem] lg:mt-[20px] lg:text-[1.1875rem] lg:leading-[1.6]">{t('description')}</p>
 					<StoreButtons className="mt-[22px] sm:mt-[24px]" />
 				</div>
 			</div>

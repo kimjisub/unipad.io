@@ -17,7 +17,7 @@ const newTab = { target: '_blank', rel: 'noopener noreferrer' } as const;
 
 // Heights and side padding stay in px so that large text keeps its room on a narrow screen.
 const BUTTON_CLASS =
-	'inline-flex min-h-[56px] min-w-0 items-center justify-center gap-2.5 rounded-full bg-white py-2 pl-[20px] pr-[24px] text-[1.0625rem] font-semibold leading-tight tracking-[-0.01em] text-[#11151d] transition-colors hover:bg-white/90 sm:pl-[24px] sm:pr-[28px]';
+	'inline-flex min-h-[56px] min-w-0 items-center justify-center gap-2.5 rounded-full bg-white px-[12px] py-2 text-[1.0625rem] font-semibold leading-tight tracking-[-0.01em] text-[#11151d] transition-colors hover:bg-white/90 sm:pl-[24px] sm:pr-[28px]';
 const LINK_CLASS = 'inline-flex min-h-[44px] items-center text-[#d5dde9] transition-colors hover:text-foreground';
 
 function StoreButton({ store, label, className }: { store: AppStoreLink; label: 'name' | 'action'; className: string }) {
@@ -31,17 +31,20 @@ function StoreButton({ store, label, className }: { store: AppStoreLink; label: 
 	);
 }
 
-/** Both stores alike, then the web player: computers, tablets, and phones whose system is unknown. */
+/**
+ * Both stores alike, then the web player: computers, tablets, and phones whose system is unknown. On a phone the
+ * two stack before the longer name would need a second line, even in a wide system font.
+ */
 function BothStores() {
 	const t = useTranslations('stores');
 	return (
-		<div className="stores-both flex-wrap items-center gap-[12px]">
-			<StoreButton store="google_play" label="name" className="flex-1 basis-[9.5rem] sm:flex-none" />
-			<StoreButton store="app_store" label="name" className="flex-1 basis-[9.5rem] sm:flex-none" />
+		<div className="stores-both flex-wrap items-stretch gap-[12px]">
+			<StoreButton store="google_play" label="name" className="flex-1 basis-[10.25rem] sm:flex-none" />
+			<StoreButton store="app_store" label="name" className="flex-1 basis-[10.25rem] sm:flex-none" />
 			<Link
 				href="/play"
 				data-start-link="web"
-				className={`${LINK_CLASS} basis-full justify-center gap-1 text-[0.9375rem] sm:ml-[16px] sm:basis-auto sm:text-base`}
+				className={`${LINK_CLASS} basis-full justify-center gap-1 self-center text-[0.9375rem] sm:ml-[16px] sm:basis-auto sm:text-base`}
 			>
 				<span className="min-w-0">{t('webWithoutInstall')}</span>
 				<ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />

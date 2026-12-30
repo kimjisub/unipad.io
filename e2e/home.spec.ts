@@ -171,6 +171,9 @@ for (const l of locales) {
               const pads = (await c.hero.locator('canvas').boundingBox())!;
               expect(play.bottom).toBeLessThanOrEqual(pads.y);
               expect((size.height - pads.y) / pads.height, 'share of the pads on the first screen').toBeGreaterThan(0.35);
+              // A name on two lines would make its button taller than the other.
+              const nameLines = await c.hero.locator('.stores-both a span').evaluateAll(names => names.map(name => Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight))));
+              expect(nameLines, 'every name on one line').toEqual([1, 1, 1]);
             }
 
             if (!bigText) {
