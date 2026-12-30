@@ -42,16 +42,20 @@ export function decodeCover(cover: string | null | undefined): CoverPad[] {
 
 type Frame = Map<number, string>;
 
-/** Higher is a clearer picture: symmetric, about half the board, two to five colours. */
+/** Higher is a clearer picture: symmetric, in the middle, about half the board, two to five colours. */
 function frameScore(frame: Frame, rows: number, columns: number): number {
   const size = frame.size;
   if (size < FEWEST_PADS || size > MOST_PADS) return -Infinity;
   const matches = [0, 0, 0, 0];
   const colors = new Set<string>();
+  let rowSum = 0;
+  let columnSum = 0;
   for (const [key, color] of frame) {
     const row = Math.floor(key / columns);
     const column = key % columns;
     colors.add(color);
+    rowSum += row;
+    columnSum += column;
     if (frame.get(row * columns + (columns - 1 - column)) === color) matches[0]++;
     if (frame.get((rows - 1 - row) * columns + column) === color) matches[1]++;
     if (rows !== columns) continue;
@@ -59,7 +63,12 @@ function frameScore(frame: Frame, rows: number, columns: number): number {
     if (frame.get((columns - 1 - column) * columns + (rows - 1 - row)) === color) matches[3]++;
   }
   const colorPenalty = colors.size === 1 ? 0.5 : Math.max(0, colors.size - 5) * 0.15;
-  return 2 * Math.max(...matches) / size - Math.abs(size - IDEAL_PADS) / IDEAL_PADS - colorPenalty;
+  // 0 with the lights centred, 1 with them in a corner: a corner is symmetric about its diagonal too.
+  const offCenter = Math.max(
+    Math.abs(rowSum / size - (rows - 1) / 2) / (rows / 2),
+    Math.abs(columnSum / size - (columns - 1) / 2) / (columns / 2),
+  );
+  return 2 * Math.max(...matches) / size - 2 * Math.max(0, offCenter - 0.2) - Math.abs(size - IDEAL_PADS) / IDEAL_PADS - colorPenalty;
 }
 
 function framePads(frame: Frame, columns: number): CoverPad[] {

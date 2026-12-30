@@ -382,7 +382,7 @@ export function StoreModal({
                   <FilterChip active={filter === 'led'} onClick={() => setFilter('led')}>{tBadge('led')}</FilterChip>
                   <FilterChip active={filter === 'autoplay'} onClick={() => setFilter('autoplay')} color="secondary">{tBadge('autoPlay')}</FilterChip>
                   <div className="ml-auto flex gap-1 lg:[@container_(min-width:62.5rem)]:ml-4">
-                    <FilterChip active={sort === 'downloads'} onClick={() => setSort('downloads')}>DL</FilterChip>
+                    <FilterChip active={sort === 'downloads'} onClick={() => setSort('downloads')}>{t('sortDownloads')}</FilterChip>
                     <FilterChip active={sort === 'title'} onClick={() => setSort('title')}>{t('sortAZ')}</FilterChip>
                   </div>
                 </div>

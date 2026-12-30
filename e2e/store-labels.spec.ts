@@ -11,8 +11,8 @@ const PACKS = [
 ].map(pack => ({ ...pack, producerName: 'Browser Test', url: `https://unipad-browser-test.invalid/${pack.code}.zip` }));
 
 const COPY = {
-  'ko-KR': { store: '팩 받기', all: '전체', led: 'LED', autoplay: '자동재생', downloads: 'DL', az: '가나다', noFeatures: 'LED / 자동재생 없음' },
-  'en-US': { store: 'Get a pack', all: 'All', led: 'LED', autoplay: 'Autoplay', downloads: 'DL', az: 'A-Z', noFeatures: 'No LED / Autoplay' },
+  'ko-KR': { store: '팩 받기', all: '전체', led: 'LED', autoplay: '자동재생', downloads: '인기순', az: '가나다순', noFeatures: 'LED / 자동재생 없음' },
+  'en-US': { store: 'Get a pack', all: 'All', led: 'LED', autoplay: 'Autoplay', downloads: 'Popular', az: 'A-Z', noFeatures: 'No LED / Autoplay' },
 };
 
 const screens = [{ width: 320, height: 640 }, { width: 360, height: 600 }];

@@ -14,7 +14,7 @@ const widths = [
 
 const locales = [
   { locale: 'en-US', sort: ['Title', 'Producer', 'Date added'], import: '+ Import', search: 'Search unipacks', ascending: 'Sort ascending', descending: 'Sort descending', theme: 'Theme', store: 'Store', play: 'Play', getPack: 'Get a pack', importFile: 'Import file', guide: 'Getting started guide' },
-  { locale: 'ko-KR', sort: ['제목', '제작자', '추가한 날짜'], import: '+ 가져오기', search: '유니팩 검색', ascending: '오름차순 정렬', descending: '내림차순 정렬', theme: '테마', store: '스토어', play: '재생', getPack: '팩 받기', importFile: '파일 가져오기', guide: '시작 안내' },
+  { locale: 'ko-KR', sort: ['제목', '제작자', '추가한 날짜'], import: '+ 가져오기', search: '유니팩 검색', ascending: '오름차순 정렬', descending: '내림차순 정렬', theme: '테마', store: '스토어', play: '연주하기', getPack: '팩 받기', importFile: '파일 가져오기', guide: '시작 안내' },
 ] as const;
 
 const packTitle = 'Browser Test Pack';

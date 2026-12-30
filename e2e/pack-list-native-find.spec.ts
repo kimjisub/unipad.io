@@ -3,7 +3,7 @@ import { seedSavedPacks } from './saved-packs';
 
 // Chromium's native page search is the regression target; this does not exercise
 // the app's pack filter or a screen reader.
-for (const [locale, word] of [['en-US', 'Play'], ['ko-KR', '재생']]) {
+for (const [locale, word] of [['en-US', 'Play'], ['ko-KR', '연주하기']]) {
   test.describe(locale, () => {
     test.use({ locale });
 

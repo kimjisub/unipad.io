@@ -30,6 +30,13 @@ test('the symmetric moment is chosen over a scattered one, with pads turned off 
   assert.deepEqual([...new Set(cover.map(({ color }) => color))].sort(), ['00b8d4', 'ff8f00']);
 });
 
+test('a pattern in the middle is chosen over an equally symmetric one in a corner', () => {
+  const square = (from: number) => Array.from({ length: 16 }, (_, i) => on(from + (i >> 2), from + (i % 4), i % 2 ? 0xffff8f00 : 0xff00b8d4));
+  const clear = square(0).map((event) => ({ type: 'off' as const, x: (event as { x: number }).x, y: (event as { y: number }).y }));
+  const cover = decodeCover(packCover(pack([...square(0), { type: 'delay', delay: 50 }, ...clear, ...square(2), { type: 'delay', delay: 50 }])));
+  assert.deepEqual([Math.min(...cover.map(({ row }) => row)), Math.max(...cover.map(({ row }) => row))], [2, 5]);
+});
+
 test('lights outside the board and fully transparent colours are not pads of the cover', () => {
   const row = Array.from({ length: 12 }, (_, i) => on(i >> 3, i % 8, 0xff2196f3));
   const cover = decodeCover(packCover(pack([...row, on(-1, 3, 0xffffffff), on(9, 9, 0xffffffff), on(7, 7, 0), { type: 'delay', delay: 1 }])));

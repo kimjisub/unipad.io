@@ -3,7 +3,7 @@ import { seedSavedPacks } from './saved-packs';
 import { reachable, resize } from './layout';
 
 const COPY = {
-  'ko-KR': { play: '재생', delete: '유니팩 삭제' },
+  'ko-KR': { play: '연주하기', delete: '유니팩 삭제' },
   'en-US': { play: 'Play', delete: 'Delete UniPack' },
 };
 

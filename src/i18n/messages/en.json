@@ -295,6 +295,7 @@
       "searchAriaLabel": "Search store items",
       "searchPlaceholder": "Search title / producer / code",
       "filterAll": "All",
+      "sortDownloads": "Popular",
       "sortAZ": "A-Z",
       "code": "Code:",
       "downloads": "Downloads:",

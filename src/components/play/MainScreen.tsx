@@ -494,6 +494,8 @@ export function MainScreen({
           ) : (
             <TotalPanel
               packs={savedPacks}
+              shownPacks={sortReady ? filteredAndSortedPacks : []}
+              onSelect={(id) => selectPackRow(id, false)}
               themes={savedThemes}
               activeThemeId={activeThemeId}
               onRequestDeleteTheme={handleDeleteTheme}
@@ -559,6 +561,8 @@ function DownloadRow({ download }: { download: { code: string; title: string; pr
 
 function TotalPanel({
   packs,
+  shownPacks,
+  onSelect,
   themes,
   activeThemeId,
   onRequestDeleteTheme,
@@ -566,6 +570,9 @@ function TotalPanel({
   onClearTheme,
 }: {
   packs: StoredUniPack[];
+  /** The packs as the list shows them, searched and sorted. */
+  shownPacks: StoredUniPack[];
+  onSelect: (id: string) => void;
   themes: StoredTheme[];
   activeThemeId?: string | null;
   onRequestDeleteTheme: (id: string) => void;
@@ -579,8 +586,18 @@ function TotalPanel({
   const totalPlays = packs.reduce((sum, p) => sum + (p.openCount ?? 0), 0);
 
   return (
-    <div className="flex min-h-full flex-col p-4 lg:mx-auto lg:max-w-[480px] lg:justify-center lg:px-8 lg:pt-8">
-      <div className={`${FACT_GRID} lg:grid-cols-4`}>
+    <div className="flex min-h-full lg:gap-8 lg:p-8 xl:gap-12 xl:px-10">
+      {/* A pointer shortcut only, without names: the list beside it holds the same packs as controls. */}
+      <div aria-hidden className="hidden min-w-0 flex-1 grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] content-start gap-5 lg:grid">
+        {shownPacks.map((pack) => (
+          <div key={pack.id} className="cursor-pointer rounded-2xl transition-colors hover:bg-control" onClick={() => onSelect(pack.id)}>
+            <CoverTile pack={pack} className="aspect-square rounded-2xl p-3.5 hover:bg-transparent" />
+          </div>
+        ))}
+      </div>
+
+      <div className="flex min-w-0 flex-1 flex-col p-4 lg:w-[280px] lg:flex-none lg:p-0">
+      <div className={`${FACT_GRID}`}>
         <Fact label={t('statUniPacks')} value={packs.length.toString()} />
         <Fact label={t('statTotalPlays')} value={totalPlays.toString()} />
         <Fact label={tBadge('led')} value={ledCount.toString()} />
@@ -599,6 +616,7 @@ function TotalPanel({
         <a href="https://www.unipad.io" target="_blank" rel="noopener noreferrer" className={COMMUNITY_LINK}>{t('website')}</a>
         <a href={EXTERNAL_LINKS.discord} target="_blank" rel="noopener noreferrer" className={COMMUNITY_LINK}>{t('discord')}</a>
         <a href={EXTERNAL_LINKS.github} target="_blank" rel="noopener noreferrer" className={COMMUNITY_LINK}>{t('github')}</a>
+      </div>
       </div>
     </div>
   );
