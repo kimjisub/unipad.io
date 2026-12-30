@@ -24,8 +24,12 @@ require('framer-motion').MotionGlobalConfig.skipAnimations = true;
 
 const noop = () => {};
 
-/** Every callback the pack list requires, each doing nothing. */
+/** Every callback the pack list requires, each doing nothing, and its settings. */
 export const mainScreenCallbacks = {
   onPlay: noop, onOpenStore: noop, onImport: noop, onImportTheme: noop, onDeletePack: noop,
   onDeleteTheme: noop, onApplyTheme: noop, onClearTheme: noop, onToggleBookmark: noop,
+  settings: {
+    onOpen: async () => {}, slideMode: false, onSlideModeChange: noop, traceLogStyle: 'numbers', onTraceLogStyleChange: noop,
+    onShowFirstPlayGuide: noop, launchpadConnected: false, launchpadOpen: false, onOpenLaunchpad: noop,
+  },
 };

@@ -21,7 +21,7 @@ test.beforeEach(async ({ page }) => {
 test('the board, the details and the pack column share the screen without clipping or overlap', async ({ page }, info) => {
   const button = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
   const controls = {
-    store: button(/^Store/), sort: button('Date added'), direction: button('Sort descending'), import: button('+ Import'), theme: button('Theme'),
+    store: button(/^Store/), sort: button('Date added'), direction: button('Sort descending'), import: button('+ Import'), settings: button('Settings'),
     play: button('Play'), bookmark: button('Add bookmark'), youtube: page.getByRole('link', { name: 'Search on YouTube', exact: true }), remove: button('Delete UniPack'),
   };
   const board = page.locator('div[aria-hidden="true"].aspect-square');
@@ -62,6 +62,6 @@ test('Tab goes through the pack column, then the details, as they are drawn', as
     names.push(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent));
   }
   expect(names).toEqual([
-    expect.stringContaining('Scared_To_Be_Lonely'), '+ Import', 'Theme', 'Play', 'Add bookmark', 'Search on YouTube', 'Delete UniPack',
+    expect.stringContaining('Scared_To_Be_Lonely'), '+ Import', 'Settings', 'Play', 'Add bookmark', 'Search on YouTube', 'Delete UniPack',
   ]);
 });

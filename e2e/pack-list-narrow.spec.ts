@@ -13,8 +13,8 @@ const widths = [
 ];
 
 const locales = [
-  { locale: 'en-US', sort: ['Title', 'Producer', 'Date added'], import: '+ Import', search: 'Search unipacks', ascending: 'Sort ascending', descending: 'Sort descending', theme: 'Theme', store: 'Store', play: 'Play', getPack: 'Get a pack', importFile: 'Import file', guide: 'Getting started guide' },
-  { locale: 'ko-KR', sort: ['제목', '제작자', '추가한 날짜'], import: '+ 가져오기', search: '유니팩 검색', ascending: '오름차순 정렬', descending: '내림차순 정렬', theme: '테마', store: '스토어', play: '연주하기', getPack: '팩 받기', importFile: '파일 가져오기', guide: '시작 안내' },
+  { locale: 'en-US', sort: ['Title', 'Producer', 'Date added'], import: '+ Import', search: 'Search unipacks', ascending: 'Sort ascending', descending: 'Sort descending', theme: 'Theme', settings: 'Settings', addTheme: 'Add theme', back: 'Back', store: 'Store', play: 'Play', getPack: 'Get a pack', importFile: 'Import file', guide: 'Getting started guide' },
+  { locale: 'ko-KR', sort: ['제목', '제작자', '추가한 날짜'], import: '+ 가져오기', search: '유니팩 검색', ascending: '오름차순 정렬', descending: '내림차순 정렬', theme: '테마', settings: '설정', addTheme: '테마 추가', back: '뒤로', store: '스토어', play: '연주하기', getPack: '팩 받기', importFile: '파일 가져오기', guide: '시작 안내' },
 ] as const;
 
 const packTitle = 'Browser Test Pack';
@@ -27,7 +27,7 @@ function bar(page: Page, text: (typeof locales)[number]) {
     sort: page.getByRole('button', { name: new RegExp(`^(${text.sort.join('|')})$`) }),
     direction: page.getByRole('button', { name: new RegExp(`^(${text.ascending}|${text.descending})$`) }),
     search: page.getByRole('textbox', { name: text.search, exact: true }),
-    theme: page.getByRole('button', { name: text.theme, exact: true }),
+    settings: page.getByRole('button', { name: text.settings, exact: true }),
     // The empty list shows its own store button further down the page.
     store: page.getByRole('button', { name: new RegExp(`^${text.store}`) }).first(),
     import: page.getByRole('button', { name: text.import, exact: true }),
@@ -440,7 +440,9 @@ for (const text of locales) {
       test.setTimeout(90_000);
       await showStoreCount(page, context, text, () => importSavedPack(page, '/play'));
       const row = page.getByRole('option', { name: new RegExp(packTitle) });
-      // The bar keeps the same elements at every width; only CSS wrapping moves them. Find them once,
+      // Wide windows place some of the buttons elsewhere, so start narrow.
+      await resize(page, { width: widths[0], height: 568 });
+      // The bar keeps the same elements at every narrow width; only CSS wrapping moves them. Find them once,
       // then let one browser call per width resize, settle and measure: a busy machine makes each call slow.
       const named = Object.entries(bar(page, text));
       const names = named.map(([name]) => name);
@@ -483,7 +485,13 @@ for (const text of locales) {
         await controls.sort.click();
         await page.getByRole('button', { name: text.sort[2], exact: true }).last().click();
 
-        await expectFileChooser(page, controls.theme);
+        // Themes are added in the settings, which take the whole screen here.
+        await controls.settings.click();
+        await expect(row).toBeHidden();
+        await expectFileChooser(page, page.getByRole('button', { name: text.addTheme, exact: true }));
+        await page.getByRole('button', { name: text.back, exact: true }).click();
+        await expect(controls.settings).toBeFocused();
+        await expect(row).toBeVisible();
         await expectStoreOpens(page, controls.store);
         await expectFileChooser(page, controls.import);
       }

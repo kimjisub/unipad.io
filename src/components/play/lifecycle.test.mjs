@@ -243,7 +243,7 @@ test('Delete opens confirmation without deleting the selected saved pack', async
     savedPacks: [pack], savedThemes: [], lastPlayedPackId: pack.id,
     onPlay: noop, onOpenStore: noop, onImport: noop, onImportTheme: noop,
     onDeletePack: (id) => deleted.push(id), onDeleteTheme: noop, onApplyTheme: noop,
-    onClearTheme: noop, onToggleBookmark: noop,
+    onClearTheme: noop, onToggleBookmark: noop, settings: { launchpadOpen: false },
   }));
   await view.findByRole('option', { name: 'CI pack by CI' });
   fireEvent.keyDown(window, { key: 'Delete' });

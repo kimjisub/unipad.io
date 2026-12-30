@@ -219,7 +219,12 @@ test('outside keys keep browser defaults while search defaults and page listener
   }
 });
 
+const narrowMedia = window.matchMedia;
+afterEach(() => { window.matchMedia = narrowMedia; });
+
 async function mount(theme = false) {
+  // Saved themes are deleted in the settings; on wide screens the list stays beside them.
+  if (theme) window.matchMedia = () => ({ ...narrowMedia(), matches: true });
   const deletedPacks = [], deletedThemes = [], played = [];
   const view = render(React.createElement(React.StrictMode, null,
     React.createElement(NextIntlClientProvider, { locale: 'en', messages }, React.createElement(MainScreen, {
@@ -230,7 +235,10 @@ async function mount(theme = false) {
     }))));
   await view.findByRole('option', { name: 'Bravo by Tests' });
   await act(async () => {});
-  if (theme) fireEvent.click(view.getByRole('button', { name: 'Delete theme' }));
+  if (theme) {
+    await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Settings' })); });
+    fireEvent.click(view.getByRole('button', { name: 'Delete theme' }));
+  }
   else fireEvent.keyDown(view.getByRole('option', { name: 'Bravo by Tests' }), { key: 'Delete' });
   return { view, deletedPacks, deletedThemes, played };
 }

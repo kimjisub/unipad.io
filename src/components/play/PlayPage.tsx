@@ -131,6 +131,7 @@ export function PlayPage() {
     toggleRecording,
     toggleHideUI,
     toggleWatermark,
+    readPlayPreferences,
     setSlideMode,
     toggleTraceLog,
     setTraceLogStyle,
@@ -139,6 +140,7 @@ export function PlayPage() {
     loadTheme,
     setMidiProfile,
     connectMidi,
+    reconnectMidi,
     disconnectMidi,
     setMidiUiContext,
     setKeyboardBlocked,
@@ -912,6 +914,12 @@ export function PlayPage() {
       }
     }
   }, { enabled: state.loaded });
+  // The pack list's settings open the same dialog. The key is spent, so it does not close them as well.
+  useWindowKeyDown((e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    setLaunchpadSettingsOpen(false);
+  }, { enabled: !state.loaded && launchpadSettingsOpen });
 
   useEffect(() => {
     const base = 'UniPad Web Player';
@@ -1399,6 +1407,23 @@ export function PlayPage() {
     />
   );
 
+  const launchpadSettings = (
+    <LaunchpadSettingsModal
+      visible={launchpadSettingsOpen}
+      midiConnected={state.midiConnected}
+      midiInputName={state.midiInputName}
+      midiOutputName={state.midiOutputName}
+      requestedProfile={state.midiRequestedProfile}
+      resolvedProfile={state.midiResolvedProfile}
+      connecting={midiConnecting}
+      onClose={() => { setLaunchpadSettingsOpen(false); (document.activeElement as HTMLElement)?.blur?.(); }}
+      takesFocus={!state.loaded}
+      onChangeProfile={handleChangeMidiProfile}
+      onConnect={handleConnectMidi}
+      onDisconnect={handleDisconnectMidi}
+    />
+  );
+
   // Loading spinner. The failure state beside it is shown by the page's head script
   // (playOpenWatchdog) when the app's scripts never start; React leaves both as sent.
   if (restoringFromStorage) {
@@ -1465,7 +1490,25 @@ export function PlayPage() {
           onApplyTheme={handleApplyTheme}
           onClearTheme={handleClearTheme}
           onToggleBookmark={handleToggleBookmark}
+          settings={{
+            onOpen: () => {
+              void reconnectMidi();
+              return readPlayPreferences();
+            },
+            slideMode: state.slideMode,
+            onSlideModeChange: setSlideMode,
+            traceLogStyle: state.traceLogStyle,
+            onTraceLogStyleChange: setTraceLogStyle,
+            onShowFirstPlayGuide: (packId) => {
+              setPadGuideReplay(true);
+              void handlePlay(packId, true).then((opened) => { if (!opened) setPadGuideReplay(false); });
+            },
+            launchpadConnected: state.midiConnected,
+            launchpadOpen: launchpadSettingsOpen,
+            onOpenLaunchpad: () => setLaunchpadSettingsOpen(true),
+          }}
         />
+        {launchpadSettings}
 
         <StoreModal
           visible={storeOpen}
@@ -2136,19 +2179,7 @@ export function PlayPage() {
         onQuit={handleQuit}
       />
 
-      <LaunchpadSettingsModal
-        visible={launchpadSettingsOpen}
-        midiConnected={state.midiConnected}
-        midiInputName={state.midiInputName}
-        midiOutputName={state.midiOutputName}
-        requestedProfile={state.midiRequestedProfile}
-        resolvedProfile={state.midiResolvedProfile}
-        connecting={midiConnecting}
-        onClose={() => { setLaunchpadSettingsOpen(false); (document.activeElement as HTMLElement)?.blur?.(); }}
-        onChangeProfile={handleChangeMidiProfile}
-        onConnect={handleConnectMidi}
-        onDisconnect={handleDisconnectMidi}
-      />
+      {launchpadSettings}
 
       {/* Drag overlay */}
       {dragOver && (

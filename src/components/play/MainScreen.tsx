@@ -3,15 +3,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
-  ArrowDown, ArrowDownWideNarrow, ArrowUp, AudioLines, Bookmark, CirclePlay, FolderOpen, ListMusic, Palette, Play, Search,
-  ShoppingBasket, Trash2, X,
+  ArrowDown, ArrowDownWideNarrow, ArrowUp, AudioLines, Bookmark, CirclePlay, FolderOpen, ListMusic, Play, Search,
+  Settings, ShoppingBasket, Trash2, X,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { LogoText } from '@/components/LogoText';
 import type { StoredUniPack, StoredTheme } from '@/lib/unipack';
 import { packAccessibleName, packDisplayTitle, packIdentifyingTitle } from '@/lib/unipack/packTitle';
 import { getSetting, setSetting } from '@/lib/unipack/storage';
-import { EXTERNAL_LINKS, GET_STARTED_PATH } from '@/lib/constants';
+import { GET_STARTED_PATH } from '@/lib/constants';
 import { useWindowKeyDown } from '@/hooks/useWindowKeyDown';
 import { useModalKeyboard } from '@/hooks/useModalKeyboard';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
@@ -19,6 +19,7 @@ import { listboxTargetIndex, targetHandlesOwnKeys } from './listboxNavigation';
 import { isSearchShortcut, isTextEntryTarget } from './keyboardShortcuts';
 import { PackCover, storeCover } from './PackCover';
 import { FULL_SCREEN_HEIGHT } from './screenHeight';
+import { SettingsScreen, settingsReopen, type PlayerSettings } from './SettingsScreen';
 
 interface MainScreenProps {
   savedPacks: StoredUniPack[];
@@ -44,6 +45,7 @@ interface MainScreenProps {
   onApplyTheme: (id: string) => void;
   onClearTheme: () => void;
   onToggleBookmark: (id: string) => void;
+  settings: PlayerSettings;
 }
 
 type SortMethod = 'title' | 'producer' | 'date';
@@ -75,8 +77,10 @@ export function MainScreen({
   onApplyTheme,
   onClearTheme,
   onToggleBookmark,
+  settings,
 }: MainScreenProps) {
   const t = useTranslations('play.main');
+  const tSettings = useTranslations('play.settings');
   const reduceMotion = useReducedMotion();
   // Tailwind's `lg`. Only the place of three buttons depends on it, so Tab follows what is on screen.
   const wide = useMediaQuery('(min-width: 1024px)');
@@ -86,6 +90,18 @@ export function MainScreen({
   const [pendingDeletion, setPendingDeletion] = useState<PendingDeletion | null>(null);
   const deleteConfirmationOpen = pendingDeletion !== null;
   const listKeyboardDisabled = keyboardDisabled || deleteConfirmationOpen;
+  const settingsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(settingsReopen);
+  // Leaving for a pack or the store keeps focus there; every other way out returns it to the button.
+  const settingsReturnFocusRef = useRef(false);
+  const closeSettings = () => {
+    settingsReturnFocusRef.current = true;
+    setSettingsOpen(false);
+  };
+  useLayoutEffect(() => {
+    if (!settingsOpen && settingsReturnFocusRef.current) settingsButtonRef.current?.focus({ preventScroll: true });
+    settingsReturnFocusRef.current = false;
+  }, [settingsOpen]);
   const [selectedId, setSelectedId] = useState<string | null>(lastPlayedPackId ?? null);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortMethod, setSortMethod] = useState<SortMethod>('date');
@@ -133,7 +149,7 @@ export function MainScreen({
     if (focused instanceof HTMLElement && panel.contains(focused)) {
       focused.scrollIntoView({ block: 'center', inline: 'nearest' });
     }
-  }, [selectedPack?.id]);
+  }, [selectedPack?.id, settingsOpen]);
 
   // Only one row is in the Tab order: the selected pack, or the first one when none is selected.
   const tabStopId = selectedPack?.id ?? filteredAndSortedPacks[0]?.id ?? null;
@@ -167,6 +183,7 @@ export function MainScreen({
 
   const selectPackRow = useCallback((id: string, focus: boolean) => {
     setSelectedId(id);
+    setSettingsOpen(false);
     const row = packListRef.current?.querySelector<HTMLElement>(`[data-pack-id="${CSS.escape(id)}"]`);
     if (focus) row?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: 'nearest' });
@@ -185,6 +202,13 @@ export function MainScreen({
       setShowSortMenu(false);
       return;
     }
+    // A key already spent, on the search box or a dialog, does not leave the settings too.
+    if (event.key === 'Escape' && settingsOpen && !event.defaultPrevented) {
+      closeSettings();
+      return;
+    }
+    // Narrow settings cover the search box and the list.
+    if (settingsOpen && !wide) return;
 
     const isTextInput = isTextEntryTarget(event);
     if (searchShortcut && !isTextInput) {
@@ -193,7 +217,7 @@ export function MainScreen({
       return;
     }
 
-    if (isTextInput || !sortReady || filteredAndSortedPacks.length === 0) return;
+    if (settingsOpen || isTextInput || !sortReady || filteredAndSortedPacks.length === 0) return;
 
     // Up and down select from anywhere on the page; inside the list the list itself handles them.
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -225,7 +249,7 @@ export function MainScreen({
       event.preventDefault();
       event.stopPropagation();
       if (event.key === 'Enter') onPlay(focusedId);
-      else setSelectedId(focusedId);
+      else selectPackRow(focusedId, false);
       return;
     }
 
@@ -238,8 +262,9 @@ export function MainScreen({
   };
 
   const handleItemClick = useCallback((id: string) => {
-    setSelectedId((prev) => (prev === id ? null : id));
-  }, []);
+    setSelectedId((prev) => (prev === id && !settingsOpen ? null : id));
+    setSettingsOpen(false);
+  }, [settingsOpen]);
 
   const handleItemDoubleClick = useCallback((id: string) => {
     onPlay(id);
@@ -317,10 +342,10 @@ export function MainScreen({
     <button
       className={wide
         ? `${TAB} transition-colors ${
-          storeOpen ? 'bg-control text-white' : 'text-muted-foreground hover:bg-surface hover:text-white'
+          storeOpen ? 'bg-control text-white' : QUIET_TAB
         }`
         : 'btn relative min-h-[44px] px-3'}
-      onClick={onOpenStore}
+      onClick={() => { setSettingsOpen(false); onOpenStore(); }}
     >
       <ShoppingBasket aria-hidden className="h-[18px] w-[18px] shrink-0" />
       <span className={TOOLBAR_LABEL}>{t('store')}</span>
@@ -338,9 +363,22 @@ export function MainScreen({
       )}
     </button>
   );
-  const themeButton = (
-    <button className={TOOLBAR_ICON_BUTTON} onClick={onImportTheme} aria-label={t('theme')} title={t('theme')}>
-      <Palette aria-hidden className="h-[20px] w-[20px]" />
+  const myPacksLabel = (
+    <>
+      <ListMusic aria-hidden className="h-[18px] w-[18px] shrink-0" />
+      {t('myPacks')}
+    </>
+  );
+  const settingsButton = (
+    <button
+      ref={settingsButtonRef}
+      className={`${TOOLBAR_ICON_BUTTON} ${settingsOpen ? 'bg-control text-secondary' : ''}`}
+      onClick={() => (settingsOpen ? closeSettings() : setSettingsOpen(true))}
+      aria-label={tSettings('title')}
+      aria-expanded={settingsOpen}
+      title={tSettings('title')}
+    >
+      <Settings aria-hidden className="h-[22px] w-[22px]" />
     </button>
   );
   const importButton = (
@@ -355,22 +393,25 @@ export function MainScreen({
   return (
     // Nothing may reach past this screen's edges: that gives it scroll room, and Firefox then shifts the
     // whole screen up when it brings a selected row into view, leaving the top cut off for good.
-    <div className={`${FULL_SCREEN_HEIGHT} relative flex flex-col overflow-hidden bg-background text-white md:flex-row`}>
+    <div inert={settings.launchpadOpen} className={`${FULL_SCREEN_HEIGHT} relative flex flex-col overflow-hidden bg-background text-white md:flex-row`}>
       {/* Its minimum height, the toolbar and one row, is what the details below it can never take on a phone. */}
-      <div className="flex min-w-0 grow basis-0 flex-col p-2 md:min-h-0 lg:w-[356px] lg:flex-none lg:bg-rail lg:px-3 lg:pb-4 lg:pt-5 min-[1800px]:w-[384px]">
+      <div className={`${settingsOpen ? 'hidden lg:flex' : 'flex'} min-w-0 grow basis-0 flex-col p-2 md:min-h-0 lg:w-[356px] lg:flex-none lg:bg-rail lg:px-3 lg:pb-4 lg:pt-5 min-[1800px]:w-[384px]`}>
         {wide && (
           <>
             <LogoText alt={t('logoAlt')} width={104} height={26} className="mb-5 ml-2 h-[26px] w-auto shrink-0 self-start" />
             <div className="mb-3 flex shrink-0 flex-wrap gap-1">
-              <span
-                aria-current={storeOpen ? undefined : 'page'}
-                className={`${TAB} ${
-                  storeOpen ? 'text-muted-foreground' : 'bg-control text-white'
-                }`}
-              >
-                <ListMusic aria-hidden className="h-[18px] w-[18px] shrink-0" />
-                {t('myPacks')}
-              </span>
+              {settingsOpen ? (
+                <button className={`${TAB} transition-colors ${QUIET_TAB}`} onClick={closeSettings}>{myPacksLabel}</button>
+              ) : (
+                <span
+                  aria-current={storeOpen ? undefined : 'page'}
+                  className={`${TAB} ${
+                    storeOpen ? 'text-muted-foreground' : 'bg-control text-white'
+                  }`}
+                >
+                  {myPacksLabel}
+                </span>
+              )}
               {storeButton}
             </div>
           </>
@@ -434,7 +475,7 @@ export function MainScreen({
           </button>
           {!wide && (
             <div className="ml-auto flex flex-wrap items-center gap-1">
-              {themeButton}
+              {settingsButton}
               {storeButton}
               {importButton}
             </div>
@@ -458,7 +499,7 @@ export function MainScreen({
                 <UnipackListItem
                   key={pack.id}
                   pack={pack}
-                  isSelected={pack.id === selectedId}
+                  isSelected={pack.id === selectedId && !settingsOpen}
                   isTabStop={pack.id === tabStopId}
                   onClick={() => handleItemClick(pack.id)}
                   onDoubleClick={() => handleItemDoubleClick(pack.id)}
@@ -474,46 +515,55 @@ export function MainScreen({
         {wide && (
           <div className="mt-3 flex shrink-0 flex-wrap items-center justify-between gap-1">
             {importButton}
-            {themeButton}
+            {settingsButton}
           </div>
         )}
       </div>
 
-      <div className="m-2 mt-0 flex max-h-[55%] min-h-0 flex-col md:mt-2 md:max-h-none md:w-[34%] md:min-w-[280px] md:max-w-[340px] md:shrink-0 lg:m-0 lg:w-auto lg:min-w-0 lg:max-w-none lg:flex-1">
-        <div
-          ref={detailsPanelRef}
-          className="min-h-0 overflow-y-auto overflow-x-hidden rounded-[20px] bg-surface md:grow lg:rounded-none lg:bg-transparent"
-        >
-          {selectedPack ? (
-            <PackDetailPanel
-              pack={selectedPack}
-              onPlay={() => onPlay(selectedPack.id)}
-              onDelete={() => handleDelete(selectedPack.id)}
-              onToggleBookmark={() => onToggleBookmark(selectedPack.id)}
-            />
-          ) : (
-            <TotalPanel
-              packs={savedPacks}
-              shownPacks={sortReady ? filteredAndSortedPacks : []}
-              onSelect={(id) => selectPackRow(id, false)}
-              themes={savedThemes}
-              activeThemeId={activeThemeId}
-              onRequestDeleteTheme={handleDeleteTheme}
-              onApplyTheme={onApplyTheme}
-              onClearTheme={onClearTheme}
-            />
-          )}
+      {settingsOpen ? (
+        <SettingsScreen
+          {...settings}
+          themes={savedThemes}
+          activeThemeId={activeThemeId}
+          guidePackId={tabStopId ?? savedPacks[0].id}
+          onClose={closeSettings}
+          onImportTheme={onImportTheme}
+          onApplyTheme={onApplyTheme}
+          onClearTheme={onClearTheme}
+          onRequestDeleteTheme={handleDeleteTheme}
+        />
+      ) : (
+        <div className="m-2 mt-0 flex max-h-[55%] min-h-0 flex-col md:mt-2 md:max-h-none md:w-[34%] md:min-w-[280px] md:max-w-[340px] md:shrink-0 lg:m-0 lg:w-auto lg:min-w-0 lg:max-w-none lg:flex-1">
+          <div
+            ref={detailsPanelRef}
+            className="min-h-0 overflow-y-auto overflow-x-hidden rounded-[20px] bg-surface md:grow lg:rounded-none lg:bg-transparent"
+          >
+            {selectedPack ? (
+              <PackDetailPanel
+                pack={selectedPack}
+                onPlay={() => onPlay(selectedPack.id)}
+                onDelete={() => handleDelete(selectedPack.id)}
+                onToggleBookmark={() => onToggleBookmark(selectedPack.id)}
+              />
+            ) : (
+              <TotalPanel
+                packs={savedPacks}
+                shownPacks={sortReady ? filteredAndSortedPacks : []}
+                onSelect={(id) => selectPackRow(id, false)}
+              />
+            )}
+          </div>
+          <div
+            style={{ visibility: shortcutHintsHidden ? 'hidden' : undefined }}
+            className="hidden min-h-8 shrink-0 items-center justify-center gap-5 px-4 text-xs text-muted-foreground lg:flex"
+          >
+            <KeyHint keys="↑↓" label={t('keyHintSelect')} />
+            <KeyHint keys="Enter" label={t('keyHintPlay')} />
+            <KeyHint keys="Del" label={t('keyHintDelete')} />
+            <KeyHint keys="/" label={t('keyHintSearch')} />
+          </div>
         </div>
-        <div
-          style={{ visibility: shortcutHintsHidden ? 'hidden' : undefined }}
-          className="hidden min-h-8 shrink-0 items-center justify-center gap-5 px-4 text-xs text-muted-foreground lg:flex"
-        >
-          <KeyHint keys="↑↓" label={t('keyHintSelect')} />
-          <KeyHint keys="Enter" label={t('keyHintPlay')} />
-          <KeyHint keys="Del" label={t('keyHintDelete')} />
-          <KeyHint keys="/" label={t('keyHintSearch')} />
-        </div>
-      </div>
+      )}
 
       {deletionDialog}
     </div>
@@ -525,6 +575,7 @@ const TOOLBAR_ICON_BUTTON = 'icon-btn h-[44px] w-[44px]';
 // Where the whole toolbar fits one row beside the details, the pictures stand alone.
 const TOOLBAR_LABEL = 'sm:max-lg:sr-only';
 const TAB = 'flex min-h-11 flex-[1_1_8rem] items-center justify-center gap-2 whitespace-nowrap rounded-full px-3 text-sm font-semibold';
+const QUIET_TAB = 'text-muted-foreground hover:bg-surface hover:text-white';
 const STORE_UPDATE_DOT = 'h-2 w-2 shrink-0 rounded-full bg-secondary';
 
 /** A small board on a dark tile, as list rows and the narrow details show a pack. */
@@ -563,21 +614,11 @@ function TotalPanel({
   packs,
   shownPacks,
   onSelect,
-  themes,
-  activeThemeId,
-  onRequestDeleteTheme,
-  onApplyTheme,
-  onClearTheme,
 }: {
   packs: StoredUniPack[];
   /** The packs as the list shows them, searched and sorted. */
   shownPacks: StoredUniPack[];
   onSelect: (id: string) => void;
-  themes: StoredTheme[];
-  activeThemeId?: string | null;
-  onRequestDeleteTheme: (id: string) => void;
-  onApplyTheme: (id: string) => void;
-  onClearTheme: () => void;
 }) {
   const t = useTranslations('play.main');
   const tBadge = useTranslations('play.badge');
@@ -603,26 +644,10 @@ function TotalPanel({
         <Fact label={tBadge('led')} value={ledCount.toString()} />
         <Fact label={tBadge('autoPlay')} value={apCount.toString()} />
       </div>
-
-      <SavedThemeList
-        themes={themes}
-        activeThemeId={activeThemeId}
-        onRequestDeleteTheme={onRequestDeleteTheme}
-        onApplyTheme={onApplyTheme}
-        onClearTheme={onClearTheme}
-      />
-
-      <div className="-mx-3 mt-auto flex flex-wrap pt-3 lg:mt-6 lg:pt-0">
-        <a href="https://www.unipad.io" target="_blank" rel="noopener noreferrer" className={COMMUNITY_LINK}>{t('website')}</a>
-        <a href={EXTERNAL_LINKS.discord} target="_blank" rel="noopener noreferrer" className={COMMUNITY_LINK}>{t('discord')}</a>
-        <a href={EXTERNAL_LINKS.github} target="_blank" rel="noopener noreferrer" className={COMMUNITY_LINK}>{t('github')}</a>
-      </div>
       </div>
     </div>
   );
 }
-
-const COMMUNITY_LINK = 'inline-flex min-h-11 items-center px-3 text-sm text-muted-foreground transition-colors hover:text-white';
 
 /** Saved themes with apply, reset and delete; nothing when there is no theme to show. */
 function SavedThemeList({
