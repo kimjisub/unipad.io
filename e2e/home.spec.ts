@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test';
+import { devices, type Locator, type Page, type Route } from '@playwright/test';
 import { test, expect } from './browser';
 import { firebaseStorageProbeSource } from './firebase-storage-probe';
 import en from '../src/i18n/messages/en.json';
@@ -8,39 +8,56 @@ const GOOGLE_PLAY_URL = 'https://play.google.com/store/apps/details?id=com.kimji
 const APP_STORE_URL = 'https://apps.apple.com/app/id6760479102';
 
 const locales = [
-  { locale: 'ko', path: '/', title: '어디서든 켜지는 나만의 Launchpad', play: '웹에서 바로 플레이', guide: '처음이신가요? 시작 안내 보기', menu: '메뉴 열기', closeMenu: '메뉴 닫기', guideHeading: '첫 팩 연주하기' },
-  { locale: 'en', path: '/en', title: 'Your Launchpad, anywhere.', play: 'Play on Web', guide: 'New here? Read the getting-started guide', menu: 'Open menu', closeMenu: 'Close menu', guideHeading: 'Play your first pack' },
+  { locale: 'ko', path: '/', title: '좋아하는 곡을 손끝으로 연주하세요', menu: '메뉴 열기', closeMenu: '메뉴 닫기', guideHeading: '첫 팩 연주하기', words: ko },
+  { locale: 'en', path: '/en', title: 'Play the songs you love with your fingertips', menu: 'Open menu', closeMenu: 'Close menu', guideHeading: 'Play your first pack', words: en },
+] as const;
+
+/** Phones whose own store the page can tell. Only the browser's name matters, so every engine can pose as them. */
+const phones = [
+  { name: 'Android phone', userAgent: devices['Pixel 7'].userAgent, own: 'google_play', other: 'app_store', action: 'getOnGooglePlay', otherName: 'appStore' },
+  { name: 'iPhone', userAgent: devices['iPhone 15'].userAgent, own: 'app_store', other: 'google_play', action: 'getOnAppStore', otherName: 'googlePlay' },
 ] as const;
 
 /** Phone heights include the space left by browser bars; 768 and 820 cover tablets. */
 const sizes = [
-  { width: 320, height: 568, aboveFold: true, guideAboveFold: false },
-  { width: 360, height: 640, aboveFold: true, guideAboveFold: false },
-  { width: 360, height: 680, aboveFold: true, guideAboveFold: false },
-  { width: 390, height: 664, aboveFold: true, guideAboveFold: false },
-  { width: 384, height: 720, aboveFold: true, guideAboveFold: false },
-  { width: 412, height: 780, aboveFold: true, guideAboveFold: false },
-  { width: 780, height: 412, aboveFold: false, guideAboveFold: false },
-  { width: 639, height: 900, aboveFold: true, guideAboveFold: false },
-  { width: 640, height: 900, aboveFold: false, guideAboveFold: false },
-  { width: 390, height: 844, aboveFold: true, guideAboveFold: true },
-  { width: 430, height: 932, aboveFold: true, guideAboveFold: true },
-  { width: 768, height: 1024, aboveFold: false, guideAboveFold: false },
-  { width: 820, height: 1180, aboveFold: false, guideAboveFold: false },
-  { width: 1440, height: 900, aboveFold: true, guideAboveFold: true },
+  { width: 320, height: 568, aboveFold: true },
+  { width: 360, height: 640, aboveFold: true },
+  { width: 360, height: 680, aboveFold: true },
+  { width: 390, height: 664, aboveFold: true },
+  { width: 384, height: 720, aboveFold: true },
+  { width: 412, height: 780, aboveFold: true },
+  { width: 780, height: 412, aboveFold: false },
+  { width: 639, height: 900, aboveFold: true },
+  { width: 640, height: 900, aboveFold: false },
+  { width: 390, height: 844, aboveFold: true },
+  { width: 430, height: 932, aboveFold: true },
+  { width: 768, height: 1024, aboveFold: false },
+  { width: 820, height: 1180, aboveFold: false },
+  { width: 1440, height: 900, aboveFold: true },
 ] as const;
 
+/** The start links are in the page once per arrangement; only the arrangement on screen counts. */
 function heroControls(page: Page) {
   const hero = page.locator('#hero');
   return {
     hero,
     title: hero.getByRole('heading', { level: 1 }),
-    play: hero.locator('[data-start-link="web"]'),
-    googlePlay: hero.getByRole('link', { name: /Google Play/ }),
-    appStore: hero.getByRole('link', { name: /App Store/ }),
-    guide: hero.locator('a[href="/docs/get-started"]'),
+    play: hero.locator('[data-start-link="web"]:visible'),
+    googlePlay: hero.locator('[data-start-link="google_play"]:visible'),
+    appStore: hero.locator('[data-start-link="app_store"]:visible'),
+    guide: page.locator('#practice a[href="/docs/get-started"]'),
   };
 }
+
+/** Which start links are on screen inside `root`, in source order, with their sizes. */
+const shownLinks = (root: Locator) => root.locator('a[data-start-link]').evaluateAll(links => links
+  .filter(link => (link as HTMLElement).offsetWidth > 0)
+  .map(link => {
+    const { x, y, width, height } = link.getBoundingClientRect();
+    return { link: link.getAttribute('data-start-link'), text: link.textContent, x, y, width, height };
+  }));
+
+const bigTextStyle = 'html { font-size: 200% !important; } body, body * { font-family: Verdana, "DejaVu Sans", AppleGothic, sans-serif !important; }';
 
 /**
  * Text and controls of the home page sections whose content is wider than their box (cut off), icons in
@@ -79,7 +96,7 @@ for (const l of locales) {
             const response = await page.goto(l.path);
             const faq = page.locator('#faq');
             const details = faq.locator('details');
-            await expect(details.first()).toHaveAttribute('open', '');
+            await expect(faq.locator('details[open]'), 'every answer starts folded').toHaveCount(0);
             // Capture the same section on the old page as well as the new page.
             await details.last().locator('summary').click();
             await testInfo.attach(`faq-${l.locale}-${size.width}`, {
@@ -108,7 +125,7 @@ for (const l of locales) {
         }
 
         for (const bigText of [false, true]) {
-          test(`title, description, three start buttons and the lower sections fit${bigText ? ' at 200% text' : ''}`, async ({ page }, info) => {
+          test(`title, introduction, three start links and the lower sections fit${bigText ? ' at 200% text' : ''}`, async ({ page }, info) => {
             await page.goto(l.path);
             await expect(page.locator('html')).toHaveAttribute('lang', l.locale);
             // A larger default font size scales everything set in rem, as the browser setting does. Pages use
@@ -116,16 +133,15 @@ for (const l of locales) {
             // otherwise Linux's DejaVu Sans, which is as wide. Neither has Hangul; Windows draws it in Malgun
             // Gothic, wider than the Mac's default, so Macs take AppleGothic, which is wider still.
             if (bigText) {
-              await page.addStyleTag({
-                content: 'html { font-size: 200% !important; } body, body * { font-family: Verdana, "DejaVu Sans", AppleGothic, sans-serif !important; }',
-              });
+              await page.addStyleTag({ content: bigTextStyle });
             }
             const c = heroControls(page);
             await info.attach(`home-${l.locale}-${size.width}x${size.height}-${bigText ? 'large' : 'default'}`, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
 
             const cssWidth = await page.evaluate(() => document.documentElement.clientWidth);
             // Native WebKit reserves an 8px scrollbar inside the requested viewport on macOS.
-            expect((await c.title.innerText()).replace(/\s+/g, ' ')).toContain(cssWidth < 640 ? (l.locale === 'ko' ? '나만의 리듬을 패드로 연주하세요.' : 'Your rhythm. Your Launchpad.') : l.title);
+            expect((await c.title.innerText()).replace(/\s+/g, ' ')).toBe(l.title);
+            await expect(c.hero.getByText(l.words.hero.description, { exact: true })).toBeVisible();
             for (const control of [c.title, c.play, c.googlePlay, c.appStore, c.guide]) {
               await expect(control).toBeVisible();
               const box = (await control.boundingBox())!;
@@ -135,7 +151,7 @@ for (const l of locales) {
             expect(await overflow(page)).toEqual({ page: 0, clipped: [], squeezed: [] });
 
             if (!bigText && size.aboveFold) {
-              const fold = [c.play, c.googlePlay, c.appStore, ...(size.guideAboveFold ? [c.guide] : [])];
+              const fold = [c.googlePlay, c.appStore, c.play];
               const measurements = await Promise.all(fold.map(async control => {
                 const box = (await control.boundingBox())!;
                 return { text: await control.innerText(), ...box, bottom: box.y + box.height };
@@ -145,17 +161,16 @@ for (const l of locales) {
                 expect(box.y, 'starts inside the first screen').toBeGreaterThanOrEqual(0);
                 expect(box.bottom, 'above the fold').toBeLessThanOrEqual(size.height);
               }
-              if (cssWidth < 640) {
-                const boxes = await Promise.all([c.play, c.googlePlay, c.appStore].map(control => control.boundingBox()));
-                // Firefox lays out in 1/60 px units and reports a 52px button at a fractional y as 51.99997.
-                for (const box of boxes) expect(box!.height).toBeGreaterThanOrEqual(52 - 0.01);
-                const demo = (await c.hero.locator('.demo-board').boundingBox())!;
-                const install = (await c.hero.locator('.hero-install h2').boundingBox())!;
-                expect(demo.y + demo.height).toBeLessThan(boxes[0]!.y);
-                expect(boxes[0]!.y + boxes[0]!.height).toBeLessThan(install.y);
-                expect(install.y + install.height).toBeLessThan(boxes[1]!.y);
-                expect(boxes[1]!.y).toBe(boxes[2]!.y);
-              }
+              // The device is unknown here, so neither store may look like the one to take.
+              const [googlePlay, appStore, play] = measurements;
+              if (cssWidth < 640) expect(appStore.width).toBeCloseTo(googlePlay.width, 0);
+              expect(appStore.height).toBeCloseTo(googlePlay.height, 0);
+              // Firefox lays out in 1/60 px units and can report 56px as 55.99997.
+              expect(googlePlay.height).toBeGreaterThanOrEqual(56 - 0.01);
+              expect(play.height).toBeGreaterThanOrEqual(44 - 0.01);
+              const pads = (await c.hero.locator('canvas').boundingBox())!;
+              expect(play.bottom).toBeLessThanOrEqual(pads.y);
+              expect((size.height - pads.y) / pads.height, 'share of the pads on the first screen').toBeGreaterThan(0.35);
             }
 
             if (!bigText) {
@@ -171,7 +186,7 @@ for (const l of locales) {
       });
     }
 
-    test('start buttons and the guide go to their destinations', async ({ page }) => {
+    test('start links and the guides go to their destinations', async ({ page }) => {
       await page.goto(l.path);
       const c = heroControls(page);
       await expect(c.play).toHaveAttribute('href', '/play');
@@ -184,23 +199,28 @@ for (const l of locales) {
       await expect(cta.getByRole('link', { name: /App Store/ })).toHaveAttribute('href', APP_STORE_URL);
       await expect(page.getByText(/Coming Soon|출시 예정|개발 중/)).toHaveCount(0);
 
+      for (const [section, href] of [['make', '/docs/unipack'], ['make', '/docs/guide#skins'], ['make', '/docs/guide#launchpad'], ['faq', '/docs/guide#faq']]) {
+        await expect(page.locator(`#${section} a[href="${href}"]`)).toBeVisible();
+      }
+
       await c.guide.click();
       await expect(page).toHaveURL('/docs/get-started');
       await expect(page.getByRole('heading', { level: 2, name: l.guideHeading })).toBeVisible();
     });
 
-    test('keyboard reaches play, Google Play, App Store and the guide in order with a visible focus ring', async ({ page, browserName }) => {
+    test('keyboard reaches Google Play, App Store, the web player and the light switch in order with a visible focus ring', async ({ page, browserName }) => {
       // Safari moves focus to links only with Option+Tab unless the user changes a setting.
       const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
       await page.goto(l.path);
       const c = heroControls(page);
+      await expect(c.hero.locator('[data-lights-toggle]')).toBeVisible();
       await page.keyboard.press(tab);
       await expect(page.locator(':focus')).toHaveAttribute('href', '#main-content');
       for (let i = 0; i < 20; i++) {
-        if (await c.play.evaluate(el => el === document.activeElement)) break;
+        if (await c.googlePlay.evaluate(el => el === document.activeElement)) break;
         await page.keyboard.press(tab);
       }
-      for (const [index, control] of [c.play, c.googlePlay, c.appStore, c.guide].entries()) {
+      for (const [index, control] of [c.googlePlay, c.appStore, c.play, c.hero.locator('[data-lights-toggle]')].entries()) {
         if (index > 0) await page.keyboard.press(tab);
         await expect(control).toBeFocused();
         const ring = await control.evaluate(el => {
@@ -230,73 +250,277 @@ for (const l of locales) {
   });
 }
 
-/** Pads lit by the demo, and frame requests made in the next second. */
-async function motion(page: Page) {
+for (const phone of phones) {
+  test.describe(`on an ${phone.name}`, () => {
+    test.use({ userAgent: phone.userAgent });
+
+    for (const l of locales) {
+      test.describe(l.locale, () => {
+        test.use({ locale: l.locale === 'ko' ? 'ko-KR' : 'en-US' });
+
+        for (const size of [{ width: 320, height: 568 }, { width: 360, height: 640 }, { width: 390, height: 664 }, { width: 390, height: 760 }]) {
+          test(`its own store is the one large button on the first screen at ${size.width}x${size.height}`, async ({ page }, info) => {
+            await page.setViewportSize(size);
+            await page.goto(l.path);
+            const { stores } = l.words;
+            const expected = [
+              { link: phone.own, text: stores[phone.action] },
+              { link: 'web', text: stores.web },
+              { link: phone.other, text: stores[phone.otherName] },
+            ];
+            await info.attach('first-screen', { body: await page.screenshot(), contentType: 'image/png' });
+            for (const section of ['#hero', '#cta']) {
+              const links = await shownLinks(page.locator(section));
+              expect(links.map(({ link, text }) => ({ link, text })), `${section} in reading order`).toEqual(expected);
+              const [own, ...small] = links;
+              const column = await page.evaluate(() => document.documentElement.clientWidth - 40);
+              expect(own.width).toBeCloseTo(column, 0);
+              expect(own.height).toBeGreaterThanOrEqual(56 - 0.01);
+              for (const link of small) {
+                expect(link.height, `${link.text} is easy to press`).toBeGreaterThanOrEqual(44 - 0.01);
+                expect(link.y).toBeGreaterThanOrEqual(own.y + own.height);
+              }
+              expect(small[0].x, 'left to right as in the source').toBeLessThan(small[1].x);
+            }
+            const last = (await shownLinks(page.locator('#hero'))).at(-1)!;
+            expect(last.y + last.height, 'all three without scrolling').toBeLessThanOrEqual(size.height);
+            const pads = (await page.locator('#hero canvas').boundingBox())!;
+            expect((size.height - pads.y) / pads.height, 'share of the pads on the first screen').toBeGreaterThan(0.6);
+            expect(await overflow(page)).toEqual({ page: 0, clipped: [], squeezed: [] });
+            await page.addStyleTag({ content: bigTextStyle });
+            expect(await overflow(page), 'at 200% text').toEqual({ page: 0, clipped: [], squeezed: [] });
+          });
+        }
+      });
+    }
+
+    test('the keyboard visits only the three links on screen, in the order they are seen', async ({ page, browserName }) => {
+      const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+      await page.setViewportSize({ width: 390, height: 760 });
+      await page.goto('/');
+      const focused = () => page.evaluate(() => document.activeElement!.closest('#hero') && document.activeElement!.getAttribute('data-start-link'));
+      const visited: (string | null)[] = [];
+      for (let i = 0; i < 20 && visited.length < 4; i++) {
+        await page.keyboard.press(tab);
+        const link = await focused();
+        if (link || visited.length) visited.push(link);
+      }
+      // The light switch follows the links.
+      expect(visited).toEqual([phone.own, 'web', phone.other, null]);
+    });
+
+    test('its button is there before the site\'s scripts run, and nothing moves when they do', async ({ page, browserName }) => {
+      await page.setViewportSize({ width: 390, height: 760 });
+      let startScripts = () => {};
+      const held = new Promise<void>(resolve => { startScripts = resolve; });
+      await page.route('**/_next/static/chunks/**/*.js', async route => { await held; await route.continue(); });
+      await page.goto('/', { waitUntil: 'commit' });
+      const own = page.locator(`#hero [data-start-link="${phone.own}"]:visible`);
+      await expect(own).toBeVisible();
+      const before = await shownLinks(page.locator('#hero'));
+      expect(before.map(({ link }) => link)).toEqual([phone.own, 'web', phone.other]);
+      await page.evaluate(() => {
+        Reflect.set(window, 'shift', 0);
+        new PerformanceObserver(list => {
+          for (const entry of list.getEntries()) Reflect.set(window, 'shift', (Reflect.get(window, 'shift') as number) + (entry as unknown as { value: number }).value);
+        }).observe({ type: 'layout-shift', buffered: true });
+      });
+      startScripts();
+      // Downloading and starting the scripts is preparation, not part of the wait for the switch.
+      await page.waitForLoadState('load');
+      await expect(page.locator('#hero [data-lights-toggle]')).toBeVisible();
+      expect(await shownLinks(page.locator('#hero'))).toEqual(before);
+      if (browserName === 'chromium') expect(await page.evaluate(() => Reflect.get(window, 'shift'))).toBeLessThan(0.001);
+    });
+
+    const shown = async (page: Page) => (await shownLinks(page.locator('#hero'))).map(({ link }) => link);
+
+    test('its button also shows after opening the home page from a link inside the site', async ({ page, checkedPage }) => {
+      await page.setViewportSize({ width: 390, height: 760 });
+      await page.goto('/docs');
+      await checkedPage.navigate(() => page.locator('nav#navigation').getByRole('link', { name: 'UniPad', exact: true }).click());
+      await expect.poll(() => shown(page)).toEqual([phone.own, 'web', phone.other]);
+    });
+
+    test('its button stays after changing the language', async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 760 });
+      await page.goto('/');
+      await expect(page.locator('#hero [data-lights-toggle]')).toBeVisible();
+      const from = await page.locator('html').getAttribute('lang');
+      await page.getByRole('button', { name: from === 'ko' ? 'Switch to English' : '한국어로 전환' }).click();
+      const words = from === 'ko' ? en : ko;
+      await expect(page.locator(`#hero [data-start-link="${phone.own}"]:visible`)).toHaveText(words.stores[phone.action]);
+      expect(await shown(page)).toEqual([phone.own, 'web', phone.other]);
+    });
+
+    test('both stores show alike from 640 CSS pixels up and in landscape', async ({ page }) => {
+      for (const size of [{ width: 639, height: 900, own: true }, { width: 640, height: 900, own: false }, { width: 568, height: 320, own: false }, { width: 780, height: 412, own: false }]) {
+        await page.setViewportSize({ width: size.width, height: size.height });
+        await page.goto('/');
+        // Ask for the exact available width even when a native scrollbar consumes part of the viewport.
+        const gutter = await page.evaluate(() => innerWidth - document.documentElement.clientWidth);
+        if (gutter) await page.setViewportSize({ width: size.width + gutter, height: size.height });
+        const links = (await shownLinks(page.locator('#hero'))).map(({ link }) => link);
+        expect(links, `${size.width}x${size.height}`).toEqual(size.own ? [phone.own, 'web', phone.other] : ['google_play', 'app_store', 'web']);
+      }
+    });
+  });
+}
+
+const PALETTES = [
+  ['#fff4dc', '#ffc04d', '#ff8f00', '#b85c0a', '#5b3a1f'],
+  ['#e6fbff', '#58dbee', '#00b8d4', '#0b7d93', '#1c4c5a'],
+];
+
+/** Reads the middle of each of the first screen's 64 pads from the canvas: the index of its palette, or -1 when dark. */
+async function watchPads(page: Page, duration: number) {
+  return page.evaluate(async ({ palettes, duration }) => {
+    const canvas = document.querySelector<HTMLCanvasElement>('#hero canvas')!;
+    const context = canvas.getContext('2d')!;
+    const read = () => {
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      return Array.from({ length: 64 }, (_, i) => {
+        const pitch = canvas.width / 8;
+        const x = Math.round((i % 8 + 0.5) * pitch);
+        const y = Math.round((Math.floor(i / 8) + 0.5) * pitch);
+        const at = (y * canvas.width + x) * 4;
+        const color = `#${[0, 1, 2].map(c => data[at + c].toString(16).padStart(2, '0')).join('')}`;
+        return palettes.findIndex(palette => palette.includes(color));
+      });
+    };
+    const samples: number[][] = [];
+    const end = performance.now() + duration;
+    do {
+      samples.push(read());
+      await new Promise(resolve => setTimeout(resolve, 40));
+    } while (performance.now() < end);
+    return samples;
+  }, { palettes: PALETTES, duration });
+}
+
+const litPads = (sample: number[]) => sample.flatMap((palette, i) => (palette >= 0 ? [i] : []));
+const ringsFrom = (pad: number, other: number) => Math.round(Math.hypot(Math.floor(pad / 8) - Math.floor(other / 8), (pad % 8) - (other % 8)));
+
+/** Frames asked for in the next second. The page may ask for a stray one as it settles; moving lights ask for one after another. */
+async function framesAsked(page: Page) {
   return page.evaluate(async () => {
-    const lit = [...document.querySelectorAll<HTMLElement>('#hero [data-pad]')].filter(pad => pad.style.backgroundColor).length;
     let frames = 0;
     const original = window.requestAnimationFrame;
     window.requestAnimationFrame = callback => { frames++; return original(callback); };
     await new Promise(resolve => setTimeout(resolve, 1000));
     window.requestAnimationFrame = original;
-    const running = document.getElementById('main-content')!.getAnimations({ subtree: true }).filter(a => a.playState === 'running').length;
-    return { lit, frames, running };
+    return frames;
   });
 }
 
-test('the pad picture lights by itself at first and everything rests within five seconds', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
-  await expect.poll(() => page.locator('#hero [data-pad][style*="background-color"]').count()).toBeGreaterThan(0);
-  await page.waitForTimeout(5000);
-  expect(await motion(page)).toEqual({ lit: 0, frames: 0, running: 0 });
+test.describe('the lights on the pads', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, locale: 'ko-KR' });
+  const toggle = (page: Page) => page.locator('#hero [data-lights-toggle]');
 
-  // A press lights its wave for well under a second; on a slow runner the first look from the test
-  // can come after it has gone dark again. The page notes the first lit pad itself, watching from before the press.
-  await page.evaluate(() => {
-    const observer = new MutationObserver(() => {
-      if (!document.querySelector('#hero [data-pad][style*="background-color"]')) return;
-      Reflect.set(window, 'heroLitAfterPress', true);
-      observer.disconnect();
-    });
-    observer.observe(document.getElementById('hero')!, { subtree: true, attributeFilter: ['style'] });
+  test('one press at a time spreads in one colour, on and on', async ({ page }) => {
+    await page.goto('/');
+    await expect(toggle(page)).toBeVisible();
+    // Past five seconds they are still moving; that is why they have a stop button.
+    await page.waitForTimeout(5_000);
+    const samples = await watchPads(page, 4_500);
+    for (const sample of samples) {
+      const lit = litPads(sample);
+      expect(new Set(lit.map(i => sample[i])).size, 'colours at once').toBeLessThanOrEqual(1);
+      if (!lit.length) continue;
+      const presses = Array.from({ length: 64 }, (_, i) => i).filter(centre => lit.every(i => ringsFrom(centre, i) <= 3));
+      expect(presses.length, `one press explains ${lit}`).toBeGreaterThan(0);
+    }
+    expect(samples.some(sample => litPads(sample).length > 0)).toBe(true);
+    expect(new Set(samples.map(sample => sample.join())).size, 'pictures seen').toBeGreaterThan(5);
   });
-  await page.locator('#hero [data-pad]').nth(27).dispatchEvent('pointerdown');
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'heroLitAfterPress') === true)).toBe(true);
+
+  test('the canvas lies exactly on the pads of the picture, on a phone and on a computer', async ({ page }) => {
+    for (const viewport of [{ width: 390, height: 760 }, { width: 820, height: 1180 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      await page.goto('/');
+      const picture = (await page.locator('#hero img').boundingBox())!;
+      const pads = (await page.locator('#hero canvas').boundingBox())!;
+      expect(picture.width / picture.height).toBeCloseTo(2622 / 1206, 1);
+      expect(Math.abs(pads.x - picture.x - picture.width * 0.282)).toBeLessThan(1);
+      expect(Math.abs(pads.y - picture.y)).toBeLessThan(1);
+      expect(Math.abs(pads.width - picture.width * 0.4363)).toBeLessThan(1);
+      expect(Math.abs(pads.height - picture.height * 0.953)).toBeLessThan(1);
+    }
+  });
+
+  test('the button stops them and starts them again', async ({ page }) => {
+    await page.goto('/');
+    await expect(toggle(page)).toHaveAccessibleName(ko.lights.pause);
+    const box = (await toggle(page).boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44 - 0.01);
+    await toggle(page).click();
+    await expect(toggle(page)).toHaveAccessibleName(ko.lights.play);
+    await page.waitForTimeout(500);
+    expect(new Set((await watchPads(page, 1_500)).map(sample => sample.join())).size, 'the picture stands still').toBe(1);
+    await expect.poll(() => framesAsked(page)).toBe(0);
+    await toggle(page).click();
+    await expect.poll(async () => new Set((await watchPads(page, 1_000)).map(sample => sample.join())).size).toBeGreaterThan(1);
+  });
+
+  test('they ask for no frames while no pads are on screen', async ({ page }) => {
+    await page.goto('/');
+    await expect(toggle(page)).toBeVisible();
+    await page.locator('#make').evaluate(section => section.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await expect(page.locator('#hero canvas')).not.toBeInViewport();
+    await expect(page.locator('#cta canvas')).not.toBeInViewport();
+    await page.waitForTimeout(1_000);
+    await expect.poll(() => framesAsked(page)).toBe(0);
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+    await expect.poll(async () => new Set((await watchPads(page, 1_000)).map(sample => sample.join())).size).toBeGreaterThan(1);
+  });
+
+  test('a press cuts them off and spreads from the pressed pad', async ({ page }) => {
+    await page.goto('/');
+    await expect(toggle(page)).toBeVisible();
+    const canvas = page.locator('#hero canvas');
+    const box = (await canvas.boundingBox())!;
+    // Handlers on the window run after the page's own, so the first look already sees the new light.
+    await page.evaluate(() => {
+      const pressed = new Promise<void>(resolve => addEventListener('pointerdown', () => resolve(), { once: true }));
+      Reflect.set(window, 'padPressed', pressed);
+    });
+    const [samples] = await Promise.all([
+      page.evaluate(() => Reflect.get(window, 'padPressed') as Promise<void>).then(() => watchPads(page, 600)),
+      page.mouse.click(box.x + box.width * 15 / 16, box.y + box.height / 16),
+    ]);
+    // The pad in the top right corner; the automatic lights stay away for a second after it goes dark.
+    for (const sample of samples) for (const pad of litPads(sample)) expect(ringsFrom(7, pad)).toBeLessThanOrEqual(3);
+    expect(new URL(page.url()).pathname).toBe('/');
+    expect(await canvas.evaluate(el => getComputedStyle(el).touchAction), 'a swipe over the pads scrolls').toBe('auto');
+  });
 });
 
 test.describe('reduced motion', () => {
-  test.use({ reducedMotion: 'reduce' });
+  test.use({ reducedMotion: 'reduce', locale: 'ko-KR', viewport: { width: 1440, height: 900 } });
 
-  test('nothing moves by itself', async ({ page }) => {
-    // The pad picture would start playing when it first reports itself on screen, which can come
-    // well after its server-drawn pads appear; that report draws one blank frame. Watch from after it.
-    await page.addInitScript(() => {
-      const Observer = window.IntersectionObserver;
-      window.IntersectionObserver = class extends Observer {
-        constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
-          super((entries, observer) => {
-            callback(entries, observer);
-            if (entries.some(entry => entry.target.querySelector('#hero [data-pad]'))) Object.assign(window, { heroSeen: true });
-          }, options);
-        }
-      };
-    });
-    await page.setViewportSize({ width: 1440, height: 900 });
+  test('one still picture of lit pads shows until the visitor starts the lights', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('#hero [data-pad]')).toHaveCount(64);
-    await expect.poll(() => page.evaluate(() => 'heroSeen' in window)).toBe(true);
-    expect(await motion(page)).toEqual({ lit: 0, frames: 0, running: 0 });
+    const toggle = page.locator('#hero [data-lights-toggle]');
+    await expect(toggle).toHaveAccessibleName(ko.lights.play);
+    await page.waitForTimeout(1_000);
+    await expect.poll(() => framesAsked(page)).toBe(0);
+    const still = await watchPads(page, 1_500);
+    expect(new Set(still.map(sample => sample.join())).size).toBe(1);
+    expect(litPads(still[0]).length).toBeGreaterThan(0);
+    await toggle.click();
+    await expect.poll(async () => new Set((await watchPads(page, 1_000)).map(sample => sample.join())).size).toBeGreaterThan(1);
   });
 });
 
 test.describe('without scripts', () => {
   test.use({ javaScriptEnabled: false, locale: 'ko-KR' });
 
-  test('the title, three start buttons, guide and lower sections are shown', async ({ page }) => {
+  test('the title, both stores alike, the web player, the guide and lower sections are shown', async ({ page }) => {
     await page.goto('/');
     const c = heroControls(page);
     for (const control of [c.title, c.play, c.googlePlay, c.appStore, c.guide]) await expect(control).toBeVisible();
+    expect((await shownLinks(c.hero)).map(({ link }) => link)).toEqual(['google_play', 'app_store', 'web']);
+    await expect(page.locator('#hero [data-lights-toggle]'), 'nothing moves, so there is nothing to stop').toHaveCount(0);
     await expect(page.locator('#cta').getByRole('link', { name: /App Store/ })).toBeVisible();
     await expect(page.locator('#faq').getByRole('heading', { level: 2 })).toBeVisible();
   });
@@ -420,7 +644,7 @@ test.describe('start button presses on a phone', () => {
     await openStore(page, c.appStore, APP_STORE_URL, browserName);
     await expect.poll(() => recordedNames(page)).toEqual(['home_google_play_click', 'home_app_store_click']);
 
-    await page.locator('#hero [data-pad]').nth(27).click();
+    await page.locator('#hero canvas').click();
     expect(await recordedNames(page), 'decorative pads are not player input or start presses').toEqual(['home_google_play_click', 'home_app_store_click']);
 
     // The web button replaces the page: the home page leaves its press to /play, which sends it once.
@@ -429,6 +653,25 @@ test.describe('start button presses on a phone', () => {
     // Nothing but the event's destination goes with it: no address, pack or identifier.
     await webPressSentOnPlay(page, [...storeEvents, webEvent]);
   });
+
+  for (const phone of phones) {
+    test.describe(phone.name, () => {
+      test.use({ userAgent: phone.userAgent });
+
+      test('the large button and the small links are recorded under the same names', async ({ page, checkedPage, browserName }) => {
+        await prepare(page);
+        await page.goto('/');
+        await heroListening(page);
+        const c = heroControls(page);
+        await openStore(page, c.googlePlay, GOOGLE_PLAY_URL, browserName);
+        await openStore(page, c.appStore, APP_STORE_URL, browserName);
+        await expect.poll(() => recorded(page)).toEqual(storeEvents);
+        await checkedPage.navigate(() => c.play.click(), { waitForDocument: true });
+        await expect(page).toHaveURL('/play');
+        await webPressSentOnPlay(page, [...storeEvents, webEvent]);
+      });
+    });
+  }
 
   for (const condition of ['blocked', 'failing'] as const) {
     test(`with analytics ${condition}, the three start buttons still go to their destinations`, async ({ page, context, checkedPage, browserName }) => {
@@ -601,50 +844,4 @@ test.describe('start button presses on a phone', () => {
     for (const route of held.splice(0)) await route.abort().catch(() => {});
     await webPressSentOnPlay(page, [webEvent]);
   });
-});
-
-for (const l of locales) {
-  test.describe(`${l.locale} portrait hero grouping`, () => {
-    test.use({ locale: l.locale === 'ko' ? 'ko-KR' : 'en-US', viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
-    test('preview joins the description to the web action, with a separate install area', async ({ page, browserName }, info) => {
-      await page.goto(l.path);
-      const hero = page.locator('#hero');
-      await info.attach('portrait-first-screen', { body: await page.screenshot(), contentType: 'image/png' });
-      const pads = (await hero.locator('[data-pad]').first().boundingBox())!;
-      const play = (await hero.locator('[data-start-link="web"]').boundingBox())!;
-      expect(pads.y + pads.height).toBeLessThan(play.y);
-      await expect(hero.getByRole('heading', { level: 2, name: l.locale === 'ko' ? '앱으로 연주하기' : 'Prefer the app?' })).toBeVisible();
-      await expect(hero.getByText(l.locale === 'ko' ? '불빛 미리 보기 · 소리는 나지 않아요' : 'Light preview · no sound', { exact: true })).toBeVisible();
-      const colors = await hero.locator('[data-pad]').evaluateAll(pads => [...new Set(pads.map(pad => getComputedStyle(pad).backgroundColor))]);
-      expect(colors).toEqual(expect.arrayContaining(['rgb(54, 105, 253)', 'rgb(92, 209, 0)', 'rgb(244, 223, 11)', 'rgb(237, 53, 62)']));
-      const controls = heroControls(page);
-      await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
-      await controls.play.focus();
-      for (const control of [controls.play, controls.googlePlay, controls.appStore, controls.guide]) {
-        await expect(control).toBeFocused();
-        await expect(control).toHaveCSS('outline-style', 'solid');
-        await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
-      }
-    });
-  });
-}
-
-test('the portrait composition stops at 640 CSS pixels and leaves landscape unchanged', async ({ page }, info) => {
-  for (const size of [{ width: 639, height: 900, phone: true }, { width: 640, height: 900, phone: false }, { width: 568, height: 320, phone: false }]) {
-    await page.setViewportSize({ width: size.width, height: size.height });
-    await page.goto('/en');
-    // Ask for the exact available width even when a native scrollbar consumes part of the viewport.
-    const gutter = await page.evaluate(() => innerWidth - document.documentElement.clientWidth);
-    if (gutter) await page.setViewportSize({ width: size.width + gutter, height: size.height });
-    expect(await page.evaluate(() => document.documentElement.clientWidth)).toBe(size.width);
-    const hero = page.locator('#hero');
-    if (size.phone) {
-      await expect(hero.locator('.hero-install h2')).toBeVisible();
-      await expect(hero.locator('.hero-badge')).toBeHidden();
-    } else {
-      await expect(hero.locator('.hero-install h2')).toBeHidden();
-      await expect(hero.locator('.hero-badge')).toBeVisible();
-    }
-    await info.attach(`boundary-${size.width}x${size.height}`, { body: await page.screenshot(), contentType: 'image/png' });
-  }
 });

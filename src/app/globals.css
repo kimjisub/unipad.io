@@ -1,4 +1,4 @@
-@import "../components/introduce/hero-phone.css";
+@import "../components/introduce/home.css";
 
 @tailwind base;
 @tailwind components;
@@ -99,16 +99,6 @@
     opacity: 1;
     box-shadow: 0 0 12px 2px var(--pad-glow, rgba(255, 143, 0, 0.2));
   }
-}
-
-/* HowItWorks shimmer line */
-@keyframes shimmer {
-  0%   { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
-
-.animate-shimmer {
-  animation: shimmer 3s linear infinite;
 }
 
 @keyframes fadeIn {

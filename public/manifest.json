@@ -1,7 +1,7 @@
 {
   "name": "UniPad",
   "short_name": "UniPad",
-  "description": "Turn your device into a Launchpad. Play, create, and share music with the UniPack ecosystem.",
+  "description": "Play the songs you love on pads by following the lights. Create and share your own UniPacks.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#161e2b",

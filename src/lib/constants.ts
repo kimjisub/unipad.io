@@ -17,7 +17,6 @@ export const EXTERNAL_LINKS = {
 	facebook: 'https://www.facebook.com/playunipad',
 	youtube: 'https://www.youtube.com/results?search_query=UniPad+launchpad',
 	github: 'https://github.com/kimjisub/unipad-android',
-	namuWiki: 'https://namu.wiki/w/%EC%9C%A0%EB%8B%88%ED%8C%A8%EB%93%9C',
 } as const;
 
 const SCROLL_TOP_AVOID_ATTRIBUTE = 'data-scroll-top-avoid';

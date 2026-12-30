@@ -447,7 +447,7 @@ for (const locale of ['ko', 'en']) {
       expect(clipped).toEqual([]);
       expect(await hero.locator('h1, h2, p, a').evaluateAll(elements => elements.filter(el => getComputedStyle(el).textOverflow === 'ellipsis').map(el => el.textContent))).toEqual([]);
       await info.attach('portrait-large-first-screen', { body: await page.screenshot(), contentType: 'image/png' });
-      for (const [index, control] of (await hero.locator('a').all()).entries()) {
+      for (const [index, control] of (await hero.locator('a:visible').all()).entries()) {
         // scrollIntoViewIfNeeded leaves a link that overhangs the bottom edge by under a pixel where it is.
         await control.evaluate(link => link.scrollIntoView({ block: 'center', behavior: 'instant' }));
         await waitForButtonAtRest(page);
