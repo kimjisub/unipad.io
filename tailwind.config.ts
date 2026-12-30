@@ -33,11 +33,18 @@ const config: Config = {
         accent: {
           DEFAULT: withAlpha('--accent'),
           foreground: withAlpha('--accent-foreground'),
+          hover: withAlpha('--accent-hover'),
+          press: withAlpha('--accent-press'),
         },
         card: {
           DEFAULT: withAlpha('--card'),
           foreground: withAlpha('--card-foreground'),
         },
+        rail: withAlpha('--rail'),
+        well: withAlpha('--well'),
+        surface: { DEFAULT: withAlpha('--surface'), high: withAlpha('--surface-high') },
+        control: { DEFAULT: withAlpha('--control'), hover: withAlpha('--control-hover') },
+        line: withAlpha('--line'),
         border: withAlpha('--border'),
         ring: withAlpha('--ring'),
         // Content colour of the play screen's options panel, set on the panel from its background.

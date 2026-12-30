@@ -37,6 +37,8 @@ import {
   deleteUniPack,
   updateUniPackLastOpened,
   saveUniPackAutoPlay,
+  saveUniPackCover,
+  packCover,
   toggleUniPackBookmark,
   saveTheme,
   getTheme,
@@ -535,6 +537,7 @@ export function PlayPage() {
           autoPlayExist: parsed.autoPlayExist,
           soundCount: parsed.soundCount,
           ledCount: parsed.ledCount,
+          cover: parsed.cover,
         });
         // A retry reopens the imported pack from the library.
         if (isCurrent()) setRetryPackId(id);
@@ -746,13 +749,18 @@ export function PlayPage() {
     setOptionPanelOpen(false);
     // A guide asked for again from the menu belongs to the pack that was open.
     setPadGuideReplay(false);
-    if (currentPackIdRef.current) setLastPlayedPackId(currentPackIdRef.current);
+    const packId = currentPackIdRef.current;
+    if (packId) setLastPlayedPackId(packId);
+    // Packs saved before covers get theirs from the pack already in memory; the archive is not read again.
+    if (packId && state.unipack && savedPacks.some((pack) => pack.id === packId && !pack.cover)) {
+      saveUniPackCover(packId, packCover(state.unipack)).catch(() => {});
+    }
     setLoadingPackTitle(null);
     unload();
     currentPackIdRef.current = null;
     syncPackUrl(null);
     refreshLists();
-  }, [unload, refreshLists, syncPackUrl]);
+  }, [unload, refreshLists, syncPackUrl, savedPacks, state.unipack]);
 
   useEffect(() => {
     setMidiUiContext({
@@ -1066,6 +1074,7 @@ export function PlayPage() {
         autoPlayExist: parsed.autoPlayExist,
         soundCount: parsed.soundCount,
         ledCount: parsed.ledCount,
+        cover: parsed.cover,
         storeCode: item.code,
       }));
       reportSaved();
@@ -1166,6 +1175,11 @@ export function PlayPage() {
     () => new Set(savedPacks.map((p) => p.storeCode).filter((code): code is string => Boolean(code))),
     [savedPacks],
   );
+
+  const storeDownload = useMemo(() => {
+    const item = storeItems.find(({ code }) => code === downloadingStoreCode);
+    return item ? { code: item.code, title: item.title, progress: storeProgress } : null;
+  }, [storeItems, downloadingStoreCode, storeProgress]);
 
   const downloadedPackIdByCode = useMemo(
     () => new Map(
@@ -1433,6 +1447,8 @@ export function PlayPage() {
             setFirstRun(guideForNewcomer);
             handleOpenStore();
           }}
+          storeOpen={storeOpen}
+          storeDownload={storeDownload}
           storeCount={storeCount}
           hasStoreUpdate={hasStoreUpdate}
           onImport={() => {
@@ -1449,6 +1465,7 @@ export function PlayPage() {
 
         <StoreModal
           visible={storeOpen}
+          besideLibrary={savedPacks.length > 0}
           shortcutHintsHidden={shortcutHintsHidden}
           loading={storeLoading}
           error={storeError}

@@ -26,6 +26,10 @@ interface MainScreenProps {
   onOpenStore: () => void;
   /** The empty screen's one action; opens the store as the start of a first play. Defaults to onOpenStore. */
   onGetPack?: () => void;
+  /** The store is open over this screen; on wide screens it leaves the pack column in view. */
+  storeOpen?: boolean;
+  /** The store pack being downloaded, shown at the top of the pack column on wide screens. */
+  storeDownload?: { code: string; title: string; progress: number } | null;
   storeCount?: number;
   hasStoreUpdate?: boolean;
   onImport: () => void;

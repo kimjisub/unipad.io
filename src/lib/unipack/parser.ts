@@ -1,3 +1,4 @@
+import { packCover } from './packCover';
 import { PackIssues } from './packIssues';
 import { rememberChainOrigin } from './autoPlayChainOrigin';
 import { soundByNum } from './soundQueue';
@@ -52,11 +53,12 @@ function logoColorTokens(split: string[]): string[] {
 
 /** Library fields share the player's parsing and archive validation without retaining sound bytes. */
 export type UniPackMetadata = Pick<UniPackData,
-  'info' | 'keyLedExist' | 'autoPlayExist' | 'soundCount' | 'ledCount'>;
+  'info' | 'keyLedExist' | 'autoPlayExist' | 'soundCount' | 'ledCount'> & { cover: string };
 
 export async function readUniPackMetadata(zipData: ArrayBuffer): Promise<UniPackMetadata> {
-  const { info, keyLedExist, autoPlayExist, soundCount, ledCount } = await parseArchive(zipData, false);
-  return { info, keyLedExist, autoPlayExist, soundCount, ledCount };
+  const pack = await parseArchive(zipData, false);
+  const { info, keyLedExist, autoPlayExist, soundCount, ledCount } = pack;
+  return { info, keyLedExist, autoPlayExist, soundCount, ledCount, cover: packCover(pack) };
 }
 
 export function parseUniPack(zipData: ArrayBuffer, onPhase?: (phase: string) => void): Promise<UniPackData> {

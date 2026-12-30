@@ -22,6 +22,8 @@ function storeTargetIndex(key: string, current: number, count: number): number |
 
 interface StoreModalProps {
   visible: boolean;
+  /** Saved packs exist, so on wide screens the store opens beside their column instead of over it. */
+  besideLibrary?: boolean;
   shortcutHintsHidden?: boolean;
   loading: boolean;
   error: string | null;
