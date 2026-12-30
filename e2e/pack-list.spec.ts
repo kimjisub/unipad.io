@@ -225,7 +225,7 @@ test('a short pack list is one Tab stop and arrow, Home and End keys move focus 
   await option(page, middle).click();
 
   // Tab enters the list on the selected row, not on the first one.
-  await page.getByRole('button', { name: '+ Import', exact: true }).focus();
+  await page.getByRole('button', { name: 'Sort descending', exact: true }).focus();
   await page.keyboard.press('Tab');
   await expectActive(page, middle);
 
@@ -243,19 +243,12 @@ test('a short pack list is one Tab stop and arrow, Home and End keys move focus 
   await expectActive(page, first);
   await expect(list(page).locator('[tabindex="0"]')).toHaveCount(1);
 
-  // Test the list's Tab order within the page. Headless Firefox keeps the last element
-  // focused when Tab would enter browser chrome, so provide an explicit next stop.
-  await page.evaluate(() => {
-    const next = document.createElement('button');
-    next.id = 'after-pack-list';
-    // WebKit's default Tab navigation requires buttons to opt in explicitly.
-    next.tabIndex = 0;
-    next.textContent = 'After pack list';
-    document.body.append(next);
-  });
-  // Tab leaves the list instead of walking through every row.
+  // Tab leaves the list for the button drawn under it instead of walking through every row.
+  const next = page.getByRole('button', { name: '+ Import', exact: true });
+  // WebKit's default Tab navigation requires buttons to opt in explicitly.
+  await next.evaluate((button: HTMLButtonElement) => { button.tabIndex = 0; });
   await page.keyboard.press('Tab');
-  await expect(page.locator('#after-pack-list')).toBeFocused();
+  await expect(next).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(option(page, first)).toBeFocused();
 });
@@ -293,7 +286,7 @@ test('Space selects the focused pack and Enter plays it', async ({ page }) => {
 
 test('rows hold no separate controls and the empty search result sits outside the list', async ({ page }) => {
   await openListWithThreePacks(page);
-  // The newest pack starts selected, so click another row to open its play strip.
+  // The newest pack starts selected, so click another row to select it.
   await option(page, middle).click();
   await expect(option(page, middle)).toHaveAttribute('aria-selected', 'true');
   await expect(list(page).getByRole('button')).toHaveCount(0);

@@ -239,6 +239,10 @@
     },
     "main": {
       "webPlayer": "Web Player",
+      "myPacks": "My packs",
+      "downloadingPercent": "Downloading {percent}%",
+      "addedOn": "Added {date}",
+      "lastOpenedOn": "Last opened {date}",
       "searchPlaceholder": "Search...",
       "searchAriaLabel": "Search unipacks",
       "sortAscending": "Sort ascending",

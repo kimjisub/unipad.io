@@ -294,8 +294,8 @@ for (const text of locales) {
         const autoplay = korean ? '자동재생' : 'Autoplay';
         const badge = row.getByText(autoplay, { exact: true });
         await expect(badge).toBeVisible();
-        await expect(badge).toHaveCSS('font-size', '11px');
-        await expect(row.getByText('LED', { exact: true })).toHaveCSS('font-size', '11px');
+        await expect(badge).toHaveCSS('font-size', '12px');
+        await expect(row.getByText('LED', { exact: true })).toHaveCSS('font-size', '12px');
         const bounds = await row.evaluate((el, label) => {
           const rowBox = el.getBoundingClientRect();
           // A wrapper range also counts its dot and nested span as separate rectangles.
@@ -307,7 +307,7 @@ for (const text of locales) {
             && box.top >= rowBox.top && box.bottom <= rowBox.bottom, lines: range.getClientRects().length,
           color: getComputedStyle(badge).color };
         }, autoplay);
-        expect(bounds.height).toBe(72);
+        expect(bounds.height).toBe(56);
         expect(bounds.inside).toBe(true);
         expect(bounds.lines).toBe(1);
         expect(bounds.color).not.toMatch(/^rgba/);
@@ -345,7 +345,7 @@ for (const text of locales) {
               rect.left >= row.left && rect.right <= row.right && rect.top >= row.top && rect.bottom <= row.bottom) };
           });
         });
-        for (const label of [row.locator('svg').last(), row.getByText('LED', { exact: true }), row.getByText(text.locale === 'ko-KR' ? '자동재생' : 'Autoplay', { exact: true })]) {
+        for (const label of [row.locator('svg.lucide-bookmark'), row.getByText('LED', { exact: true }), row.getByText(text.locale === 'ko-KR' ? '자동재생' : 'Autoplay', { exact: true })]) {
           await label.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
           await expect(label).toBeInViewport({ ratio: 1 });
         }
@@ -353,13 +353,13 @@ for (const text of locales) {
         await testInfo.attach('feature-label-bounds', { body: JSON.stringify(measurements), contentType: 'application/json' });
         expect(measurements.length).toBeGreaterThanOrEqual(3);
         expect(measurements.every(label => label.inside), JSON.stringify(measurements)).toBe(true);
-        const bookmark = await row.locator('svg').last().boundingBox();
+        const bookmark = await row.locator('svg.lucide-bookmark').boundingBox();
         expect(bookmark!.width, 'bookmark retains its icon width').toBeGreaterThanOrEqual(12);
-        if (textScale === 100) expect((await row.boundingBox())!.height, 'default row height').toBe(72);
+        if (textScale === 100) expect((await row.boundingBox())!.height, 'default row height').toBe(56);
       });
     }
 
-    test('selected row play label fits the short list with 200% text', async ({ page, context }, testInfo) => {
+    test('selected row play shortcut fits the short list with 200% text', async ({ page, context }, testInfo) => {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await showStoreCount(page, context, text, () => importSavedPack(page, '/play'));
       await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
@@ -367,8 +367,8 @@ for (const text of locales) {
       if (await row.getAttribute('aria-selected') !== 'true') await row.click();
       await resize(page, { width: 360, height: 600 });
       await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
-      // Measure before scrolling: the taller feature row must not move Play below the list.
-      const bounds = await row.getByText(text.play, { exact: true }).evaluate(el => {
+      // Measure before scrolling: the taller feature row must not move the shortcut below the list.
+      const bounds = await row.locator(':scope > [aria-hidden] > svg').evaluate(el => {
         const label = el.getBoundingClientRect();
         const clips = [];
         for (let parent = el.parentElement; parent; parent = parent.parentElement) {
@@ -380,7 +380,7 @@ for (const text of locales) {
         return { top: label.top, bottom: label.bottom, clips };
       });
       await testInfo.attach('selected-row-play', { body: await page.screenshot(), contentType: 'image/png' });
-      await testInfo.attach('play-label-bounds', { body: JSON.stringify(bounds), contentType: 'application/json' });
+      await testInfo.attach('play-shortcut-bounds', { body: JSON.stringify(bounds), contentType: 'application/json' });
       expect(bounds.clips.every(clip => bounds.top >= clip.top && bounds.bottom <= clip.bottom), JSON.stringify(bounds)).toBe(true);
     });
 
@@ -518,6 +518,8 @@ const shortScreens = [
   { width: 320, height: 640 }, { width: 320, height: 667 }, { width: 360, height: 700 },
 ];
 const scrollSwitchScreens = [{ width: 320, height: 568 }, { width: 640, height: 360 }];
+// Short enough that the details scroll in both layouts.
+const scrolledDetailsScreens = [{ width: 320, height: 440 }, { width: 640, height: 360 }];
 
 for (const text of locales) {
   for (const textScale of [100, 200]) {
@@ -546,8 +548,8 @@ for (const text of locales) {
           await expect(play).toBeInViewport({ ratio: 1 });
           expect(state, `play at ${viewport.width}x${viewport.height}`).toEqual({ inside: true, pressable: true });
           expect(search!.width, 'search box width').toBeGreaterThanOrEqual(180);
-          if (textScale === 100) expect(pack!.height, 'default first pack height').toBe(72);
-          else expect(pack!.height, 'enlarged row grows with its content').toBeGreaterThanOrEqual(72);
+          if (textScale === 100) expect(pack!.height, 'default first pack height').toBe(56);
+          else expect(pack!.height, 'enlarged row grows with its content').toBeGreaterThanOrEqual(56);
           // Enlarged rows can scroll inside the list; their complete feature labels are checked above.
           await expect(row).toBeInViewport({ ratio: textScale === 100 ? 0.99 : 0.1 });
         }
@@ -568,7 +570,7 @@ for (const text of locales) {
 
   test.describe(`${text.locale} scrolled details`, () => {
     test.use({ locale: text.locale, reducedMotion: 'reduce' });
-    for (const viewport of scrollSwitchScreens) {
+    for (const viewport of scrolledDetailsScreens) {
       test(`switching packs restores playback after scrolling at ${viewport.width}x${viewport.height}`, async ({ page, context }, testInfo) => {
         await showStoreCount(page, context, text, () => importSavedPack(page, '/play'));
         await page.locator('input[data-unipack-import]').setInputFiles(resolve('meta/unipack-conformance/chain-release-v1/packs/manual.uni'));
@@ -585,7 +587,9 @@ for (const text of locales) {
           const details = page.locator('div.overflow-y-auto').filter({ has: play });
           await details.evaluate(element => { element.scrollTop = element.scrollHeight; });
           await expect.poll(() => details.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
-          await expect(play).not.toBeInViewport({ ratio: 1 });
+          // The actions hold still at the panel's bottom edge while the facts scroll.
+          await expect(play).toBeInViewport({ ratio: 1 });
+          expect(await reachable(play)).toEqual({ inside: true, pressable: true });
           await to.click();
           await expect(to).toHaveAttribute('aria-selected', 'true');
           await testInfo.attach('switched-pack', { body: await page.screenshot(), contentType: 'image/png' });

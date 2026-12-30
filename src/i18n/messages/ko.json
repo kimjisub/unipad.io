@@ -239,6 +239,10 @@
     },
     "main": {
       "webPlayer": "웹 플레이어",
+      "myPacks": "내 팩",
+      "downloadingPercent": "받는 중 {percent}%",
+      "addedOn": "추가 {date}",
+      "lastOpenedOn": "마지막 연주 {date}",
       "searchPlaceholder": "검색...",
       "searchAriaLabel": "유니팩 검색",
       "sortAscending": "오름차순 정렬",

@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import Image from 'next/image';
+import {
+  ArrowDown, ArrowDownWideNarrow, ArrowUp, AudioLines, Bookmark, CirclePlay, FolderOpen, ListMusic, Palette, Play, Search,
+  ShoppingBasket, Trash2, X,
+} from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { LogoText } from '@/components/LogoText';
 import type { StoredUniPack, StoredTheme } from '@/lib/unipack';
@@ -11,8 +14,10 @@ import { getSetting, setSetting } from '@/lib/unipack/storage';
 import { EXTERNAL_LINKS, GET_STARTED_PATH } from '@/lib/constants';
 import { useWindowKeyDown } from '@/hooks/useWindowKeyDown';
 import { useModalKeyboard } from '@/hooks/useModalKeyboard';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { listboxTargetIndex, targetHandlesOwnKeys } from './listboxNavigation';
 import { isSearchShortcut, isTextEntryTarget } from './keyboardShortcuts';
+import { PackCover, storeCover } from './PackCover';
 import { FULL_SCREEN_HEIGHT } from './screenHeight';
 
 interface MainScreenProps {
@@ -59,6 +64,8 @@ export function MainScreen({
   onPlay,
   onOpenStore,
   onGetPack,
+  storeOpen = false,
+  storeDownload = null,
   storeCount = 0,
   hasStoreUpdate = false,
   onImport,
@@ -71,6 +78,8 @@ export function MainScreen({
 }: MainScreenProps) {
   const t = useTranslations('play.main');
   const reduceMotion = useReducedMotion();
+  // Tailwind's `lg`. Only the place of three buttons depends on it, so Tab follows what is on screen.
+  const wide = useMediaQuery('(min-width: 1024px)');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const packListRef = useRef<HTMLDivElement | null>(null);
   const detailsPanelRef = useRef<HTMLDivElement | null>(null);
@@ -304,162 +313,137 @@ export function MainScreen({
     );
   }
 
-  return (
-    <div className={`${FULL_SCREEN_HEIGHT} flex flex-col md:flex-row bg-[var(--background)] text-white overflow-hidden relative`}>
-      {/* Ambient radial glows (brand style). Clipped here, not only by the screen below: glows past
-          the screen's bottom give it scroll room, and Firefox then shifts the whole screen up when
-          it brings a selected row into view, leaving the top cut off with no way to scroll back. */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden>
-        <div
-          className="absolute top-1/3 left-1/4 w-[500px] h-[500px] rounded-full opacity-[0.07] blur-[100px]"
-          style={{ background: 'radial-gradient(circle, var(--accent) 0%, transparent 70%)' }}
-        />
-        <div
-          className="absolute bottom-1/4 right-1/4 w-[400px] h-[400px] rounded-full opacity-[0.05] blur-[80px]"
-          style={{ background: 'radial-gradient(circle, var(--secondary) 0%, transparent 70%)' }}
-        />
-      </div>
-
-      {/* Mini pad grid background (brand element) */}
-      <div className="absolute inset-0 pointer-events-none opacity-[0.03]" aria-hidden>
-        <div className="absolute inset-0" style={{
-          backgroundImage: 'radial-gradient(circle, rgba(255,143,0,0.3) 1px, transparent 1px)',
-          backgroundSize: '24px 24px',
-        }} />
-      </div>
-
-      <div ref={detailsPanelRef} className="w-full md:w-2/5 md:min-w-[280px] md:max-w-[380px] p-3 md:p-5 md:pt-8 flex flex-col items-center min-h-0 overflow-y-auto relative z-10">
-        {selectedPack ? (
-          <PackDetailPanel
-            pack={selectedPack}
-            onPlay={() => onPlay(selectedPack.id)}
-            onDelete={() => handleDelete(selectedPack.id)}
-            onToggleBookmark={() => onToggleBookmark(selectedPack.id)}
-          />
+  const storeButton = (
+    <button
+      className={wide
+        ? `${TAB} transition-colors ${
+          storeOpen ? 'bg-control text-white' : 'text-muted-foreground hover:bg-surface hover:text-white'
+        }`
+        : 'btn relative min-h-[44px] px-3'}
+      onClick={onOpenStore}
+    >
+      <ShoppingBasket aria-hidden className="h-[18px] w-[18px] shrink-0" />
+      <span className={TOOLBAR_LABEL}>{t('store')}</span>
+      {storeCount > 0 && <span className="text-xs font-medium tabular-nums text-muted-foreground">{storeCount}</span>}
+      {hasStoreUpdate && (
+        reduceMotion ? (
+          <span className={STORE_UPDATE_DOT} />
         ) : (
-          <TotalPanel
-            packs={savedPacks}
-            themes={savedThemes}
-            activeThemeId={activeThemeId}
-            onRequestDeleteTheme={handleDeleteTheme}
-            onApplyTheme={onApplyTheme}
-            onClearTheme={onClearTheme}
+          <motion.span
+            className={STORE_UPDATE_DOT}
+            animate={{ scale: [1, 1.25, 1], opacity: [0.75, 1, 0.75] }}
+            transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut' }}
           />
-        )}
-      </div>
+        )
+      )}
+    </button>
+  );
+  const themeButton = (
+    <button className={TOOLBAR_ICON_BUTTON} onClick={onImportTheme} aria-label={t('theme')} title={t('theme')}>
+      <Palette aria-hidden className="h-[20px] w-[20px]" />
+    </button>
+  );
+  const importButton = (
+    <button className="btn relative min-h-[44px]" onClick={onImport}>
+      <FolderOpen aria-hidden className="h-[18px] w-[18px] shrink-0" />
+      {/* The folder replaces the drawn plus; the button's name keeps it. */}
+      <span className="sr-only">+ </span>
+      <span className={TOOLBAR_LABEL}>{t('import')}</span>
+    </button>
+  );
 
-      {/* Right Panel - Pack List */}
-      <div className="flex-1 flex flex-col min-w-0 md:min-h-0 p-3 md:p-5 md:pl-0 md:border-l md:border-white/[0.06] relative z-10">
-        {/* Top Bar: the buttons take their own row when they would leave the search box too narrow. */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0 pb-3 mb-3 border-b border-white/[0.06]">
-          {savedPacks.length > 0 && (
-            <>
-              <div className="relative">
-                <button
-                  className="flex items-center gap-1 px-2 md:px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-xs text-white/50 transition-colors"
-                  onClick={() => setShowSortMenu(!showSortMenu)}
-                >
-                  {sortLabels[sortMethod]}
-                  <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                  </svg>
-                </button>
-                {showSortMenu && (
-                  <>
-                    <div className="fixed inset-0 z-40" onClick={() => setShowSortMenu(false)} />
-                    <div className="absolute left-0 top-full mt-1.5 w-36 bg-[var(--card)] border border-white/[0.08] rounded-xl shadow-2xl shadow-black/40 z-50 p-1.5 backdrop-blur-md">
-                      {(['title', 'producer', 'date'] as SortMethod[]).map((m) => (
-                        <button
-                          key={m}
-                          className={`w-full text-left px-3 py-2 text-xs rounded-lg transition-colors flex items-center justify-between ${
-                            sortMethod === m ? 'bg-accent/10 text-accent' : 'text-white/50 hover:bg-white/[0.05]'
-                          }`}
-                          onClick={() => { changeSort(m, m !== 'date'); setShowSortMenu(false); }}
-                        >
-                          {sortLabels[m]}
-                          {sortMethod === m && <span className="w-1.5 h-1.5 rounded-full bg-accent" />}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-              <button
-                className="px-2 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-xs text-white/50 transition-colors"
-                onClick={() => changeSort(sortMethod, !sortAsc)}
-                aria-label={sortAsc ? t('sortAscending') : t('sortDescending')}
+  return (
+    // Nothing may reach past this screen's edges: that gives it scroll room, and Firefox then shifts the
+    // whole screen up when it brings a selected row into view, leaving the top cut off for good.
+    <div className={`${FULL_SCREEN_HEIGHT} relative flex flex-col overflow-hidden bg-background text-white md:flex-row`}>
+      {/* Its minimum height, the toolbar and one row, is what the details below it can never take on a phone. */}
+      <div className="flex min-w-0 grow basis-0 flex-col p-2 md:min-h-0 lg:w-[356px] lg:flex-none lg:bg-rail lg:px-3 lg:pb-4 lg:pt-5 min-[1800px]:w-[384px]">
+        {wide && (
+          <>
+            <LogoText alt={t('logoAlt')} width={104} height={26} className="mb-5 ml-2 h-[26px] w-auto shrink-0 self-start" />
+            <div className="mb-3 flex shrink-0 flex-wrap gap-1">
+              <span
+                aria-current={storeOpen ? undefined : 'page'}
+                className={`${TAB} ${
+                  storeOpen ? 'text-muted-foreground' : 'bg-control text-white'
+                }`}
               >
-                {sortAsc ? '↑' : '↓'}
-              </button>
+                <ListMusic aria-hidden className="h-[18px] w-[18px] shrink-0" />
+                {t('myPacks')}
+              </span>
+              {storeButton}
+            </div>
+          </>
+        )}
 
-              <div className="flex-[1_1_11.25rem] min-w-0 relative">
-                <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3 h-3 text-white/25 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                </svg>
-                <input
-                  aria-label={t('searchAriaLabel')}
-                  ref={searchInputRef}
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Escape') {
-                      event.preventDefault();
-                      setSearchQuery('');
-                      searchInputRef.current?.blur();
-                    }
-                  }}
-                  placeholder={t('searchPlaceholder')}
-                  className="w-full pl-7 pr-3 py-1.5 rounded-lg bg-white/[0.04] text-xs text-white placeholder:text-white/25 outline-none border border-transparent focus:border-accent/30 focus:bg-white/[0.07] transition-colors"
-                />
+        {/* The buttons take their own row when they would leave the search box too narrow. */}
+        <div className="relative mb-2 flex shrink-0 flex-wrap items-center gap-1">
+          <div className="relative min-w-0 flex-[1_1_11.25rem]">
+            <Search aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-muted-foreground" />
+            <input
+              aria-label={t('searchAriaLabel')}
+              ref={searchInputRef}
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  setSearchQuery('');
+                  searchInputRef.current?.blur();
+                }
+              }}
+              placeholder={t('searchPlaceholder')}
+              className="min-h-[44px] w-full rounded-full bg-surface pl-10 pr-4 text-sm text-white outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:bg-background"
+            />
+          </div>
+          <button
+            className={TOOLBAR_ICON_BUTTON}
+            onClick={() => setShowSortMenu(!showSortMenu)}
+            aria-label={sortLabels[sortMethod]}
+            aria-expanded={showSortMenu}
+            title={sortLabels[sortMethod]}
+          >
+            <ArrowDownWideNarrow aria-hidden className="h-[20px] w-[20px]" />
+          </button>
+          {showSortMenu && (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setShowSortMenu(false)} />
+              <div className="absolute right-0 top-full z-50 mt-1 w-max min-w-[10rem] max-w-full rounded-[20px] bg-surface-high p-1.5">
+                {(['title', 'producer', 'date'] as SortMethod[]).map((m) => (
+                  <button
+                    key={m}
+                    className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 text-left text-sm transition-colors hover:bg-control-hover ${
+                      sortMethod === m ? 'text-white' : 'text-muted-foreground'
+                    }`}
+                    onClick={() => { changeSort(m, m !== 'date'); setShowSortMenu(false); }}
+                  >
+                    {sortLabels[m]}
+                    {sortMethod === m && <span className="h-2 w-2 rounded-full bg-secondary" />}
+                  </button>
+                ))}
               </div>
             </>
           )}
-
-          <div className="flex flex-wrap items-center gap-1.5 md:gap-2 ml-auto">
-            {savedPacks.length > 0 && <div className="hidden lg:block w-px h-5 bg-white/[0.08] shrink-0" />}
-
-            <button
-              className="px-2 md:px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] hover:border-accent/20 text-xs text-white/50 transition-colors border border-transparent"
-              onClick={onImportTheme}
-            >
-              {t('theme')}
-            </button>
-            <button
-              className="px-2 md:px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] hover:border-secondary/20 text-xs text-white/50 transition-all border border-transparent relative group"
-              onClick={onOpenStore}
-            >
-              {t('store')}
-              {storeCount > 0 && (
-                <span className={`ml-1.5 px-1.5 py-0.5 rounded-md text-[9px] font-medium ${hasStoreUpdate ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/[0.06] text-white/40'}`}>
-                  {storeCount}
-                </span>
-              )}
-              {hasStoreUpdate && (
-                reduceMotion ? (
-                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400" />
-                ) : (
-                  <motion.span
-                    className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400"
-                    animate={{ scale: [1, 1.25, 1], opacity: [0.75, 1, 0.75] }}
-                    transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut' }}
-                  />
-                )
-              )}
-            </button>
-            <button
-              className="relative px-4 py-1.5 rounded-xl text-xs text-white font-semibold transition-all hover:scale-[1.02] active:scale-[0.97] group"
-              style={{ background: 'var(--accent)' }}
-              onClick={onImport}
-            >
-              <span className="absolute -inset-[1px] rounded-xl bg-gradient-to-r from-accent via-secondary to-accent opacity-40 blur-sm -z-10 group-hover:opacity-60 transition-opacity" />
-              + {t('import')}
-            </button>
-          </div>
+          <button
+            className={TOOLBAR_ICON_BUTTON}
+            onClick={() => changeSort(sortMethod, !sortAsc)}
+            aria-label={sortAsc ? t('sortAscending') : t('sortDescending')}
+            title={sortAsc ? t('sortAscending') : t('sortDescending')}
+          >
+            {sortAsc ? <ArrowUp aria-hidden className="h-[20px] w-[20px]" /> : <ArrowDown aria-hidden className="h-[20px] w-[20px]" />}
+          </button>
+          {!wide && (
+            <div className="ml-auto flex flex-wrap items-center gap-1">
+              {themeButton}
+              {storeButton}
+              {importButton}
+            </div>
+          )}
         </div>
 
-        {/* Pack List: this minimum plus the toolbar sizes the mobile panel, so a wrapped
-            button row takes its height from the details and not from the first pack. */}
-        <div className="grow basis-0 overflow-y-auto overflow-x-hidden min-h-[72px] md:min-h-0 rounded-xl">
+        {wide && storeDownload && <DownloadRow download={storeDownload} />}
+
+        <div className="min-h-[56px] grow basis-0 overflow-y-auto overflow-x-hidden rounded-xl md:min-h-0">
           {!sortReady ? null : filteredAndSortedPacks.length === 0 ? (
             <NoResults query={searchQuery.trim()} onClear={() => setSearchQuery('')} />
           ) : (
@@ -467,7 +451,7 @@ export function MainScreen({
               ref={packListRef}
               role="listbox"
               aria-label={t('packListAriaLabel')}
-              className="flex flex-col gap-1"
+              className="flex flex-col gap-0.5"
               onKeyDown={handlePackListKeyDown}
             >
               {filteredAndSortedPacks.map((pack, index) => (
@@ -487,17 +471,88 @@ export function MainScreen({
           )}
         </div>
 
-        {savedPacks.length > 0 && (
-        <div style={{ visibility: shortcutHintsHidden ? 'hidden' : undefined }} className="shrink-0 px-4 py-3 text-[10px] text-white/20 hidden md:flex items-center justify-center gap-4 border-t border-white/[0.04]">
+        {wide && (
+          <div className="mt-3 flex shrink-0 flex-wrap items-center justify-between gap-1">
+            {importButton}
+            {themeButton}
+          </div>
+        )}
+      </div>
+
+      <div className="m-2 mt-0 flex max-h-[55%] min-h-0 flex-col md:mt-2 md:max-h-none md:w-[34%] md:min-w-[280px] md:max-w-[340px] md:shrink-0 lg:m-0 lg:w-auto lg:min-w-0 lg:max-w-none lg:flex-1">
+        <div
+          ref={detailsPanelRef}
+          className="min-h-0 overflow-y-auto overflow-x-hidden rounded-[20px] bg-surface md:grow lg:rounded-none lg:bg-transparent"
+        >
+          {selectedPack ? (
+            <PackDetailPanel
+              pack={selectedPack}
+              onPlay={() => onPlay(selectedPack.id)}
+              onDelete={() => handleDelete(selectedPack.id)}
+              onToggleBookmark={() => onToggleBookmark(selectedPack.id)}
+            />
+          ) : (
+            <TotalPanel
+              packs={savedPacks}
+              themes={savedThemes}
+              activeThemeId={activeThemeId}
+              onRequestDeleteTheme={handleDeleteTheme}
+              onApplyTheme={onApplyTheme}
+              onClearTheme={onClearTheme}
+            />
+          )}
+        </div>
+        <div
+          style={{ visibility: shortcutHintsHidden ? 'hidden' : undefined }}
+          className="hidden min-h-8 shrink-0 items-center justify-center gap-5 px-4 text-xs text-muted-foreground lg:flex"
+        >
           <KeyHint keys="↑↓" label={t('keyHintSelect')} />
           <KeyHint keys="Enter" label={t('keyHintPlay')} />
           <KeyHint keys="Del" label={t('keyHintDelete')} />
           <KeyHint keys="/" label={t('keyHintSearch')} />
         </div>
-        )}
       </div>
 
       {deletionDialog}
+    </div>
+  );
+}
+
+// Sized in px: larger page text grows the words, and these must still share a phone's width with them.
+const TOOLBAR_ICON_BUTTON = 'icon-btn h-[44px] w-[44px]';
+// Where the whole toolbar fits one row beside the details, the pictures stand alone.
+const TOOLBAR_LABEL = 'sm:max-lg:sr-only';
+const TAB = 'flex min-h-11 flex-[1_1_8rem] items-center justify-center gap-2 whitespace-nowrap rounded-full px-3 text-sm font-semibold';
+const STORE_UPDATE_DOT = 'h-2 w-2 shrink-0 rounded-full bg-secondary';
+
+/** A small board on a dark tile, as list rows and the narrow details show a pack. */
+function CoverTile({ pack, className }: { pack: StoredUniPack; className: string }) {
+  return (
+    <span className={`block shrink-0 bg-well ${className}`}>
+      <PackCover cover={packCover(pack)} rows={pack.buttonX} columns={pack.buttonY} className="h-full w-full" />
+    </span>
+  );
+}
+
+const packCover = (pack: StoredUniPack) => pack.cover ?? storeCover(pack.storeCode);
+
+/** The store pack on its way in. The store announces the download itself, so this copy is only drawn. */
+function DownloadRow({ download }: { download: { code: string; title: string; progress: number } }) {
+  const t = useTranslations('play.main');
+  const percent = Math.round(download.progress);
+  return (
+    <div aria-hidden className="mb-0.5 flex min-h-[56px] shrink-0 items-center gap-2.5 px-2 py-1">
+      <span className="block h-[40px] w-[40px] shrink-0 rounded-lg bg-well p-1">
+        <PackCover cover={storeCover(download.code)} className="h-full w-full" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-base font-medium leading-snug">{download.title}</div>
+        <div className="text-xs tabular-nums text-muted-foreground">{t('downloadingPercent', { percent })}</div>
+      </div>
+      <svg className="mx-2 h-6 w-6 shrink-0 -rotate-90" viewBox="0 0 24 24" fill="none" strokeWidth={3}>
+        <circle cx="12" cy="12" r="10" className="stroke-control" />
+        <circle cx="12" cy="12" r="10" pathLength={100} strokeDasharray={`${percent} 100`} className="stroke-secondary" />
+      </svg>
     </div>
   );
 }
@@ -524,34 +579,12 @@ function TotalPanel({
   const totalPlays = packs.reduce((sum, p) => sum + (p.openCount ?? 0), 0);
 
   return (
-    <div className="w-full rounded-2xl bg-white/[0.03] backdrop-blur-md border border-white/[0.08] flex flex-col items-center p-5 relative overflow-y-auto transition-all hover:border-accent/20 hover:shadow-[0_0_40px_-10px_rgba(255,143,0,0.1)]">
-      {/* Ambient glow */}
-      <div className="absolute top-[-50px] left-1/2 -translate-x-1/2 w-60 h-60 rounded-full opacity-15 blur-[80px] pointer-events-none"
-        style={{ background: 'radial-gradient(circle, var(--accent), transparent)' }}
-      />
-
-      <div className="flex flex-col items-center gap-1 relative">
-        <Image
-          src="/theme/custom_logo.png"
-          alt={t('logoAlt')}
-          width={710}
-          height={180}
-          unoptimized
-          className="w-32 h-auto opacity-90"
-          draggable={false}
-        />
-        <span className="text-[10px] text-white/25 tracking-widest uppercase font-medium">{t('webPlayer')}</span>
-      </div>
-
-      <div className="mt-4 w-full grid grid-cols-2 gap-2">
-        <StatBlock label={t('statUniPacks')} value={packs.length.toString()} />
-        <StatBlock label={t('statTotalPlays')} value={totalPlays.toString()} />
-        {packs.length > 0 && (
-          <>
-            <StatBlock label={tBadge('led')} value={ledCount.toString()} accent="green" />
-            <StatBlock label={tBadge('autoPlay')} value={apCount.toString()} accent="secondary" />
-          </>
-        )}
+    <div className="flex min-h-full flex-col p-4 lg:mx-auto lg:max-w-[480px] lg:justify-center lg:px-8 lg:pt-8">
+      <div className={`${FACT_GRID} lg:grid-cols-4`}>
+        <Fact label={t('statUniPacks')} value={packs.length.toString()} />
+        <Fact label={t('statTotalPlays')} value={totalPlays.toString()} />
+        <Fact label={tBadge('led')} value={ledCount.toString()} />
+        <Fact label={tBadge('autoPlay')} value={apCount.toString()} />
       </div>
 
       <SavedThemeList
@@ -562,17 +595,16 @@ function TotalPanel({
         onClearTheme={onClearTheme}
       />
 
-      {/* Community links */}
-      <div className="mt-4 pt-3 border-t border-white/[0.06] w-full flex items-center justify-center gap-3">
-        <a href="https://www.unipad.io" target="_blank" rel="noopener noreferrer" className="text-[10px] text-white/25 hover:text-accent transition-colors">{t('website')}</a>
-        <span className="text-white/10">·</span>
-        <a href={EXTERNAL_LINKS.discord} target="_blank" rel="noopener noreferrer" className="text-[10px] text-white/25 hover:text-[#5865F2] transition-colors">{t('discord')}</a>
-        <span className="text-white/10">·</span>
-        <a href={EXTERNAL_LINKS.github} target="_blank" rel="noopener noreferrer" className="text-[10px] text-white/25 hover:text-white/60 transition-colors">{t('github')}</a>
+      <div className="-mx-3 mt-auto flex flex-wrap pt-3 lg:mt-6 lg:pt-0">
+        <a href="https://www.unipad.io" target="_blank" rel="noopener noreferrer" className={COMMUNITY_LINK}>{t('website')}</a>
+        <a href={EXTERNAL_LINKS.discord} target="_blank" rel="noopener noreferrer" className={COMMUNITY_LINK}>{t('discord')}</a>
+        <a href={EXTERNAL_LINKS.github} target="_blank" rel="noopener noreferrer" className={COMMUNITY_LINK}>{t('github')}</a>
       </div>
     </div>
   );
 }
+
+const COMMUNITY_LINK = 'inline-flex min-h-11 items-center px-3 text-sm text-muted-foreground transition-colors hover:text-white';
 
 /** Saved themes with apply, reset and delete; nothing when there is no theme to show. */
 function SavedThemeList({
@@ -592,14 +624,11 @@ function SavedThemeList({
   const tCommon = useTranslations('play.common');
   if (themes.length === 0 && !activeThemeId) return null;
   return (
-    <div className="mt-4 w-full space-y-1.5">
-      <div className="flex items-center justify-between px-1">
-        <div className="text-[10px] text-white/30 uppercase tracking-wider">{t('themes')}</div>
+    <div className="mt-5 w-full lg:mt-8">
+      <div className="flex min-h-11 items-center justify-between gap-2">
+        <div className="text-sm font-semibold text-white">{t('themes')}</div>
         {activeThemeId && (
-          <button
-            className="text-[10px] text-white/30 hover:text-white/60 transition-colors"
-            onClick={onClearTheme}
-          >
+          <button className="btn" onClick={onClearTheme}>
             {tCommon('reset')}
           </button>
         )}
@@ -607,42 +636,24 @@ function SavedThemeList({
       {themes.map((theme) => {
         const isActive = theme.id === activeThemeId;
         return (
-          <div
-            key={theme.id}
-            className={`flex items-center gap-2 rounded-lg border px-3 py-2 transition-colors ${
-              isActive
-                ? 'bg-accent/10 border-accent/30'
-                : 'bg-white/[0.04] border-white/[0.06] hover:border-accent/15'
-            }`}
-          >
-            {isActive && (
-              <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
-            )}
-            <div className="flex-1 min-w-0">
-              <div className="text-xs text-white/70 truncate">{theme.name || theme.id}</div>
+          <div key={theme.id} className="flex min-h-[56px] items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                {isActive && <span className="h-2 w-2 shrink-0 rounded-full bg-secondary" />}
+                <span className="truncate text-sm text-white">{theme.name || theme.id}</span>
+              </div>
               {theme.author && (
-                <div className="text-[10px] text-white/30 truncate">{theme.author}</div>
+                <div className="truncate text-xs text-muted-foreground">{theme.author}</div>
               )}
             </div>
-            <div className="flex items-center gap-1 shrink-0">
-              {!isActive && (
-                <button
-                  className="px-2 py-0.5 text-[10px] text-accent/80 hover:text-accent bg-accent/10 hover:bg-accent/20 rounded transition-colors"
-                  onClick={() => onApplyTheme(theme.id)}
-                >
-                  {tCommon('apply')}
-                </button>
-              )}
-              <button
-                className="p-1 text-white/30 hover:text-red-400 transition-colors"
-                onClick={() => onRequestDeleteTheme(theme.id)}
-                aria-label={t('deleteTheme')}
-              >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
+            {!isActive && (
+              <button className="btn" onClick={() => onApplyTheme(theme.id)}>
+                {tCommon('apply')}
               </button>
-            </div>
+            )}
+            <button className="icon-btn" onClick={() => onRequestDeleteTheme(theme.id)} aria-label={t('deleteTheme')}>
+              <X aria-hidden className="h-[20px] w-[20px]" />
+            </button>
           </div>
         );
       })}
@@ -650,25 +661,15 @@ function SavedThemeList({
   );
 }
 
-function StatBlock({ label, value, accent }: { label: string; value: string; accent?: 'green' | 'secondary' }) {
-  const colorClass = accent === 'green'
-    ? 'text-green-400/90'
-    : accent === 'secondary'
-      ? 'text-[var(--secondary)]'
-      : 'text-accent';
-  const glowStyle = accent === 'green'
-    ? { boxShadow: 'inset 0 0 20px rgba(74,222,128,0.04)' }
-    : accent === 'secondary'
-      ? { boxShadow: 'inset 0 0 20px rgba(0,184,212,0.04)' }
-      : { boxShadow: 'inset 0 0 20px rgba(255,143,0,0.04)' };
+// As many columns as the text size allows: four across a phone, two in the side column.
+const FACT_GRID = 'grid grid-cols-[repeat(auto-fit,minmax(3.5rem,1fr))] gap-x-3 gap-y-3 md:grid-cols-2 md:gap-y-5';
 
+/** One read-only fact: a quiet label over its value. */
+function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <div
-      className="bg-white/[0.03] border border-white/[0.06] rounded-xl px-3 py-3 text-center backdrop-blur-sm hover:border-white/[0.12] transition-colors"
-      style={glowStyle}
-    >
-      <div className={`text-xl font-extrabold ${colorClass}`}>{value}</div>
-      <div className="text-[10px] text-white/35 mt-0.5 font-medium">{label}</div>
+    <div className="flex min-w-0 flex-col-reverse justify-end">
+      <div className="text-base font-semibold tabular-nums text-white">{value}</div>
+      <div className="text-xs text-muted-foreground">{label}</div>
     </div>
   );
 }
@@ -692,135 +693,83 @@ function PackDetailPanel({
   const openCount = pack.openCount ?? 0;
 
   return (
-    <div className="w-full shrink-0 rounded-2xl bg-white/[0.03] backdrop-blur-md border border-white/[0.08] flex flex-col items-center p-3 md:p-5 text-white overflow-hidden relative transition-all hover:shadow-[0_0_40px_-10px_rgba(255,143,0,0.1)]">
-        {/* Ambient glow */}
-        <div className="absolute top-[-50px] left-1/2 -translate-x-1/2 w-64 h-64 rounded-full opacity-10 blur-[80px] pointer-events-none"
-          style={{ background: 'radial-gradient(circle, var(--accent), transparent)' }}
-        />
+    <div className="flex min-h-full lg:items-center lg:justify-center lg:gap-8 lg:px-8 lg:pt-8 xl:gap-12 xl:px-10 min-[1800px]:gap-20">
+      {/* A pointer shortcut only; the Play button beside it is the control. The board gives up width first. */}
+      <div
+        aria-hidden
+        className={`hidden aspect-square min-w-0 cursor-pointer lg:block ${BOARD_WIDTH}`}
+        onClick={onPlay}
+      >
+        <PackCover board cover={packCover(pack)} rows={pack.buttonX} columns={pack.buttonY} className="h-full w-full" />
+      </div>
 
-        {/* Play button. Its label stays on one line. The icon-only delete button keeps a fixed
-            width beside it; where large text leaves no room for both, it moves below, at the end. */}
-        <div className="mb-3 w-full flex flex-wrap gap-2">
-        <button
-          className="relative flex-1 px-1.5 py-3 rounded-xl text-white font-bold text-sm whitespace-nowrap transition-all flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-[0.98] group"
-          style={{ background: 'var(--accent)' }}
-          onClick={onPlay}
-        >
-          <span className="absolute -inset-[1px] rounded-xl bg-gradient-to-r from-accent via-secondary to-accent opacity-50 blur-sm -z-10 group-hover:opacity-70 transition-opacity" />
-          <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
-            <path d="M8 5v14l11-7z" />
-          </svg>
-          {tCommon('play')}
-        </button>
-        <button
-          className="ml-auto w-[56px] shrink-0 py-3 rounded-xl bg-white/[0.04] border border-white/[0.06] hover:bg-red-500/10 hover:border-red-500/20 text-white/25 hover:text-red-400 transition-all flex items-center justify-center"
-          onClick={onDelete}
-          aria-label={t('deleteUniPack')}
-        >
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-          </svg>
-        </button>
+      <div className="flex min-w-0 flex-1 flex-col px-4 pt-4 lg:w-[280px] lg:flex-none lg:p-0 min-[1800px]:w-[360px]">
+        <div className="flex flex-wrap items-center gap-3">
+          <CoverTile pack={pack} className="h-[64px] w-[64px] rounded-xl p-1.5 lg:hidden" />
+          <div className="min-w-0 flex-[1_1_8rem]">
+            <h2 className="text-balance text-xl font-bold leading-snug tracking-tight [overflow-wrap:anywhere] [&:lang(ko)]:break-keep lg:text-[2rem] lg:leading-tight">
+              {packDisplayTitle(pack)}
+            </h2>
+            <p className="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere] lg:mt-2 lg:text-base">{pack.producerName}</p>
+          </div>
         </div>
 
-        {/* Bookmark toggle */}
-        <div className="w-full flex justify-end mb-1">
+        {/* On narrow screens the actions stay at the panel's bottom edge while the facts scroll behind them. */}
+        <div className="sticky bottom-0 order-last mt-auto flex flex-wrap items-center gap-1 bg-surface py-3 lg:static lg:order-none lg:my-8 lg:bg-transparent lg:py-0">
+          <button className="btn btn-primary order-last min-h-[52px] flex-1 px-4 lg:order-none lg:mr-2 lg:flex-none lg:px-7" onClick={onPlay}>
+            <Play aria-hidden className="h-[20px] w-[20px] shrink-0" fill="currentColor" />
+            {tCommon('play')}
+          </button>
           <button
-            className="p-1.5 rounded-lg hover:bg-white/[0.08] transition-colors"
+            className={TOOLBAR_ICON_BUTTON}
             onClick={onToggleBookmark}
             aria-label={pack.bookmark ? 'Remove bookmark' : 'Add bookmark'}
           >
-            <svg className="w-5 h-5" fill={pack.bookmark ? 'currentColor' : 'none'} viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}
-              style={{ color: pack.bookmark ? 'var(--accent)' : 'rgba(255,255,255,0.25)' }}
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0111.186 0z" />
-            </svg>
+            <Bookmark aria-hidden className={`h-[22px] w-[22px] ${pack.bookmark ? 'text-secondary' : ''}`} fill={pack.bookmark ? 'currentColor' : 'none'} />
           </button>
-        </div>
-
-        {/* Title area with marquee for long text */}
-        <MarqueeText className="text-lg font-extrabold text-white text-center leading-tight tracking-tight">
-          {packDisplayTitle(pack)}
-        </MarqueeText>
-        <MarqueeText className="text-xs text-white/45 mt-1 text-center">
-          {pack.producerName}
-        </MarqueeText>
-
-        {/* Badges */}
-        {(pack.keyLedExist || pack.autoPlayExist) && (
-          <div className="flex gap-2 mt-3">
-            {pack.keyLedExist && (
-              <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-green-500/10 border border-green-500/15">
-                <span className="w-1.5 h-1.5 rounded-full bg-green-400 shadow-[0_0_6px_rgba(74,222,128,0.5)]" />
-                <span className="text-[10px] font-semibold text-green-400/90">{tBadge('led')}</span>
-              </span>
-            )}
-            {pack.autoPlayExist && (
-              <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--secondary)]/10 border border-[var(--secondary)]/15">
-                <span className="w-1.5 h-1.5 rounded-full bg-[var(--secondary)] shadow-[0_0_6px_rgba(0,184,212,0.5)]" />
-                <span className="text-[10px] font-semibold text-[var(--secondary)]">{tBadge('autoPlay')}</span>
-              </span>
-            )}
-          </div>
-        )}
-
-        {/* Stats - 2×2 grid matching Android */}
-        <div className="mt-4 w-full grid grid-cols-2 gap-2">
-          <PropertyBlock label={t('propPadSize')} value={`${pack.buttonX} × ${pack.buttonY}`} />
-          <PropertyBlock label={pack.chain === 1 ? t('propChain') : t('propChains')} value={pack.chain.toString()} />
-          <PropertyBlock label={t('propSounds')} value={(pack.soundCount ?? 0).toString()} />
-          <PropertyBlock label={t('propLeds')} value={(pack.ledCount ?? 0).toString()} />
-        </div>
-
-        {/* Play count & dates */}
-        <div className="mt-3 flex items-center justify-center gap-3 text-[10px] text-white/30">
-          <span className="flex items-center gap-1">
-            <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
-            {openCount}
-          </span>
-          <span className="text-white/10">·</span>
-          <span>{addedDate}</span>
-          <span className="text-white/10">·</span>
-          <span>{lastOpened}</span>
-        </div>
-
-        {/* Links */}
-        <div className="mt-3 flex items-center justify-center gap-2">
           <a
             href={`https://www.youtube.com/results?search_query=UniPad+${encodeURIComponent(pack.title)}+${encodeURIComponent(pack.producerName)}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="p-2 rounded-lg bg-white/[0.04] hover:bg-red-500/10 text-white/30 hover:text-red-400 transition-colors"
+            className={TOOLBAR_ICON_BUTTON}
             aria-label={t('searchOnYouTube')}
           >
-            <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+            <svg aria-hidden className="h-[22px] w-[22px]" fill="currentColor" viewBox="0 0 24 24">
               <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
             </svg>
           </a>
+          <button className={TOOLBAR_ICON_BUTTON} onClick={onDelete} aria-label={t('deleteUniPack')}>
+            <Trash2 aria-hidden className="h-[22px] w-[22px]" />
+          </button>
         </div>
 
-        {/* Store code */}
-        {pack.storeCode && (
-          <div className="mt-2 text-[10px] text-white/30 text-center">
-            <span className="text-white/20">{t('code')}</span>{' '}
-            <span className="text-accent/60 font-mono">{pack.storeCode}</span>
-          </div>
-        )}
+        <div className={`mt-4 lg:mt-0 lg:border-t lg:border-surface-high lg:pt-7 ${FACT_GRID}`}>
+          <Fact label={t('propPadSize')} value={`${pack.buttonX} × ${pack.buttonY}`} />
+          <Fact label={pack.chain === 1 ? t('propChain') : t('propChains')} value={pack.chain.toString()} />
+          <Fact label={t('propSounds')} value={(pack.soundCount ?? 0).toString()} />
+          <Fact label={t('propLeds')} value={(pack.ledCount ?? 0).toString()} />
+        </div>
 
+        <div className="mt-3 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground md:mt-6 lg:mt-7">
+          {pack.autoPlayExist && <span>{tBadge('autoPlay')}</span>}
+          <span className="inline-flex items-center gap-1 tabular-nums">
+            <Play aria-hidden className="h-3 w-3" fill="currentColor" />
+            {openCount}
+          </span>
+          <span>{t('addedOn', { date: addedDate })}</span>
+          <span>{t('lastOpenedOn', { date: lastOpened })}</span>
+          {pack.storeCode && <span>{t('code')} <span className="font-mono">{pack.storeCode}</span></span>}
+        </div>
+      </div>
     </div>
   );
 }
 
-function PropertyBlock({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="bg-white/[0.03] border border-white/[0.06] rounded-xl px-3 py-2.5 text-center backdrop-blur-sm"
-      style={{ boxShadow: 'inset 0 0 15px rgba(255,143,0,0.02)' }}
-    >
-      <div className="text-sm font-bold text-white/85">{value}</div>
-      <div className="text-[10px] text-white/35 mt-0.5">{label}</div>
-    </div>
-  );
-}
+// The board fills the screen's height less its margins, unless the info beside it needs the width:
+// 100vw less the pack column, the margins, the gap and the info column.
+const BOARD_WIDTH = '[--screen:var(--visible-height,100vh)] supports-[height:100dvh]:[--screen:100dvh] '
+  + 'lg:w-[min(calc(var(--screen)-64px),calc(100vw-732px))] xl:w-[min(calc(var(--screen)-64px),calc(100vw-764px))] '
+  + 'min-[1800px]:w-[min(calc(var(--screen)-96px),calc(100vw-904px))]';
 
 function UnipackListItem({
   pack,
@@ -841,9 +790,7 @@ function UnipackListItem({
   index: number;
   reduceMotion: boolean;
 }) {
-  const t = useTranslations('play.main');
   const tBadge = useTranslations('play.badge');
-  const tCommon = useTranslations('play.common');
 
   return (
     <motion.div
@@ -856,105 +803,54 @@ function UnipackListItem({
       tabIndex={isTabStop ? 0 : -1}
       aria-label={packAccessibleName(pack) || undefined}
       aria-selected={isSelected}
-      className="flex min-h-[72px] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl overflow-hidden"
+      className={`flex min-h-[56px] cursor-pointer gap-2.5 rounded-xl pl-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+        isSelected ? 'bg-surface-high' : 'hover:bg-surface'
+      }`}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
     >
-      {/* Flag area - slides out from left (Android-style). A pointer shortcut only: an option
-          cannot hold controls, and Enter on the row plays the pack. */}
-      <motion.div
-        aria-hidden
-        className="shrink-0 self-stretch flex items-start justify-center gap-1.5 rounded-l-xl overflow-hidden"
-        style={{ background: 'var(--accent)' }}
-        initial={false}
-        animate={{
-          width: isSelected ? 'auto' : 3,
-          opacity: 1,
-        }}
-        transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 300, damping: 30 }}
-        onClick={(e) => { e.stopPropagation(); if (isSelected) onPlay(); }}
-      >
-        {/* Keep the label measurable for collapse, but exclude hidden text from page search. */}
-        <motion.span
-          className="flex min-h-[72px] w-max min-w-[90px] shrink-0 items-center justify-center gap-1 text-white text-xs font-bold whitespace-nowrap"
-          style={{ visibility: isSelected ? 'visible' : 'hidden' }}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: isSelected ? 1 : 0 }}
-          transition={isSelected ? { delay: 0.1 } : { duration: 0 }}
-        >
-          <svg className="w-4 h-4 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
-            <path d="M8 5v14l11-7z" />
-          </svg>
-          {tCommon('play')}
-        </motion.span>
-      </motion.div>
+      <CoverTile pack={pack} className="my-2 h-[40px] w-[40px] rounded-lg p-1" />
 
-      {/* Content area */}
-      <div className={`flex-1 flex items-center px-2 sm:px-4 py-1 min-w-0 transition-colors rounded-r-xl ${
-        isSelected
-          ? 'bg-accent/[0.08] border-y border-r border-accent/25'
-          : 'bg-white/[0.02] border-y border-r border-transparent hover:bg-white/[0.04] hover:border-white/[0.08]'
-      }`}
-        style={isSelected ? { boxShadow: '0 0 25px -5px rgba(255,143,0,0.12)' } : undefined}
-      >
-        {/* Pad icon. Its label is a fixed 10px, so the box stays 40px with larger page text
-            and leaves that width to the feature labels beside it. */}
-        <div className={`w-[40px] h-[40px] rounded-lg shrink-0 flex items-center justify-center text-[10px] font-bold transition-colors ${
-          isSelected ? 'bg-accent/15 text-accent' : 'bg-white/[0.04] text-white/20'
-        }`}>
-          {pack.buttonX}×{pack.buttonY}
-        </div>
-
-        <div className="flex-1 min-w-0 ml-2 sm:ml-3">
-          <div className={`text-sm font-semibold truncate ${isSelected ? 'text-white' : 'text-white/85'}`}>{packDisplayTitle(pack)}</div>
-          <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
-            <span className={`text-xs truncate ${isSelected ? 'text-white/45' : 'text-white/35'}`}>{pack.producerName}</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-1 sm:gap-x-2 gap-y-0.5 mt-0.5 whitespace-nowrap">
-            <span className="shrink-0 text-[10px] text-white/25">{t('chainCountShort', { count: pack.chain })}</span>
-            {pack.bookmark && (
-              <svg className="w-3 h-3 shrink-0 text-accent/60" fill="currentColor" viewBox="0 0 24 24">
-                <path d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0111.186 0z" />
-              </svg>
-            )}
-            {pack.keyLedExist && (
-              <span className="flex shrink-0 items-center gap-0.5">
-                <span className="w-1 h-1 rounded-full bg-green-400/80 shadow-[0_0_4px_rgba(74,222,128,0.4)]" />
-                <span className="text-[11px] font-medium text-green-400">{tBadge('led')}</span>
-              </span>
-            )}
-            {pack.autoPlayExist && (
-              <span className="flex shrink-0 items-center gap-0.5">
-                <span className="w-1 h-1 rounded-full bg-[var(--secondary)] shadow-[0_0_4px_rgba(0,184,212,0.4)]" />
-                <span className="text-[11px] font-medium text-[var(--secondary)]">{tBadge('autoPlay')}</span>
-              </span>
-            )}
-          </div>
+      <div className="min-w-0 flex-1 self-center py-1">
+        <div className="truncate text-base font-medium leading-snug">{packDisplayTitle(pack)}</div>
+        {/* The producer gives way; what the pack can do always reads whole. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+          <span className="min-w-0 max-w-full flex-[0_1_auto] truncate">{pack.producerName}</span>
+          <span className="flex shrink-0 flex-wrap items-center gap-x-2 whitespace-nowrap">
+            {pack.keyLedExist && <span>{tBadge('led')}</span>}
+            {pack.autoPlayExist && <span>{tBadge('autoPlay')}</span>}
+            {pack.bookmark && <Bookmark aria-hidden className="h-3 w-3 shrink-0 text-secondary" fill="currentColor" />}
+          </span>
         </div>
       </div>
+
+      {/* A pointer shortcut only: an option cannot hold controls, and Enter on the row plays the pack. */}
+      <span
+        aria-hidden
+        className={`flex h-[56px] w-[44px] shrink-0 items-center justify-center ${
+          isSelected ? 'text-secondary' : 'text-muted-foreground hover:text-white'
+        }`}
+        onClick={(e) => { e.stopPropagation(); onPlay(); }}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
+        {isSelected ? <AudioLines className="h-[22px] w-[22px]" /> : <CirclePlay className="h-[22px] w-[22px]" />}
+      </span>
     </motion.div>
   );
 }
-
 
 function NoResults({ query, onClear }: { query: string; onClear: () => void }) {
   const t = useTranslations('play.main');
 
   return (
-    <div className="flex-1 flex flex-col items-center justify-center gap-3 py-16">
-      <svg className="w-10 h-10 text-white/15" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-      </svg>
-      <p className="text-white/30 text-sm text-center">
+    <div className="flex flex-col items-center gap-4 px-4 py-12">
+      <p className="max-w-full text-center text-sm text-muted-foreground [overflow-wrap:anywhere]">
         {t.rich('noResults', {
           query,
-          q: (chunks) => <span className="text-accent/60">{chunks}</span>,
+          q: (chunks) => <span className="text-white">{chunks}</span>,
         })}
       </p>
-      <button
-        className="px-4 py-2.5 rounded-xl text-xs font-medium bg-white/[0.04] text-white/50 hover:bg-white/[0.08] border border-white/[0.06] hover:border-accent/15 transition-all"
-        onClick={onClear}
-      >
+      <button className="btn" onClick={onClear}>
         {t('clearSearch')}
       </button>
     </div>
@@ -973,7 +869,7 @@ function FirstPackScreen({ onGetPack, onImport, onImportTheme, children }: {
     <div className="h-screen supports-[height:100dvh]:h-dvh flex flex-col bg-[var(--background)] text-white overflow-y-auto">
       <div className="shrink-0 flex justify-end px-4 pt-3 sm:px-6">
         <button
-          className="min-h-11 px-3 rounded-lg text-sm text-[#A6B4C9] hover:text-white hover:bg-white/[0.06] transition-colors"
+          className="btn bg-transparent text-muted-foreground hover:text-white"
           onClick={onImportTheme}
         >
           {t('theme')}
@@ -983,7 +879,7 @@ function FirstPackScreen({ onGetPack, onImport, onImportTheme, children }: {
         <LogoText alt={t('logoAlt')} width={160} height={40} className="h-[28px] w-auto mb-4" />
         <h1 className="text-xl font-bold leading-snug text-white [&:lang(ko)]:break-keep">{t('emptyTitle')}</h1>
         <button
-          className="mt-5 min-h-12 px-7 rounded-lg inline-flex items-center gap-2 text-base font-bold text-[#1B1103] bg-[#FF8F00] hover:brightness-110 active:brightness-95 transition-[filter]"
+          className="btn btn-primary mt-5 min-h-[max(48px,3rem)]"
           onClick={onGetPack}
         >
           <svg aria-hidden className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -993,10 +889,10 @@ function FirstPackScreen({ onGetPack, onImport, onImportTheme, children }: {
         </button>
         <div className="mt-3 flex flex-wrap justify-center gap-2">
           <button
-            className="min-h-11 px-4 rounded-lg inline-flex items-center gap-2 text-sm text-white bg-[#283446] hover:bg-[#414F66] transition-colors"
+            className="btn"
             onClick={onImport}
           >
-            <svg aria-hidden className="w-4 h-4 shrink-0 text-[#A6B4C9]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <svg aria-hidden className="w-4 h-4 shrink-0 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
             </svg>
             {t('importFile')}
@@ -1005,9 +901,9 @@ function FirstPackScreen({ onGetPack, onImport, onImportTheme, children }: {
             href={GET_STARTED_PATH}
             target="_blank"
             rel="noopener noreferrer"
-            className="min-h-11 px-4 rounded-lg inline-flex items-center gap-2 text-sm text-white bg-[#283446] hover:bg-[#414F66] transition-colors"
+            className="btn"
           >
-            <svg aria-hidden className="w-4 h-4 shrink-0 text-[#A6B4C9]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <svg aria-hidden className="w-4 h-4 shrink-0 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.5C10.5 5.5 8.5 5 6 5H4v13h2c2.5 0 4.5.5 6 1.5m0-13c1.5-1 3.5-1.5 6-1.5h2v13h-2c-2.5 0-4.5.5-6 1.5m0-13v13" />
             </svg>
             {t('gettingStartedGuide')}
@@ -1022,47 +918,9 @@ function FirstPackScreen({ onGetPack, onImport, onImportTheme, children }: {
 function KeyHint({ keys, label }: { keys: string; label: string }) {
   return (
     <span className="flex items-center gap-1.5">
-      <kbd className="px-1.5 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.06] text-white/40 text-[9px] font-mono leading-tight shadow-sm">{keys}</kbd>
-      <span className="text-white/25">{label}</span>
+      <kbd className="font-sans font-semibold">{keys}</kbd>
+      <span>{label}</span>
     </span>
-  );
-}
-
-function MarqueeText({ children, className }: { children: React.ReactNode; className?: string }) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const textRef = useRef<HTMLSpanElement>(null);
-  const [marqueeStyle, setMarqueeStyle] = useState<React.CSSProperties | undefined>(undefined);
-
-  useEffect(() => {
-    const check = () => {
-      if (containerRef.current && textRef.current) {
-        const overflow = textRef.current.scrollWidth - containerRef.current.clientWidth;
-        if (overflow > 0) {
-          setMarqueeStyle({
-            animation: 'marquee-scroll 6s linear infinite alternate',
-            ['--marquee-distance' as string]: `${-overflow}px`,
-          });
-        } else {
-          setMarqueeStyle(undefined);
-        }
-      }
-    };
-    check();
-    const observer = new ResizeObserver(check);
-    if (containerRef.current) observer.observe(containerRef.current);
-    return () => observer.disconnect();
-  }, [children]);
-
-  return (
-    <div ref={containerRef} className="w-full overflow-hidden">
-      <span
-        ref={textRef}
-        className={`${className ?? ''} inline-block whitespace-nowrap`}
-        style={marqueeStyle}
-      >
-        {children}
-      </span>
-    </div>
   );
 }
 
@@ -1083,7 +941,7 @@ export function ConfirmDialog({
   /** Accessible name. Defaults to the translated deletion wording this started as. */
   label?: string;
   confirmText?: string;
-  /** `danger` is red, `primary` is the ordinary accent. */
+  /** `danger` is red text, `primary` is the screen's one orange action. */
   tone?: 'danger' | 'primary';
 }) {
   const t = useTranslations('play.main');
@@ -1112,35 +970,31 @@ export function ConfirmDialog({
       exit={{ opacity: 0 }}
       transition={{ duration: 0.15 }}
     >
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onCancel} />
+      <div className="absolute inset-0 bg-black/60" onClick={onCancel} />
       <motion.div
         ref={dialogRef}
         role="alertdialog"
         aria-modal="true"
         aria-label={label ?? t('confirmDeletionAriaLabel')}
-        className="relative bg-[var(--card)] border border-white/[0.08] rounded-2xl p-6 max-w-sm w-full mx-4 shadow-[0_0_40px_rgba(0,0,0,0.4)]"
+        className="relative mx-4 w-full max-w-sm rounded-[20px] bg-surface p-6"
         initial={{ scale: 0.95, y: 8 }}
         animate={{ scale: 1, y: 0 }}
         exit={{ scale: 0.95, y: 8 }}
         transition={{ type: 'spring', stiffness: 350, damping: 30 }}
       >
-        <p className={`text-sm text-white/90 leading-relaxed ${detail ? 'mb-1' : 'mb-5'}`}>{message}</p>
-        {detail && <p className="text-xs text-white/50 mb-5 break-words">{detail}</p>}
+        <p className={`text-base leading-normal text-white ${detail ? 'mb-1' : 'mb-5'}`}>{message}</p>
+        {detail && <p className="mb-5 break-words text-xs text-muted-foreground">{detail}</p>}
         <div className="flex justify-end gap-2">
           <button
             ref={cancelRef}
-            className="px-4 py-2.5 rounded-xl text-xs text-white/60 bg-white/[0.06] hover:bg-white/10 transition-colors"
+            className="btn"
             onClick={onCancel}
           >
             {tCommon('cancel')}
           </button>
           <button
             ref={confirmRef}
-            className={
-              tone === 'danger'
-                ? 'px-4 py-2.5 rounded-xl text-xs text-red-300 bg-red-500/15 hover:bg-red-500/25 transition-colors'
-                : 'px-4 py-2.5 rounded-xl text-xs text-sky-200 bg-sky-500/15 hover:bg-sky-500/25 transition-colors'
-            }
+            className={tone === 'danger' ? 'btn text-red-300' : 'btn btn-primary'}
             onClick={onConfirm}
           >
             {confirmText ?? tCommon('delete')}
