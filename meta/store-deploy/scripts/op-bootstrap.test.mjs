@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -77,3 +77,82 @@ for (const platform of ['android', 'ios']) {
     assert.match(result.stderr, /isn't an item/);
   });
 }
+
+// The iOS key fields: a fake `op` that answers `op read op://<vault>/<item>/<field>` from FIELDS,
+// logs every call, and answers `item get --fields ... --reveal` the way the store Mac's 1Password
+// wrapper did on 2026-12-30 (the item's summary JSON instead of the field, exit 0).
+const FIELDS = { key_id: 'KEYID12345', issuer_id: '00000000-1111-2222-3333-444444444444', key_p8_base64: 'LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0t' };
+const SUMMARY = '{"id":"item1","title":"UniPad ASC API Key","vault":{"id":"vaultid9","name":"Agent"}}';
+
+function runIos(t, { vault, readError = '' } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'op-bootstrap-ios-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const scripts = join(root, 'web/meta/store-deploy/scripts');
+  mkdirSync(scripts, { recursive: true });
+  mkdirSync(join(root, 'unipad-android'));
+  mkdirSync(join(root, 'unipad-ios'));
+  copyFileSync(script, join(scripts, 'op-bootstrap.sh'));
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  const log = join(root, 'op-calls.log');
+  writeFileSync(join(bin, 'op'), [
+    '#!/bin/sh',
+    'printf "%s\\n" "$*" >> "$FAKE_LOG"',
+    'case "$1 $2" in',
+    '  "vault list") exit 0 ;;',
+    '  "item get") printf "%s\\n" "$FAKE_SUMMARY"; exit 0 ;;',
+    'esac',
+    'if [ "$1" = read ]; then',
+    '  [ -z "$FAKE_READ_ERROR" ] || { echo "$FAKE_READ_ERROR" >&2; exit 1; }',
+    '  case "$2" in',
+    `    "op://$FAKE_VAULT/UniPad ASC API Key/key_id") echo "${FIELDS.key_id}" ;;`,
+    `    "op://$FAKE_VAULT/UniPad ASC API Key/issuer_id") echo "${FIELDS.issuer_id}" ;;`,
+    `    "op://$FAKE_VAULT/UniPad ASC API Key/key_p8_base64") echo "${FIELDS.key_p8_base64}" ;;`,
+    '    *) echo "[ERROR] could not read secret \'$2\'" >&2; exit 1 ;;',
+    '  esac',
+    '  exit 0',
+    'fi',
+    'exit 0',
+    '',
+  ].join('\n'));
+  chmodSync(join(bin, 'op'), 0o755);
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_LOG: log, FAKE_SUMMARY: SUMMARY,
+    FAKE_VAULT: vault ?? 'vaultid9', FAKE_READ_ERROR: readError };
+  delete env.OP_VAULT;
+  if (vault) env.OP_VAULT = vault;
+  const result = spawnSync('bash', [join(scripts, 'op-bootstrap.sh'), 'ios', 'deploy'], { encoding: 'utf8', env });
+  const envFile = join(root, 'unipad-ios/fastlane/.secrets/asc.env');
+  return { result, envFile, calls: () => readFileSync(log, 'utf8') };
+}
+
+function sourced(envFile) {
+  const out = spawnSync('bash', ['-c', 'source "$1" && printf "%s\\n%s\\n%s" "$ASC_KEY_ID" "$ASC_ISSUER_ID" "$ASC_KEY_B64"', '_', envFile], { encoding: 'utf8' });
+  const [key_id, issuer_id, key_p8_base64] = out.stdout.split('\n');
+  return { key_id, issuer_id, key_p8_base64 };
+}
+
+test('the iOS key fields are read with op read from the named vault, never from item get --fields', t => {
+  const { result, envFile, calls } = runIos(t, { vault: 'Agent' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(sourced(envFile), FIELDS);
+  assert.equal(statSync(envFile).mode & 0o777, 0o600);
+  // Only the path reaches stdout.
+  assert.equal(result.stdout.trim(), `source ${envFile}`);
+  for (const value of Object.values(FIELDS)) assert.doesNotMatch(result.stdout + result.stderr, new RegExp(value));
+  assert.doesNotMatch(calls(), /--fields/);
+  assert.match(calls(), /^read op:\/\/Agent\/UniPad ASC API Key\/key_p8_base64$/m);
+});
+
+test('without OP_VAULT the iOS key fields are read from the vault the item is in', t => {
+  const { result, envFile, calls } = runIos(t, {});
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(sourced(envFile), FIELDS);
+  assert.match(calls(), /^read op:\/\/vaultid9\/UniPad ASC API Key\/key_id$/m);
+});
+
+test('a failed iOS field read stops with op\'s message and prints no source line', t => {
+  const { result } = runIos(t, { vault: 'Agent', readError: '[ERROR] could not read secret: no such field' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /no such field/);
+  assert.equal(result.stdout, '');
+});

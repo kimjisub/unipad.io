@@ -105,9 +105,20 @@ elif [ "$PLATFORM" = "ios" ]; then
     "    key_id        (e.g. D383SF739 — also in the AuthKey_<KEYID>.p8 filename)" \
     "    issuer_id     (UUID shown above the key list)" \
     "    key_p8_base64 (base64 of the .p8:  base64 -i AuthKey_XXXX.p8 | pbcopy)"
-  KEY_ID="$(op item get $VAULT_ARGS "$ITEM" --fields label=key_id --reveal)"
-  ISSUER_ID="$(op item get $VAULT_ARGS "$ITEM" --fields label=issuer_id --reveal)"
-  KEY_B64="$(op item get $VAULT_ARGS "$ITEM" --fields label=key_p8_base64 --reveal)"
+  # Fields are read with `op read op://<vault>/<item>/<field>`. `op item get --fields ... --reveal`
+  # is not used: a 1Password wrapper on the store Mac answers it with the item's summary JSON and
+  # exit 0, which then took the key's place and failed signing. A secret reference names a vault,
+  # so without OP_VAULT (a signed-in person) the vault is taken from the item itself.
+  VAULT="${OP_VAULT:-}"
+  if [ -z "$VAULT" ]; then
+    VAULT="$(op item get "$ITEM" --format json | plutil -extract vault.id raw -o - -)" || {
+      echo "ERROR: could not find the vault of 1Password item '$ITEM'; set OP_VAULT to its vault." >&2
+      exit 1
+    }
+  fi
+  KEY_ID="$(op read "op://$VAULT/$ITEM/key_id")"
+  ISSUER_ID="$(op read "op://$VAULT/$ITEM/issuer_id")"
+  KEY_B64="$(op read "op://$VAULT/$ITEM/key_p8_base64")"
   for pair in "key_id:$KEY_ID" "issuer_id:$ISSUER_ID" "key_p8_base64:$KEY_B64"; do
     [ -n "${pair#*:}" ] || { echo "ERROR: field '${pair%%:*}' is empty on 1Password item '$ITEM'." >&2; exit 1; }
   done
