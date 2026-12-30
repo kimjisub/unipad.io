@@ -91,7 +91,8 @@ for (const [locale, copy] of Object.entries(COPY)) {
           await info.attach(`${name}-note`, { body: noteShot, contentType: 'image/png' });
 
           await chips[2].click();
-          await expect(chips[2]).toHaveClass(/text-\[var\(--secondary\)\]/);
+          await expect(chips[2]).toHaveAttribute('aria-pressed', 'true');
+          await expect(chips[0]).toHaveAttribute('aria-pressed', 'false');
           await expect(store.getByRole('option')).toHaveCount(1);
           await expect(store.getByRole('option')).toHaveAccessibleName('Autoplay Pack by Browser Test');
         });
