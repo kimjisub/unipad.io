@@ -39,9 +39,9 @@ function BothStores() {
 	const t = useTranslations('stores');
 	return (
 		<div className="stores-both flex-wrap items-stretch gap-[12px]">
-			<StoreButton store="google_play" label="name" className="flex-1 basis-[10.25rem] sm:flex-none" />
+			<StoreButton store="google_play" label="name" className="flex-1 basis-[10.5rem] sm:flex-none" />
 			{/* The space before the web link sits on this button, so the link is not indented on a line of its own. */}
-			<StoreButton store="app_store" label="name" className="flex-1 basis-[10.25rem] sm:mr-[16px] sm:flex-none" />
+			<StoreButton store="app_store" label="name" className="flex-1 basis-[10.5rem] sm:mr-[16px] sm:flex-none" />
 			<Link
 				href="/play"
 				data-start-link="web"
