@@ -227,6 +227,7 @@
       "back": "Back"
     },
     "playMode": {
+      "free": "Free play",
       "auto": "Auto",
       "guide": "Guide",
       "step": "Step",

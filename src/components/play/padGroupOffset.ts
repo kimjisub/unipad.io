@@ -69,3 +69,18 @@ export function besidePadsWidth({ screenWidth, padGroupRight, padGroupTop, reser
   if (padGroupTop - BESIDE_GAP >= reservedTop + BESIDE_ROW * scale) return Math.max(0, screenWidth - 2 * BESIDE_EDGE);
   return Math.max(0, beside);
 }
+
+/** Each menu column's narrowest width at 16 px text: on a small window, and where the window has room. */
+const MENU_SIDE_MIN = 160;
+const MENU_SIDE_ROOMY = 224;
+
+/**
+ * Width kept free on each side of the pads for a column of the open menu. The pads keep their size and
+ * place where both sides already have it, and otherwise move, then shrink, only as far as needed.
+ * Large text (`rem`) widens it, but never past a third of the window, so the pads stay in view.
+ */
+export function menuSideWidth(screenWidth: number, rem = 16): number {
+  const scale = rem / 16;
+  const wanted = Math.max(MENU_SIDE_MIN * scale, Math.min(MENU_SIDE_ROOMY * scale, screenWidth * 0.1875));
+  return Math.round(Math.min(screenWidth * 0.32, wanted));
+}

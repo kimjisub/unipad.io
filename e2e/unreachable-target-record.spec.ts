@@ -101,8 +101,7 @@ test('a caller that also checks clipping reads the target again with its own che
   expect(record.afterScreenshot).toEqual(clipped);
 });
 
-// The menu slides in from the right (OptionPanel's slide-in-right). The size regressions press
-// Quit only after `settled` is true, rather than after a fixed delay.
+// A menu that slides in from the right. The size regressions press Quit only after `settled` is true, rather than after a fixed delay.
 const slidingMenu = (duration: string, inner = '') => `<body style="margin:0">
   <style>
     @keyframes slide-in { from { transform: translateX(280px); } to { transform: translateX(0); } }
