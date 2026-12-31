@@ -56,7 +56,7 @@ export function AutoPlayControls({
           </svg>
         </button>
         <button
-          className="p-1.5 rounded-full hover:bg-white/10 transition-colors aria-busy:animate-pulse"
+          className="p-1.5 rounded-full hover:bg-white/10 transition aria-busy:opacity-50"
           onClick={onPlayPause}
           aria-busy={busy || undefined}
           title={playing ? t('pause') : t('play')}
