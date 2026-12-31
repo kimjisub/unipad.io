@@ -4,6 +4,7 @@
 import JSZip from 'jszip';
 import { mock, type TestContext } from 'node:test';
 import { Worker } from 'node:worker_threads';
+import { crc32 } from 'node:zlib';
 import { parseUniPack } from './parser';
 import type { LedRunnerListener } from './LedRunner';
 import type { UniPackData } from './types';
@@ -34,9 +35,10 @@ export async function packZip(files: Record<string, string | Uint8Array>): Promi
 /**
  * A stored ZIP with literal name bytes and an optional UTF-8 mark. The default models older Korean
  * Windows archives. JSZip always marks or annotates non-ASCII names as UTF-8, so raw headers let us
- * test the unmarked path too. CRC is left 0; JSZip does not check it unless asked to.
+ * test the unmarked path too. CRC is left 0; JSZip does not check it unless asked to. An entry's extra
+ * fields go in its central header, where readers look for a Unicode path.
  */
-export function rawNameZip(entries: [name: Uint8Array, data: Uint8Array | string][], utf8 = false): ArrayBuffer {
+export function rawNameZip(entries: [name: Uint8Array, data: Uint8Array | string, extra?: Uint8Array][], utf8 = false): ArrayBuffer {
   const chunks: Uint8Array[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;
@@ -51,12 +53,13 @@ export function rawNameZip(entries: [name: Uint8Array, data: Uint8Array | string
     bytes.set(name, at);
     return bytes;
   };
-  for (const [name, content] of entries) {
+  for (const [name, content, extra = new Uint8Array()] of entries) {
     const data = typeof content === 'string' ? new TextEncoder().encode(content) : content;
-    // version, flags (optional UTF-8 bit), method (stored), time, date, crc, sizes, name length, extra length
-    const common: [number, 2 | 4][] = [[10, 2], [utf8 ? 0x800 : 0, 2], [0, 2], [0, 2], [0, 2], [0, 4], [data.length, 4], [data.length, 4], [name.length, 2], [0, 2]];
-    const local = header([[0x04034b50, 4], ...common], name);
-    central.push(header([[0x02014b50, 4], [20, 2], ...common, [0, 2], [0, 2], [0, 2], [0, 4], [offset, 4]], name));
+    // version, flags (optional UTF-8 bit), method (stored), time, date, crc, sizes, name length
+    const common: [number, 2 | 4][] = [[10, 2], [utf8 ? 0x800 : 0, 2], [0, 2], [0, 2], [0, 2], [0, 4], [data.length, 4], [data.length, 4], [name.length, 2]];
+    const local = header([[0x04034b50, 4], ...common, [0, 2]], name);
+    central.push(header([[0x02014b50, 4], [20, 2], ...common, [extra.length, 2], [0, 2], [0, 2], [0, 2], [0, 4], [offset, 4]],
+      new Uint8Array([...name, ...extra])));
     chunks.push(local, data);
     offset += local.length + data.length;
   }
@@ -67,6 +70,19 @@ export function rawNameZip(entries: [name: Uint8Array, data: Uint8Array | string
   let at = 0;
   for (const c of all) { out.set(c, at); at += c.length; }
   return out.buffer;
+}
+
+/** An Info-ZIP Unicode Path extra field (0x7075) giving `path` to the entry whose raw name is `rawName`. */
+export function unicodePathField(path: string | Uint8Array, rawName: Uint8Array, crc = crc32(rawName)): Uint8Array {
+  const name = typeof path === 'string' ? new TextEncoder().encode(path) : path;
+  const field = new Uint8Array(9 + name.length);
+  const view = new DataView(field.buffer);
+  view.setUint16(0, 0x7075, true);
+  view.setUint16(2, 5 + name.length, true);
+  view.setUint8(4, 1);
+  view.setUint32(5, crc, true);
+  field.set(name, 9);
+  return field;
 }
 
 /** A 2x2, two-chain pack with one sound, plus the given keyLed files (`name -> content`). */

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { crc32 } from 'node:zlib';
 import { LAUNCHPAD_ARGB } from './colors';
 import { parseUniPack } from './parser';
 import { NO_WORMHOLE } from './types';
-import { INFO_2X2_2CHAIN, KEYSOUND_1_1_1, SILENT_WAV, packZip, parseWithLeds, rawNameZip } from './testUtils';
+import { INFO_2X2_2CHAIN, KEYSOUND_1_1_1, SILENT_WAV, packZip, parseWithLeds, rawNameZip, unicodePathField } from './testUtils';
 
 describe('parseUniPack', () => {
   test('F-05 opens a complete pack wrapped in a top folder', async () => {
@@ -242,6 +243,42 @@ describe('parseUniPack', () => {
         assert.deepEqual(pack.soundTable[0][0][0]!.map((s) => s.file), [`sounds/${name}`]);
         assert.deepEqual(new Uint8Array(pack.soundFiles.get(`sounds/${name}`)!), SILENT_WAV);
       }
+    });
+
+    const rawPath = new TextEncoder().encode('sounds/raw.wav');
+    const unicodePathPack = (sound: string, field: Uint8Array, utf8: boolean) => parseUniPack(rawNameZip([
+      [new TextEncoder().encode('info'), INFO_2X2_2CHAIN],
+      [new TextEncoder().encode('keySound'), `1 1 1 ${sound}`],
+      [rawPath, SILENT_WAV, field],
+    ], utf8));
+
+    for (const [marked, utf8] of [['without', false], ['with', true]] as const) {
+      test(`F-06 a Unicode path field names the sound of an entry ${marked} the UTF-8 mark`, async () => {
+        const pack = await unicodePathPack('소리.wav', unicodePathField('sounds/소리.wav', rawPath), utf8);
+
+        assert.deepEqual(pack.errors, []);
+        assert.deepEqual(pack.soundTable[0][0][0]?.map((s) => s.file), ['sounds/소리.wav']);
+        assert.deepEqual([...pack.soundFiles.keys()], ['sounds/소리.wav']);
+        assert.deepEqual(new Uint8Array(pack.soundFiles.get('sounds/소리.wav')!), SILENT_WAV);
+      });
+
+      test(`F-06 a Unicode path field whose name CRC does not match leaves the original name of an entry ${marked} the UTF-8 mark`, async () => {
+        const stale = unicodePathField('sounds/소리.wav', rawPath, crc32(rawPath) ^ 1);
+        const pack = await unicodePathPack('raw.wav', stale, utf8);
+        assert.deepEqual(pack.errors, []);
+        assert.deepEqual(pack.soundTable[0][0][0]?.map((s) => s.file), ['sounds/raw.wav']);
+
+        const missing = await unicodePathPack('소리.wav', stale, utf8);
+        assert.deepEqual(missing.errors, ['keySound: [1 1 1 소리.wav] sound was not found']);
+        assert.equal(missing.soundTable[0][0][0], null);
+      });
+    }
+
+    test('F-06 a Unicode path field that is not UTF-8 leaves the original name of a marked entry', async () => {
+      const broken = unicodePathField(new Uint8Array([...new TextEncoder().encode('sounds/'), 0xc7, 0xd1]), rawPath);
+      const pack = await unicodePathPack('raw.wav', broken, true);
+      assert.deepEqual(pack.errors, []);
+      assert.deepEqual(pack.soundTable[0][0][0]?.map((s) => s.file), ['sounds/raw.wav']);
     });
   });
 

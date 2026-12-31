@@ -1,9 +1,30 @@
 const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true });
 
+function isUtf8(bytes: Uint8Array): boolean {
+  try { STRICT_UTF8.decode(bytes); return true; } catch { return false; }
+}
+
+/** Whether an entry's extra fields hold a readable Info-ZIP Unicode Path (0x7075); as in JSZip, the last one counts. */
+function hasUnicodePath(extra: Uint8Array): boolean {
+  let found = false;
+  for (let at = 0; at + 4 <= extra.length;) {
+    const id = extra[at] | extra[at + 1] << 8;
+    const body = at + 4;
+    const end = body + (extra[at + 2] | extra[at + 3] << 8);
+    if (end > extra.length) break;
+    // Version 1, the CRC of the raw name, then the path.
+    if (id === 0x7075) found = end > body + 5 && extra[body] === 1 && isUtf8(extra.subarray(body + 5, end));
+    at = end;
+  }
+  return found;
+}
+
 /**
- * JSZip bypasses decodeFileName for UTF-8-marked entries. Some older archivers set that flag on
- * CP949 names too. Clear only those invalid marks in a private copy of the central directory so
- * JSZip can use our UTF-8/CP949 decoder. File data, offsets and the caller's saved bytes stay intact.
+ * JSZip takes the name of a UTF-8-marked entry as it is: it neither calls decodeFileName nor reads the
+ * entry's Unicode path. Some older archivers set that flag on CP949 names too. Clear the mark on those
+ * names and on entries with a Unicode path, in a private copy of the central directory. JSZip then uses
+ * the path when its CRC matches the raw name, and our UTF-8/CP949 decoder otherwise. File data, offsets
+ * and the caller's saved bytes stay intact.
  * Unsupported or malformed directory structures are left for JSZip to validate.
  */
 export function repairArchiveNameFlags(data: ArrayBuffer): ArrayBuffer {
@@ -38,11 +59,12 @@ export function repairArchiveNameFlags(data: ArrayBuffer): ArrayBuffer {
   while (at < directoryEnd) {
     if (at + 46 > directoryEnd || u32(at) !== 0x02014b50) return data;
     const nameEnd = at + 46 + u16(at + 28);
-    const next = nameEnd + u16(at + 30) + u16(at + 32);
+    const extraEnd = nameEnd + u16(at + 30);
+    const next = extraEnd + u16(at + 32);
     if (next > directoryEnd) return data;
-    if (u16(at + 8) & 0x800) {
-      try { STRICT_UTF8.decode(bytes.subarray(at + 46, nameEnd)); }
-      catch { flags.push(at + 8); }
+    if (u16(at + 8) & 0x800
+      && (!isUtf8(bytes.subarray(at + 46, nameEnd)) || hasUnicodePath(bytes.subarray(nameEnd, extraEnd)))) {
+      flags.push(at + 8);
     }
     at = next;
   }
