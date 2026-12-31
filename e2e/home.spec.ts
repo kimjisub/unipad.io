@@ -151,7 +151,7 @@ for (const l of locales) {
             expect(await overflow(page)).toEqual({ page: 0, clipped: [], squeezed: [] });
 
             if (!bigText && size.aboveFold) {
-              const fold = [c.googlePlay, c.appStore, c.play];
+              const fold = [c.play, c.googlePlay, c.appStore];
               const measurements = await Promise.all(fold.map(async control => {
                 const box = (await control.boundingBox())!;
                 return { text: await control.innerText(), ...box, bottom: box.y + box.height };
@@ -161,18 +161,20 @@ for (const l of locales) {
                 expect(box.y, 'starts inside the first screen').toBeGreaterThanOrEqual(0);
                 expect(box.bottom, 'above the fold').toBeLessThanOrEqual(size.height);
               }
-              // The device is unknown here, so neither store may look like the one to take.
-              const [googlePlay, appStore, play] = measurements;
-              if (cssWidth < 640) expect(appStore.width).toBeCloseTo(googlePlay.width, 0);
-              expect(appStore.height).toBeCloseTo(googlePlay.height, 0);
+              // A computer plays in the browser, so the web player is the one large button and comes first.
+              const [play, googlePlay, appStore] = measurements;
+              if (cssWidth < 640) expect(play.width).toBeCloseTo(cssWidth - 40, 0);
               // Firefox lays out in 1/60 px units and can report 56px as 55.99997.
-              expect(googlePlay.height).toBeGreaterThanOrEqual(56 - 0.01);
-              expect(play.height).toBeGreaterThanOrEqual(44 - 0.01);
+              expect(play.height).toBeGreaterThanOrEqual((cssWidth < 640 ? 56 : 64) - 0.01);
+              for (const store of [googlePlay, appStore]) {
+                expect(store.height, 'easy to press').toBeGreaterThanOrEqual(44 - 0.01);
+                expect(play.height * play.width).toBeGreaterThan(2 * store.height * store.width);
+              }
+              expect(appStore.x, 'left to right as in the source').toBeGreaterThan(googlePlay.x);
               const pads = (await c.hero.locator('canvas').boundingBox())!;
-              expect(play.bottom).toBeLessThanOrEqual(pads.y);
+              for (const box of measurements) expect(box.bottom).toBeLessThanOrEqual(pads.y);
               expect((size.height - pads.y) / pads.height, 'share of the pads on the first screen').toBeGreaterThan(0.35);
-              // A name on two lines would make its button taller than the other.
-              const nameLines = await c.hero.locator('.stores-both a span').evaluateAll(names => names.map(name => Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight))));
+              const nameLines = await c.hero.locator('.stores-web a span').evaluateAll(names => names.map(name => Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight))));
               expect(nameLines, 'every name on one line').toEqual([1, 1, 1]);
             }
 
@@ -211,7 +213,7 @@ for (const l of locales) {
       await expect(page.getByRole('heading', { level: 2, name: l.guideHeading })).toBeVisible();
     });
 
-    test('keyboard reaches Google Play, App Store, the web player and the light switch in order with a visible focus ring', async ({ page, browserName }) => {
+    test('keyboard reaches the web player, Google Play, App Store and the light switch in order with a visible focus ring', async ({ page, browserName }) => {
       // Safari moves focus to links only with Option+Tab unless the user changes a setting.
       const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
       await page.goto(l.path);
@@ -220,10 +222,10 @@ for (const l of locales) {
       await page.keyboard.press(tab);
       await expect(page.locator(':focus')).toHaveAttribute('href', '#main-content');
       for (let i = 0; i < 20; i++) {
-        if (await c.googlePlay.evaluate(el => el === document.activeElement)) break;
+        if (await c.play.evaluate(el => el === document.activeElement)) break;
         await page.keyboard.press(tab);
       }
-      for (const [index, control] of [c.googlePlay, c.appStore, c.play, c.hero.locator('[data-lights-toggle]')].entries()) {
+      for (const [index, control] of [c.play, c.googlePlay, c.appStore, c.hero.locator('[data-lights-toggle]')].entries()) {
         if (index > 0) await page.keyboard.press(tab);
         await expect(control).toBeFocused();
         const ring = await control.evaluate(el => {
@@ -518,11 +520,11 @@ test.describe('reduced motion', () => {
 test.describe('without scripts', () => {
   test.use({ javaScriptEnabled: false, locale: 'ko-KR' });
 
-  test('the title, both stores alike, the web player, the guide and lower sections are shown', async ({ page }) => {
+  test('the title, the web player, both stores, the guide and lower sections are shown', async ({ page }) => {
     await page.goto('/');
     const c = heroControls(page);
     for (const control of [c.title, c.play, c.googlePlay, c.appStore, c.guide]) await expect(control).toBeVisible();
-    expect((await shownLinks(c.hero)).map(({ link }) => link)).toEqual(['google_play', 'app_store', 'web']);
+    expect((await shownLinks(c.hero)).map(({ link }) => link)).toEqual(['web', 'google_play', 'app_store']);
     await expect(page.locator('#hero [data-lights-toggle]'), 'nothing moves, so there is nothing to stop').toHaveCount(0);
     await expect(page.locator('#cta').getByRole('link', { name: /App Store/ })).toBeVisible();
     await expect(page.locator('#faq').getByRole('heading', { level: 2 })).toBeVisible();

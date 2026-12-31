@@ -86,11 +86,16 @@ const APPLE = 'https://apps.apple.com/app/id6760479102';
 
 for (const locale of ['ko', 'en']) {
   for (const [name, Section] of Object.entries({ HeroSection, CtaSection })) {
-    test(`${locale} ${name} has the three start links for an unknown device, an Android phone and an iPhone, each in screen order`, () => {
+    test(`${locale} ${name} has the three start links for a computer, a tablet, an Android phone and an iPhone, each in screen order`, () => {
       const { stores } = messages(locale);
       const view = show(Section, locale);
       const links = (selector) => [...view.container.querySelectorAll(`${selector} a`)]
         .map((a) => [a.getAttribute('data-start-link'), a.textContent, a.getAttribute('href'), a.getAttribute('target')]);
+      assert.deepEqual(links('.stores-web'), [
+        ['web', stores.web, '/play', null],
+        ['google_play', stores.googlePlay, PLAY, '_blank'],
+        ['app_store', stores.appStore, APPLE, '_blank'],
+      ]);
       assert.deepEqual(links('.stores-both'), [
         ['google_play', stores.googlePlay, PLAY, '_blank'],
         ['app_store', stores.appStore, APPLE, '_blank'],
@@ -106,7 +111,7 @@ for (const locale of ['ko', 'en']) {
         ['web', stores.web, '/play', null],
         ['google_play', stores.googlePlay, PLAY, '_blank'],
       ]);
-      assert.equal(view.container.querySelectorAll('a').length, 9);
+      assert.equal(view.container.querySelectorAll('a').length, 12);
     });
   }
 

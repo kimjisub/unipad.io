@@ -2,10 +2,10 @@ import type { HomeStartLink } from '@/lib/analytics/homeStartClicks';
 
 export type AppStoreLink = Exclude<HomeStartLink, 'web'>;
 
-/** Carries the visitor's store to home.css, which picks the one large phone button from it. */
+/** Carries the visitor's store to home.css, which picks the large start button from it. */
 export const VISITOR_STORE_ATTRIBUTE = 'data-visitor-store';
 
-/** The store of the visitor's phone or tablet, or null when it cannot be told. */
+/** The store of the visitor's phone or tablet, or null on a computer. */
 export function visitorStore({ userAgent, maxTouchPoints }: Pick<Navigator, 'userAgent' | 'maxTouchPoints'>): AppStoreLink | null {
 	if (/Android/.test(userAgent)) return 'google_play';
 	// An iPad asks for desktop pages by default and then calls itself a Mac, but no Mac has a touch screen.

@@ -8,8 +8,8 @@ import { VISITOR_STORE_ATTRIBUTE, VISITOR_STORE_SCRIPT, visitorStore } from './v
  * Marks its element with the visitor's store. The page is prerendered once for everyone, so the server cannot
  * know it: a script at the start of the element adds the mark while the page is still being read, before the
  * buttons are drawn. React never runs scripts it adds itself, so when the page is opened by a link inside the
- * site the effect adds the mark instead, also before drawing. Without scripts there is no mark and both
- * stores are shown alike.
+ * site the effect adds the mark instead, also before drawing. Without a mark, as on a
+ * computer, the web player comes first.
  */
 export function VisitorStoreScope({ className, children }: { className?: string; children: ReactNode }) {
 	const ref = useRef<HTMLDivElement>(null);

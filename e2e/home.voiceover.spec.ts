@@ -29,9 +29,9 @@ for (const locale of ['en-US', 'ko-KR'] as const) {
 async function readHome(page: Page, context: BrowserContext, baseURL: string | undefined, browserName: string, info: TestInfo, locale: 'en-US' | 'ko-KR', voiceOver?: VoiceOverPlaywright) {
   const words = locale === 'ko-KR' ? ko : en;
   const targets = [
+    { key: 'web', name: words.stores.web },
     { key: 'google_play', name: words.stores.googlePlay },
     { key: 'app_store', name: words.stores.appStore },
-    { key: 'web', name: words.stores.webWithoutInstall },
   ];
   await context.route('**/*', route => {
     const url = new URL(route.request().url());

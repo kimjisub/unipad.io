@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Play } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { AppleLogo } from '@/components/icons/AppleLogo';
@@ -31,9 +31,31 @@ function StoreButton({ store, label, className }: { store: AppStoreLink; label: 
 	);
 }
 
+/** The web player as the one large button, with both stores as small links: computers. */
+function WebFirst() {
+	const t = useTranslations('stores');
+	return (
+		<div className="stores-web flex-wrap items-center gap-x-[24px] gap-y-[4px] max-sm:justify-center">
+			<Link href="/play" data-start-link="web" className={`${BUTTON_CLASS} w-full sm:min-h-[64px] sm:w-auto sm:pl-[30px] sm:pr-[36px] sm:text-[1.25rem]`}>
+				<Play className="h-[1.25rem] w-[1.25rem] shrink-0 fill-current" aria-hidden />
+				<span className="min-w-0 [overflow-wrap:anywhere]">{t('web')}</span>
+			</Link>
+			{(['google_play', 'app_store'] as const).map(store => {
+				const { href, Logo, name } = STORES[store];
+				return (
+					<a key={store} href={href} data-start-link={store} {...newTab} className={`${LINK_CLASS} gap-2 text-[0.9375rem]`}>
+						<Logo className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden />
+						<span className="min-w-0">{t(name)}</span>
+					</a>
+				);
+			})}
+		</div>
+	);
+}
+
 /**
- * Both stores alike, then the web player: computers, tablets, and phones whose system is unknown. On a phone the
- * two stack before the longer name would need a second line, even in a wide system font.
+ * Both stores alike, then the web player: tablets and phones on their side. The two stack before the longer
+ * name would need a second line, even in a wide system font.
  */
 function BothStores() {
 	const t = useTranslations('stores');
@@ -71,13 +93,14 @@ function OwnStore({ store }: { store: AppStoreLink }) {
 }
 
 /**
- * The three ways to start. All three arrangements are in the page and home.css shows exactly one, by the
+ * The three ways to start. Every arrangement is in the page and home.css shows exactly one, by the
  * screen and by the mark `VisitorStoreScope` leaves. The others are `display: none`, so they take no focus and
  * screen readers skip them, and in each arrangement the source order is the order on screen.
  */
 export function StoreButtons({ className = '' }: { className?: string }) {
 	return (
 		<div {...SCROLL_TOP_AVOID} className={className}>
+			<WebFirst />
 			<BothStores />
 			<OwnStore store="google_play" />
 			<OwnStore store="app_store" />
