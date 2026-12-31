@@ -30,6 +30,8 @@ export {
   setSetting,
   getSetting,
   getSettings,
+  readPackFolders,
+  updatePackFolders,
 } from './storage';
 export type { StoredUniPack, StoredTheme, StoredAutoPlay } from './storage';
 export { packCover, decodeCover } from './packCover';

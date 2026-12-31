@@ -17,105 +17,50 @@
     "play": "Play"
   },
   "hero": {
-    "badge": "Free & Open Source",
-    "headline1": "Your Launchpad,",
-    "headline2": "anywhere.",
+    "headline1": "Play the songs you love",
+    "headline2": "with your fingertips",
+    "description": "Pick a song and follow the lights.",
     "tagline": "Play Rhythm, UniPad",
-    "description": "Phone, tablet, or browser — play like a Launchpad anywhere. Follow LED guides, create with UniPacks, and share with the world.",
-    "playOnWeb": "Play on Web",
-    "guide": "New here? Read the getting-started guide",
-    "tryPads": "Tap the pads",
-    "phone": {
-      "headline1": "Your rhythm.",
-      "headline2": "Your Launchpad.",
-      "description": "Choose a pack. Tap the pads. Play.",
-      "preview": "Light preview · no sound",
-      "play": "Open web player",
-      "next": "No app needed · choose a pack next",
-      "install": "Prefer the app?",
-      "guide": "New here? Get started"
-    }
+    "metaDescription": "Pick a song and follow the lights. Play for free on Android, iPhone, iPad and the web. 9.2M+ downloads.",
+    "screenAlt": "The UniPad playing screen. Orange light spreads across a grid of 8 by 8 pads."
   },
   "stores": {
-    "android": "Android",
-    "ios": "iPhone · iPad",
     "googlePlay": "Google Play",
-    "appStore": "App Store"
+    "appStore": "App Store",
+    "getOnGooglePlay": "Get it on Google Play",
+    "getOnAppStore": "Get it on the App Store",
+    "web": "Play on the web",
+    "webWithoutInstall": "Play on the web, no install"
   },
-  "stats": {
-    "eyebrow": "UniPad in numbers",
-    "title": "Trusted by Millions",
-    "achievement": "#1 Music Game on Google Play",
-    "downloads": "Total Downloads",
-    "downloadsValue": "9.2M+",
-    "downloadsDesc": "Across Android and Web",
-    "reviews": "Google Play Reviews",
-    "reviewsValue": "100K+",
-    "reviewsDesc": "From players worldwide",
-    "since": "Since",
-    "sinceValue": "2016",
-    "sinceDesc": "10+ years of development",
-    "openSource": "Open Source",
-    "openSourceValue": "100%",
-    "openSourceDesc": "Completely free, no ads or payments",
-    "featuredOn": "Featured on"
+  "lights": {
+    "pause": "Pause the pad lights",
+    "play": "Play the pad lights"
   },
-  "features": {
-    "eyebrow": "Features",
-    "title": "Everything You Need",
-    "learnMore": "Learn more",
-    "tryIt": "Try it",
-    "practice": {
-      "title": "Efficient Practice",
-      "tags": "LED Guide · Auto-Play · Recording"
-    },
-    "unipack": {
-      "title": "UniPack System",
-      "tags": "Sounds · LEDs · Sharing"
-    },
-    "integration": {
-      "title": "Powerful Integration",
-      "tags": "USB · MIDI · Launchpad"
-    },
-    "theme": {
-      "title": "Custom Skins",
-      "tags": "Pads · Background · Chain"
-    },
-    "connectGuide": "Connection guide",
-    "applyGuide": "How to apply"
+  "choose": {
+    "title": "Pick a pack and play",
+    "description": "Get packs for free from the store, or open a file you already have.",
+    "screenAlt": "The UniPad pack list. Downloaded packs are listed on the left; the chosen pack’s details and play button are on the right."
   },
-  "howItWorks": {
-    "eyebrow": "Get started",
-    "title": "Get Playing in Seconds",
-    "step1": {
-      "title": "Choose a UniPack"
-    },
-    "step2": {
-      "title": "Hit the Pads"
-    },
-    "step3": {
-      "title": "Master & Share"
-    },
-    "startNow": "Start Now",
-    "readGuide": "Read the full guide"
+  "practice": {
+    "title": "New to a song? Just follow along",
+    "description": "The screen shows you which pad to press next. You can also listen first with auto-play.",
+    "guide": "Your first song, step by step",
+    "screenAlt": "The UniPad practice screen. Green frames mark the four pads to press next."
   },
-  "community": {
-    "eyebrow": "Community",
-    "title": "Join the Community",
-    "discord": "Chat on Discord",
-    "discordDesc": "Questions, feedback, share UniPacks",
-    "facebook": "Facebook Page",
-    "facebookDesc": "News and updates",
-    "youtube": "YouTube",
-    "youtubeDesc": "Watch performances and tutorials",
-    "github": "GitHub",
-    "githubDesc": "Contribute to open source"
+  "make": {
+    "title": "Make your own",
+    "description": "Put in your own sounds and lights to build a pack.",
+    "packGuide": "How to make a pack",
+    "skinGuide": "Change the skin",
+    "connectGuide": "Connect a pad controller",
+    "share": {
+      "title": "Share with others",
+      "description": "Share the packs you make in the community, and ask when you get stuck."
+    }
   },
   "faq": {
-    "eyebrow": "FAQ",
     "title": "Frequently Asked Questions",
-    "moreQuestions": "Still have questions?",
-    "askOnDiscord": "Ask on Discord",
+    "fullGuide": "Read the full user guide",
     "items": {
       "0": {
         "q": "Is UniPad really free?",
@@ -126,7 +71,7 @@
         "a": "A UniPack is a ZIP file containing sounds, LED sequences, and auto-play data. It's UniPad's standard format for sharing musical projects."
       },
       "2": {
-        "q": "Can I use a real Launchpad?",
+        "q": "Can I connect a physical pad controller?",
         "a": "UniPad has Launchpad model settings on Android, iPhone/iPad and the web; in a browser, a secure connection (HTTPS), Web MIDI support and your permission are required. Physical Launchpad connections with UniPad have not yet been verified, so we cannot confirm which phone, cable and Launchpad combinations work."
       },
       "3": {
@@ -149,13 +94,10 @@
         "q": "Where can I get UniPad?",
         "a": "Get the Android app on Google Play (Android 7.0 or later), or the iPhone and iPad app on the App Store (iOS or iPadOS 17 or later). You can also play in your browser at https://unipad.io/play without installing the app."
       }
-    },
-    "fullGuide": "Read the full user guide"
+    }
   },
   "cta": {
-    "title": "Get Started Now",
-    "playNow": "Play on Web",
-    "free": "100% Free"
+    "title": "Try the pads now"
   },
   "docs": {
     "title": "Documentation",
@@ -305,6 +247,50 @@
       "discord": "Discord",
       "github": "GitHub",
       "website": "Website"
+    },
+    "folders": {
+      "packs": "Packs",
+      "all": "All packs",
+      "unfiled": "Unfiled",
+      "folders": "Folders",
+      "overview": "Folders",
+      "create": "Create folder",
+      "createAction": "Create",
+      "folderName": "Folder name",
+      "rename": "Rename folder",
+      "save": "Save",
+      "nameTaken": "This name is taken. Choose another name.",
+      "folderMenu": "Folder menu",
+      "packMenu": "Pack menu",
+      "deleteOnly": "Delete folder only",
+      "deletePack": "Delete pack",
+      "folderCount": "{count, plural, one {# pack} other {# packs}}",
+      "packCount": "{count, plural, one {# pack} other {# packs}}",
+      "packsKept": "Your packs are kept",
+      "empty": "No packs yet",
+      "choosePacks": "Choose packs",
+      "selectPacks": "Select packs",
+      "selectedCount": "{count} selected",
+      "selectedPacks": "{count, plural, one {# selected pack} other {# selected packs}}",
+      "moveTo": "Move to folder",
+      "move": "Move",
+      "currentFolder": "Current folder",
+      "moved": "Moved {count, plural, one {# pack} other {# packs}} to {name}",
+      "deleted": "Folder deleted{count, plural, =0 {} one { · # pack kept in Unfiled} other { · # packs kept in Unfiled}}",
+      "undo": "Undo",
+      "dismiss": "Dismiss",
+      "restored": "Restored {restored, plural, one {# pack} other {# packs}}",
+      "restoredSome": "Restored {restored, plural, one {# pack} other {# packs}} · {kept, plural, one {# moved pack kept in its current folder} other {# moved packs kept in their current folders}}",
+      "writeFailed": "Couldn't save folder changes",
+      "writeFailedDetail": "Your packs and current organization are unchanged.",
+      "readFailed": "Can't read folder organization",
+      "readFailedDetail": "You can still open packs from All packs.",
+      "showAll": "Show all packs",
+      "retryRead": "Retry folder organization",
+      "tryAgain": "Try again",
+      "changed": "The list has changed",
+      "changedDetail": "Choose the packs and folder again.",
+      "selectAgain": "Select again"
     },
     "store": {
       "connectionFailed": "Can't reach the store",

@@ -56,6 +56,7 @@ const untitled = { Untitled: { title: '', fileName: 'INF-008' }, Older: { title:
 const pack = id => ({ ...(id === 'B' ? { autoPlay: savedAutoPlay } : {}), id, title: id, ...untitled[id], zipData: id, info: { title: typeof id === 'string' ? id : 'Imported', buttonX: 8, buttonY: 8, chain: 1 }, soundCount: 1 });
 stub('../../lib/unipack/index.ts', {
   listUniPacks: () => step('list', () => [...library.values()]), listThemes: async () => [],
+  readPackFolders: async () => ({ version: 1, revision: 0, folders: [], members: {} }),
   getUniPack: id => step('read', () => pack(id)),
   updateUniPackLastOpened: () => step('recent', noop),
   getTheme: () => step('themeRead', () => ({ zipData: 'saved-theme' })),

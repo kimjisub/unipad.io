@@ -225,8 +225,9 @@ test('store keeps keyboard selection, honors a preferred item and recovers when 
 test('Delete opens confirmation without deleting the selected saved pack', async () => {
   const deleted = [];
   const pack = { id: 'ci', title: 'CI pack', producerName: 'CI', buttonX: 8, buttonY: 8, chain: 1, addedAt: 0 };
+  const folders = { status: 'ready', view: 'all', record: { version: 1, revision: 0, folders: [], members: {} }, setView: noop };
   const view = render(wrapped(MainScreen, {
-    savedPacks: [pack], savedThemes: [], lastPlayedPackId: pack.id,
+    folders, onFolderNotice: noop, onRefreshPacks: noop, savedPacks: [pack], savedThemes: [], lastPlayedPackId: pack.id,
     onPlay: noop, onOpenStore: noop, onImport: noop, onImportTheme: noop,
     onDeletePack: (id) => deleted.push(id), onDeleteTheme: noop, onApplyTheme: noop,
     onClearTheme: noop, onToggleBookmark: noop, settings: { launchpadOpen: false },

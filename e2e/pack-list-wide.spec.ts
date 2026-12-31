@@ -57,11 +57,11 @@ test('clicking the board plays the selected pack', async ({ page }) => {
 test('Tab goes through the pack column, then the details, as they are drawn', async ({ page }) => {
   await page.getByRole('button', { name: 'Sort descending', exact: true }).focus();
   const names = [];
-  for (let step = 0; step < 7; step++) {
+  for (let step = 0; step < 8; step++) {
     await page.keyboard.press('Tab');
     names.push(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent));
   }
   expect(names).toEqual([
-    expect.stringContaining('Scared_To_Be_Lonely'), '+ Import', 'Settings', 'Play', 'Add bookmark', 'Search on YouTube', 'Delete UniPack',
+    expect.stringContaining('Scared_To_Be_Lonely'), '+ Import', 'Settings', 'Pack menu', 'Play', 'Add bookmark', 'Search on YouTube', 'Delete UniPack',
   ]);
 });

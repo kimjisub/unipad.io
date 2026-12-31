@@ -35,6 +35,7 @@ let storage;
 let writes;
 stub('../../lib/unipack/index.ts', {
   listUniPacks: async () => [], listThemes: async () => [],
+  readPackFolders: async () => ({ version: 1, revision: 0, folders: [], members: {} }),
   getSetting: async key => storage.get(key) ?? null,
   setSetting: async (key, value) => { writes.push([key, value]); storage.set(key, value); },
 });

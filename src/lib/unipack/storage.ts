@@ -1,5 +1,7 @@
 import type { AutoPlayElement } from './types';
 import { releaseArrayBuffer } from './bufferLifetime';
+import { parsePackFolders, type PackFolders } from './packFolders';
+import { createUuid } from './uuid';
 
 const DB_NAME = 'unipad';
 const DB_VERSION = 3;
@@ -18,6 +20,11 @@ interface ChunkedArchive {
 }
 const STORE_THEMES = 'themes';
 const STORE_SETTINGS = 'settings';
+/**
+ * The pack folders live in one settings record rather than a store of their own: a new store needs a
+ * higher DB_VERSION, and an earlier release put back online could then no longer open anyone's packs.
+ */
+const PACK_FOLDERS_KEY = 'packFolders';
 
 export interface StoredUniPack {
   id: string;
@@ -232,7 +239,7 @@ export interface UniPackInfo {
 function createUniPackRecord(zipData: ArrayBuffer, info: UniPackInfo): StoredUniPack {
   const now = Date.now();
   return {
-    id: `${info.title}_${now}`,
+    id: createUuid(),
     storeCode: info.storeCode,
     title: info.title,
     ...(info.fileName ? { fileName: info.fileName } : {}),
@@ -265,7 +272,7 @@ function writeArchive(
   };
   transaction.objectStore(STORE_UNIPACKS).put(archive);
   const chunks = transaction.objectStore(STORE_PACK_CHUNKS);
-  // The timestamp-based id may be reused; a smaller replacement must not leave old tail chunks.
+  // Chunks left under this id by anything else must not become this archive's tail.
   chunks.delete(IDBKeyRange.bound([id, 0], [id, Infinity]));
   let index = 0;
   const next = () => {
@@ -280,6 +287,33 @@ function writeArchive(
   next();
 }
 
+/**
+ * Saves a new pack under an id no saved pack has, so it never takes over what belongs to another
+ * install, then calls `saved` in the same transaction.
+ */
+async function saveNewPack(record: StoredUniPack, saved: (transaction: IDBTransaction) => void = () => {}): Promise<string> {
+  await commit(PACK_STORES, (transaction, fail) => {
+    const metadata = transaction.objectStore(STORE_PACK_METADATA);
+    const write = () => {
+      const taken = metadata.getKey(record.id);
+      taken.onsuccess = () => {
+        try {
+          if (taken.result !== undefined) {
+            record.id = createUuid();
+            write();
+            return;
+          }
+          writeArchive(transaction, fail, record.id, record.zipData);
+          metadata.put(packMetadata(record));
+          saved(transaction);
+        } catch (error) { fail(error); }
+      };
+    };
+    write();
+  });
+  return record.id;
+}
+
 function deleteArchive(transaction: IDBTransaction, id: string): void {
   transaction.objectStore(STORE_UNIPACKS).delete(id);
   transaction.objectStore(STORE_PACK_METADATA).delete(id);
@@ -287,12 +321,7 @@ function deleteArchive(transaction: IDBTransaction, id: string): void {
 }
 
 export async function saveUniPack(zipData: ArrayBuffer, info: UniPackInfo): Promise<string> {
-  const record = createUniPackRecord(zipData, info);
-  await commit(PACK_STORES, (transaction, fail) => {
-    writeArchive(transaction, fail, record.id, zipData);
-    transaction.objectStore(STORE_PACK_METADATA).put(packMetadata(record));
-  });
-  return record.id;
+  return saveNewPack(createUniPackRecord(zipData, info));
 }
 
 /**
@@ -309,15 +338,9 @@ export async function saveStoreUniPack(
   const previousIds = (await listUniPacks())
     .filter((pack) => pack.storeCode === info.storeCode)
     .map((pack) => pack.id);
-  const record = createUniPackRecord(zipData, info);
-  await commit(PACK_STORES, (transaction, fail) => {
-    writeArchive(transaction, fail, record.id, zipData);
-    transaction.objectStore(STORE_PACK_METADATA).put(packMetadata(record));
-    for (const id of previousIds) {
-      if (id !== record.id) deleteArchive(transaction, id);
-    }
+  return saveNewPack(createUniPackRecord(zipData, info), (transaction) => {
+    for (const id of previousIds) deleteArchive(transaction, id);
   });
-  return record.id;
 }
 
 /**
@@ -439,6 +462,39 @@ export async function toggleUniPackBookmark(id: string): Promise<boolean> {
     bookmark: !(record.bookmark ?? false),
   }));
   return updated?.bookmark ?? false;
+}
+
+// Pack folder operations
+
+/** Rejects when the record cannot be read; it is never replaced by an empty one. */
+export async function readPackFolders(): Promise<PackFolders> {
+  const saved = await tx(STORE_SETTINGS, 'readonly', (store) => store.get(PACK_FOLDERS_KEY));
+  return parsePackFolders((saved as { value: unknown } | undefined)?.value);
+}
+
+/**
+ * Commits one change to the pack folders. `change` gets the record and the saved packs as they are
+ * inside the write's own transaction, so a choice made from an older list can be refused; when it
+ * throws or the write fails, the saved record stays as it was.
+ */
+export async function updatePackFolders(
+  change: (record: PackFolders, packIds: ReadonlySet<string>) => PackFolders,
+): Promise<PackFolders> {
+  let updated: PackFolders | undefined;
+  await commit([STORE_SETTINGS, STORE_PACK_METADATA], (transaction, fail) => {
+    const settings = transaction.objectStore(STORE_SETTINGS);
+    const saved = settings.get(PACK_FOLDERS_KEY);
+    const packIds = transaction.objectStore(STORE_PACK_METADATA).getAllKeys();
+    // Requests answer in order, so the record is already read here.
+    packIds.onsuccess = () => {
+      try {
+        const record = parsePackFolders((saved.result as { value: unknown } | undefined)?.value);
+        updated = change(record, new Set(packIds.result as string[]));
+        if (updated !== record) settings.put({ key: PACK_FOLDERS_KEY, value: updated });
+      } catch (error) { fail(error); }
+    };
+  });
+  return updated!;
 }
 
 // Theme operations

@@ -1,13 +1,12 @@
 import type { Metadata } from 'next';
 import { setRequestLocale, getTranslations } from 'next-intl/server';
 
-import { CommunitySection } from '@/components/introduce/CommunitySection';
 import { CtaSection } from '@/components/introduce/CtaSection';
 import { FaqSection } from '@/components/introduce/FaqSection';
-import { FeaturesSection } from '@/components/introduce/FeaturesSection';
 import { HeroSection } from '@/components/introduce/HeroSection';
-import { HowItWorksSection } from '@/components/introduce/HowItWorksSection';
-import { StatsSection } from '@/components/introduce/StatsSection';
+import { MakeSection } from '@/components/introduce/MakeSection';
+import { ChooseSection, PracticeSection } from '@/components/introduce/ScreenSections';
+import { VisitorStoreScope } from '@/components/introduce/VisitorStoreScope';
 import { pageMetadata } from '@/lib/seo';
 
 export async function generateMetadata({
@@ -18,7 +17,7 @@ export async function generateMetadata({
   const { locale } = await params;
   const t = await getTranslations({ locale, namespace: 'hero' });
   const title = `UniPad — ${t('tagline')}`;
-  const description = t('description');
+  const description = t('metaDescription');
 
   return {
     title,
@@ -72,7 +71,7 @@ export default async function Home({
         ratingValue: '4.0',
         ratingCount: '100000',
       },
-      description: tHero('description'),
+      description: tHero('metaDescription'),
     },
     {
       '@context': 'https://schema.org',
@@ -82,18 +81,17 @@ export default async function Home({
   ];
 
   return (
-    <div className="flex flex-col min-h-screen">
+    <VisitorStoreScope className="flex min-h-screen flex-col">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
       <HeroSection />
-      <StatsSection />
-      <FeaturesSection />
-      <HowItWorksSection />
-      <CommunitySection />
+      <ChooseSection />
+      <PracticeSection />
+      <MakeSection />
       <FaqSection />
       <CtaSection />
-    </div>
+    </VisitorStoreScope>
   );
 }

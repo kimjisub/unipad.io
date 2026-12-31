@@ -1,5 +1,6 @@
 import type { Config } from 'tailwindcss'
 import typography from '@tailwindcss/typography'
+import plugin from 'tailwindcss/plugin'
 
 // Opacity modifiers (e.g. `bg-card/50`) read each theme colour's channels (`--card-rgb` beside the
 // hex `--card` in globals.css), not color-mix(), which browsers before Chrome 111, Safari 16.2 and
@@ -127,6 +128,10 @@ const config: Config = {
       },
     },
   },
-  plugins: [typography],
+  plugins: [
+    typography,
+    // For text whose size depends on how long it is in each language.
+    plugin(({ addVariant }) => addVariant('lang-en', '&:lang(en)')),
+  ],
 }
 export default config

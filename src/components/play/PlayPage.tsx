@@ -20,6 +20,7 @@ import { PackErrorDialog } from './PackErrorDialog';
 import { ProblemMark } from './ProblemDialog';
 import { SoundLoadNotice } from './SoundLoadNotice';
 import { AudioStartNotice } from './AudioStartNotice';
+import { usePackFolders } from './usePackFolders';
 import { playMenuTitle } from './packTitle';
 import { PlayToast, type PlayToastAction, type PlayToastNotice } from './PlayToast';
 import { markPlayStarted, PLAY_OPEN_FAILED_ID, PLAY_OPEN_RETRY_ATTRIBUTE, PLAY_OPENING_ID } from './playOpenWatchdog';
@@ -327,7 +328,7 @@ export function PlayPage() {
     }
   }, []);
 
-  const showToast = useCallback((message: string, action?: PlayToastAction) => {
+  const showToast = useCallback((message: string, action?: PlayToastAction, durationMs = toastDurationMs(message, Boolean(action))) => {
     setToast({ message, action });
     toastMessageRef.current = message;
     undoToastShownRef.current = Boolean(action);
@@ -339,8 +340,34 @@ export function PlayPage() {
       toastMessageRef.current = null;
       undoToastShownRef.current = false;
       toastTimerRef.current = null;
-    }, toastDurationMs(message, Boolean(action)));
+    }, durationMs);
   }, []);
+
+  /** An offer to undo a folder change ends with the list it was made in. */
+  const dropUndoToast = useCallback(() => {
+    if (undoToastShownRef.current) hideToast();
+  }, [hideToast]);
+  // A page kept by the browser for its Back button must not bring an old offer back.
+  useEffect(() => {
+    window.addEventListener('pagehide', dropUndoToast);
+    return () => window.removeEventListener('pagehide', dropUndoToast);
+  }, [dropUndoToast]);
+  const folders = usePackFolders({ onLeaveView: dropUndoToast });
+  const showNewPack = folders.showNewPack;
+  const showFolderNotice = useCallback((message: string, action?: PlayToastAction, durationMs = toastDurationMs(message, Boolean(action))) => {
+    const deadline = Date.now() + durationMs;
+    let pressed = false;
+    showToast(message, action && {
+      label: action.label,
+      onPress: () => {
+        // Timers stop while a computer sleeps, so the notice can outlive its time.
+        if (pressed || Date.now() > deadline) { hideToast(); return; }
+        pressed = true;
+        hideToast();
+        action.onPress();
+      },
+    }, durationMs);
+  }, [showToast, hideToast]);
 
   /** Take down a notice that no longer holds, unless another one has replaced it already. */
   const dismissToast = useCallback(
@@ -502,6 +529,7 @@ export function PlayPage() {
       const isCurrent = fileImportRequestRef.current === request && revision === packOpenRevisionRef.current
         ? beginPackOpen() : () => false;
       if (isCurrent()) setRetryPackId(null);
+      dropUndoToast();
       // Not a tap here: the import button's own tap already prepared the audio, and a dropped file has none.
       await prepareAudio(false);
       let buffer: ArrayBuffer;
@@ -547,6 +575,7 @@ export function PlayPage() {
         });
         // A retry reopens the imported pack from the library.
         if (isCurrent()) setRetryPackId(id);
+        showNewPack();
         await refreshLists();
         if (!isCurrent() || opened !== true) return;
         currentPackIdRef.current = id;
@@ -557,7 +586,7 @@ export function PlayPage() {
         /* storage error */
       }
     },
-    [beginPackOpen, loadUniPack, prepareAudio, refreshLists, syncPackUrl, rememberPack, applyLastTheme, checkImportArchive, showToast, tToast],
+    [beginPackOpen, loadUniPack, prepareAudio, refreshLists, syncPackUrl, rememberPack, applyLastTheme, checkImportArchive, showToast, tToast, showNewPack, dropUndoToast],
   );
 
   const handleImportThemeFile = useCallback(
@@ -991,6 +1020,7 @@ export function PlayPage() {
 
   const handleOpenStore = useCallback(() => {
     storeVisitedRef.current = true;
+    dropUndoToast();
     setStoreOpen(true);
     setStoreLoading(true);
     setStoreError(null);
@@ -999,7 +1029,7 @@ export function PlayPage() {
     setSetting('prevStoreCount', String(storeCount)).catch(() => {});
     trackStoreEvent('store_open', { store_count: storeCount });
     loadStoreItems();
-  }, [loadStoreItems, storeCount, trackStoreEvent]);
+  }, [dropUndoToast, loadStoreItems, storeCount, trackStoreEvent]);
 
   useEffect(() => {
     if (!storeOpen) {
@@ -1094,6 +1124,7 @@ export function PlayPage() {
         storeCode: item.code,
       }));
       reportSaved();
+      showNewPack();
 
       const lists = await refreshLists();
       await loadStoreItems();
@@ -1128,7 +1159,7 @@ export function PlayPage() {
       setStoreDownloadCancellable(false);
       setDownloadingStoreCode(null);
     }
-  }, [downloadingStoreCode, loadStoreItems, refreshLists, showToast, tToast, trackStoreEvent]);
+  }, [downloadingStoreCode, loadStoreItems, refreshLists, showNewPack, showToast, tToast, trackStoreEvent]);
 
   /**
    * Carry out an install the person approved from a shared link.
@@ -1465,13 +1496,19 @@ export function PlayPage() {
         onDrop={handleDrop}
       >
         <MainScreen
+          folders={folders}
+          onFolderNotice={showFolderNotice}
+          onRefreshPacks={refreshLists}
           savedPacks={savedPacks}
           savedThemes={savedThemes}
           activeThemeId={activeThemeId}
           lastPlayedPackId={lastPlayedPackId}
           keyboardDisabled={storeOpen || dialogOpen}
           shortcutHintsHidden={shortcutHintsHidden}
-          onPlay={(id) => handlePlay(id, true)}
+          onPlay={(id) => {
+            dropUndoToast();
+            return handlePlay(id, true);
+          }}
           onOpenStore={() => {
             // Only Get a pack on the empty screen starts the guide; the list's Store is a plain visit.
             setFirstRun(false);
