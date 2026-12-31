@@ -89,18 +89,21 @@ export const notice = (page: Page) => page.locator('[data-audio-start-notice]');
 
 /**
  * Stops the page clock and returns the time it stopped at. The page time is read before the command
- * is sent and keeps running until it lands, so the first command aims a second ahead. A command that
- * lands later than that has still stopped the clock: Playwright stops it first and only then refuses
- * to move it back. The clock is then pinned with a second command at the time it shows, which no
- * longer moves and so cannot be in the past; that also replaces the refused time Playwright keeps for
- * a document opened later.
+ * is sent and keeps running until it lands, so the command aims a second ahead. A command that lands
+ * later than that has still stopped the clock: Playwright stops it first and only then refuses to move
+ * it back. A second command then moves the stopped clock on, which also replaces the refused time
+ * Playwright keeps for a document opened later. It aims a second ahead of the page too: every frame has
+ * its own clock and the command reaches them one after another, so a frame such as the one Firebase
+ * polls through stops some milliseconds after the page, and one frame past the target refuses the
+ * command for all.
  */
 export async function freezeClock(page: Page): Promise<number> {
+  const aSecondAhead = async () => await page.evaluate(() => Date.now()) + 1000;
   try {
-    await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
+    await page.clock.pauseAt(await aSecondAhead());
   } catch (error) {
     if (!(error instanceof Error && error.message.includes('Cannot fast-forward to the past'))) throw error;
-    await page.clock.pauseAt(await page.evaluate(() => Date.now()));
+    await page.clock.pauseAt(await aSecondAhead());
   }
   return page.evaluate(() => Date.now());
 }

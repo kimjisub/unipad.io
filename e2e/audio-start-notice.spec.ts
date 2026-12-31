@@ -661,7 +661,9 @@ test.describe('audio start notice', () => {
   }
 
   // On a busy Mac the pause command once landed 3.8 s after the page time it aimed past was read.
-  test('the page clock still stops when its pause command lands after the time it aimed at', async ({ page }, info) => {
+  // Every frame has its own clock and stops when the command reaches it. With twenty of them, some nearly
+  // always stop later than the page does, as Firebase's one polling frame does now and then.
+  for (const frames of [0, 20]) test(`the page clock still stops when its pause command lands after the time it aimed at${frames ? ` and ${frames} frames stop after the page` : ''}`, async ({ page }, info) => {
     const pauseAt = page.clock.pauseAt.bind(page.clock);
     const commands: { target: number; pageTimeBeforeSend: number; refused: boolean }[] = [];
     page.clock.pauseAt = async time => {
@@ -674,7 +676,11 @@ test.describe('audio start notice', () => {
       commands.push(command);
       await pauseAt(time).catch((error: unknown) => { command.refused = true; throw error; });
     };
-    const stoppedAt = await openWithStoppedOutput(page, 'hold');
+    const stoppedAt = await openWithStoppedOutput(page, 'hold', async () => {
+      await page.evaluate(count => {
+        for (let i = 0; i < count; i++) document.body.append(document.createElement('iframe'));
+      }, frames);
+    });
     const stopped = await page.evaluate(() => ({ date: Date.now(), ticks: performance.now() }));
     await new Promise(resolve => setTimeout(resolve, 200));
     const stillStopped = await page.evaluate(() => ({ date: Date.now(), ticks: performance.now() }));
@@ -683,7 +689,7 @@ test.describe('audio start notice', () => {
     await info.attach('late-pause-command', { body: JSON.stringify({ commands, stoppedAt, stopped, stillStopped, advanced }, null, 2), contentType: 'application/json' });
     expect(commands[0].pageTimeBeforeSend, 'the first command was sent after the time it aimed at').toBeGreaterThan(commands[0].target);
     expect(commands.map(command => command.refused), 'only the late command is refused').toEqual([true, false]);
-    expect(commands[1].target, 'the second command aims at the stopped time').toBe(stoppedAt);
+    expect(commands[1].target, 'the second command stops the clock at the time it aims at').toBe(stoppedAt);
     expect(stopped.date).toBe(stoppedAt);
     expect(stillStopped, 'the clock stays stopped').toEqual(stopped);
     expect(advanced.date - stopped.date).toBe(50);
