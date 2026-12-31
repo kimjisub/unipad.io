@@ -116,6 +116,27 @@
   to { opacity: 1; }
 }
 
+/* The saved pack list. Below 768px it shares the height with the selected pack's details. Where that
+   leaves none to spare (a short screen, or large text: rem follows it), its header gives up its own
+   row and only the button to the folders stays, beside the search box, which keeps its width. */
+.library-screen {
+  container: library / size;
+}
+.library-tight {
+  display: none;
+}
+@container library (max-width: 767px) and (max-height: 34rem) {
+  .library-roomy {
+    display: none;
+  }
+  .library-tight {
+    display: block;
+  }
+  .library-search {
+    flex-basis: calc(11.25rem + 48px);
+  }
+}
+
 /* Player audio start indicator: a bar with no end, since starting the output has no measurable progress */
 @keyframes audio-start-sweep {
   from { transform: translateX(-50%); }

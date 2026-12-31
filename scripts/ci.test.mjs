@@ -64,7 +64,8 @@ test('Linux runs playback, offline, sound, multi-touch and layout tests in Chrom
     ...playbackFiles.filter(file => file !== 'play.spec.ts').map(file => `e2e/${file}`),
     'e2e/notice-placement.spec.ts',
     'e2e/viewport-units.spec.ts',
-  ], 'Browser playback tests must run all eleven spec files in order');
+    'e2e/pack-folders.spec.ts',
+  ], 'Browser playback tests must run all twelve spec files in order');
   const description = readme.match(/\*\*Browser playback tests\*\* job\b([\s\S]*?)\bin Chromium;/);
   assert.ok(description, 'README must describe the Browser playback tests job');
   const documentedFiles = [...description[1].matchAll(/`(e2e\/[^`]+\.spec\.ts)`/g)].map(match => match[1]);

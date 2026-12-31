@@ -29,6 +29,8 @@ export {
   setSetting,
   getSetting,
   getSettings,
+  readPackFolders,
+  updatePackFolders,
 } from './storage';
 export type { StoredUniPack, StoredTheme, StoredAutoPlay } from './storage';
 export { packDisplayTitle, packNameFromFileName } from './packTitle';

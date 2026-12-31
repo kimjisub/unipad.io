@@ -105,7 +105,8 @@ test.describe('focused details on a short landscape screen', () => {
     await play.focus();
     // WebKit includes links in keyboard navigation with Alt+Tab on macOS.
     const tabKey = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
-    for (let tab = 0; tab < 3; tab++) await page.keyboard.press(tabKey);
+    // Past Delete, the pack menu and the bookmark.
+    for (let tab = 0; tab < 4; tab++) await page.keyboard.press(tabKey);
     await expect(link).toBeFocused();
     expect(await reachable(link)).toEqual({ inside: true, pressable: true });
     await testInfo.attach('tabbed-link', { body: await page.screenshot(), contentType: 'image/png' });

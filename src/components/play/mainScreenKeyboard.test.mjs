@@ -99,7 +99,7 @@ for (const closeLowerFirst of [false, true]) test(`only the newest confirmation 
       assert.deepEqual(calls, ['install', 'cancel install', 'cancel delete']);
     }
     view.unmount();
-    assert.equal(document.activeElement, closeLowerFirst ? document.body : opener);
+    assert.equal(document.activeElement, opener);
   } finally {
     opener.remove();
   }
@@ -194,6 +194,35 @@ for (const expireWhileWaiting of [false, true]) for (const helpFirst of [true, f
     cleanup();
     // Restore the fixture even when closing fails, without masking its error.
     window.history.replaceState(historyBefore, '');
+    opener.remove();
+  }
+});
+
+test('a dialog that takes the place of another, or closes together with the one it covered, returns focus to the first opener', () => {
+  const opener = document.createElement('button');
+  document.body.append(opener);
+  opener.focus();
+  const screen = (...names) => React.createElement(React.StrictMode, null,
+    React.createElement(NextIntlClientProvider, { locale: 'en', messages }, names.map(name => (
+      React.createElement(ConfirmDialog, { key: name, message: name, label: name, onConfirm() {}, onCancel() {} })))));
+  try {
+    const view = render(screen('menu'));
+    view.rerender(screen('move'));
+    assert.ok(view.getByRole('alertdialog', { name: 'move' }).contains(document.activeElement));
+    view.rerender(screen('move', 'failure'));
+    assert.ok(view.getByRole('alertdialog', { name: 'failure' }).contains(document.activeElement));
+    view.rerender(screen());
+    assert.equal(document.activeElement, opener);
+    // The next dialog starts afresh, from wherever focus is by then.
+    const other = document.createElement('button');
+    opener.after(other);
+    other.focus();
+    view.rerender(screen('menu'));
+    view.rerender(screen());
+    assert.equal(document.activeElement, other);
+    other.remove();
+  } finally {
+    cleanup();
     opener.remove();
   }
 });

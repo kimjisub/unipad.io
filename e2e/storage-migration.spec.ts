@@ -1,8 +1,8 @@
-import ts from 'typescript';
 import { mkdir, readFile, unlink } from 'node:fs/promises';
 import { test, expect, expectPads } from './browser';
 import type { Page } from '@playwright/test';
 import { storedPackRecords } from './saved-packs';
+import { openStorageModule } from './storage-module';
 import { seedDatabase } from './storage-seed';
 import { checkArchiveRollback, StorageRollbackError } from './storage-rollback';
 import { withFirefoxLogs, logOffsets, attachLogsSince } from './firefox-logs';
@@ -116,20 +116,6 @@ test('listing and bookmarking saved packs never access archive records', async (
   await info.attach('metadata-only-list', { body: await page.screenshot(), contentType: 'image/png' });
 });
 
-
-/** Runs the production storage module against each browser's real IndexedDB. */
-const moduleText = async (path: string) => ts.transpileModule(await readFile(path, 'utf8'),
-  { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
-
-async function openStorageModule(page: Page) {
-  const storage = await moduleText('src/lib/unipack/storage.ts');
-  // Storage's own runtime import, served beside it under the specifier it uses.
-  const bufferLifetime = await moduleText('src/lib/unipack/bufferLifetime.ts');
-  await page.route('**/storage-module.mjs', route => route.fulfill({ contentType: 'text/javascript', body: storage }));
-  await page.route('**/bufferLifetime', route => route.fulfill({ contentType: 'text/javascript', body: bufferLifetime }));
-  await page.route('**/storage-test', route => route.fulfill({ contentType: 'text/html', body: '<p>Archive storage test</p>' }));
-  await page.goto('/storage-test');
-}
 
 test('large archives use bounded writes, reopen byte for byte and remove every chunk', async ({ page }) => {
   await openStorageModule(page);
@@ -249,17 +235,21 @@ test('store replacement commits the new bytes and removes the earlier chunks', a
 });
 
 for (const saving of ['import', 'store'] as const) {
-  test(`${saving} reclaims old chunks when the archive id is reused`, async ({ page }) => {
+  test(`${saving} never takes over the id of a saved pack`, async ({ page }) => {
     await openStorageModule(page);
     const result = await page.evaluate(async saving => {
       const path = '/storage-module.mjs';
       const api = await import(path) as typeof import('../src/lib/unipack/storage');
-      Date.now = () => 123;
+      const random = crypto.randomUUID.bind(crypto);
+      const repeated = random();
+      const answers = [repeated, repeated];
+      crypto.randomUUID = (() => answers.shift() ?? random()) as typeof crypto.randomUUID;
       const info = { title: 'Same archive id', producerName: 'Tests', buttonX: 8, buttonY: 8, chain: 1, storeCode: 'same-store' };
       const save = saving === 'store' ? api.saveStoreUniPack : api.saveUniPack;
       const oldId = await save(new Uint8Array(16 * 1024 * 1024 + 7).buffer, info);
       const id = await save(new Uint8Array([1, 2, 3]).buffer, info);
       const record = await api.getUniPack(id);
+      const old = await api.getUniPack(oldId);
       const count = await new Promise<number>((resolve, reject) => {
         const open = indexedDB.open('unipad');
         open.onsuccess = () => {
@@ -270,9 +260,13 @@ for (const saving of ['import', 'store'] as const) {
           tx.onabort = () => reject(tx.error);
         };
       });
-      return { sameId: id === oldId, bytes: record && Array.from(new Uint8Array(record.zipData)), count };
+      return { usedId: oldId === repeated, sameId: id === oldId, bytes: record && Array.from(new Uint8Array(record.zipData)), oldBytes: old?.zipData.byteLength, count };
     }, saving);
-    expect(result).toEqual({ sameId: true, bytes: [1, 2, 3], count: 1 });
+    // An import keeps the earlier pack; a store download replaces it, chunks included.
+    expect(result).toEqual({
+      usedId: true, sameId: false, bytes: [1, 2, 3],
+      ...(saving === 'import' ? { oldBytes: 16 * 1024 * 1024 + 7, count: 4 } : { oldBytes: undefined, count: 1 }),
+    });
   });
 }
 
