@@ -893,7 +893,7 @@ function PackDetailPanel({
 
         {/* On narrow screens the actions stay at the panel's bottom edge while the facts scroll behind them. */}
         <div className="sticky bottom-0 order-last mt-auto flex flex-wrap items-center gap-1 bg-surface py-3 lg:static lg:order-none lg:my-8 lg:bg-transparent lg:py-0">
-          <button className="btn btn-primary order-last min-h-[52px] flex-1 px-[16px] lg:order-none lg:mr-1 lg:flex-none lg:pl-5 lg:pr-6" onClick={onPlay}>
+          <button className="btn btn-primary order-last min-h-[52px] flex-1 gap-[6px] px-[12px] lg:order-none lg:gap-2 lg:mr-1 lg:flex-none lg:pl-5 lg:pr-6" onClick={onPlay}>
             <Play aria-hidden className="h-[20px] w-[20px] shrink-0" fill="currentColor" />
             {tCommon('play')}
           </button>
@@ -1049,6 +1049,7 @@ function FirstPackScreen({ onGetPack, onImport, onImportTheme, children }: {
   children?: React.ReactNode;
 }) {
   const t = useTranslations('play.main');
+  // Padding in px and labels that wrap: large text must not push a button off a narrow screen.
   return (
     <div className="h-screen supports-[height:100dvh]:h-dvh flex flex-col bg-[var(--background)] text-white overflow-y-auto">
       <div className="shrink-0 flex justify-end px-4 pt-3 sm:px-6">
@@ -1063,7 +1064,7 @@ function FirstPackScreen({ onGetPack, onImport, onImportTheme, children }: {
         <LogoText alt={t('logoAlt')} width={160} height={40} className="h-[28px] w-auto mb-4" />
         <h1 className="text-xl font-bold leading-snug text-white [&:lang(ko)]:break-keep">{t('emptyTitle')}</h1>
         <button
-          className="btn btn-primary mt-5 min-h-[max(48px,3rem)]"
+          className="btn btn-primary mt-5 max-w-full whitespace-normal px-[24px] min-h-[max(48px,3rem)]"
           onClick={onGetPack}
         >
           <svg aria-hidden className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -1073,7 +1074,7 @@ function FirstPackScreen({ onGetPack, onImport, onImportTheme, children }: {
         </button>
         <div className="mt-3 flex flex-wrap justify-center gap-2">
           <button
-            className="btn"
+            className="btn max-w-full whitespace-normal px-[16px]"
             onClick={onImport}
           >
             <svg aria-hidden className="w-4 h-4 shrink-0 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -1085,7 +1086,7 @@ function FirstPackScreen({ onGetPack, onImport, onImportTheme, children }: {
             href={GET_STARTED_PATH}
             target="_blank"
             rel="noopener noreferrer"
-            className="btn"
+            className="btn max-w-full whitespace-normal px-[16px]"
           >
             <svg aria-hidden className="w-4 h-4 shrink-0 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.5C10.5 5.5 8.5 5 6 5H4v13h2c2.5 0 4.5.5 6 1.5m0-13c1.5-1 3.5-1.5 6-1.5h2v13h-2c-2.5 0-4.5.5-6 1.5m0-13v13" />
