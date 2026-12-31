@@ -579,11 +579,15 @@ test.describe('audio start notice', () => {
         await page.mouse.down();
         await page.keyboard.down('q');
         await expect.poll(() => starts(page), { timeout: stateTimeout }).toBeGreaterThan(0);
-        // The pad's own light chain (1.2 s) is on, and the 8 s sound plays.
+        // The pad's own light chain is on and the sounds play, 8 s each: longer than a stalled browser.
         await expect.poll(() => lit(page), { timeout: stateTimeout }).toBeGreaterThan(0);
         await expect.poll(() => page.evaluate(() => window.browserProbe.audio.outputRms() ?? 0), { timeout: stateTimeout }).toBeGreaterThan(0.01);
         held = await starts(page);
-      }, { 'sounds/tone.wav': longTone(8) });
+      }, {
+        // Two pitches: the same tone twice, started about half a period apart, cancels itself out.
+        'sounds/tone.wav': longTone(8), 'sounds/key.wav': longTone(8, 330), keySound: '1 1 1 tone.wav 0\n1 2 1 key.wav 0\n',
+        'keyLED/1 1 1 1': 'o 1 2 a 5\nd 8000\nf 1 2\n',
+      });
       // The stopped output ended the held sound and the light chain.
       await page.clock.runFor(50);
       await expect.poll(() => lit(page)).toBe(0);
