@@ -44,6 +44,26 @@
     --ring: #ff8f00;
     --ring-rgb: 255 143 0;
 
+    /* Player surfaces, shared with the apps (JIS-8287): page < surface < surface-high; controls sit above both. */
+    --rail: #111823;
+    --rail-rgb: 17 24 35;
+    --well: #0c121c;
+    --well-rgb: 12 18 28;
+    --surface: #1e2736;
+    --surface-rgb: 30 39 54;
+    --surface-high: #283446;
+    --surface-high-rgb: 40 52 70;
+    --control: #2e3a4e;
+    --control-rgb: 46 58 78;
+    --control-hover: #3a485f;
+    --control-hover-rgb: 58 72 95;
+    --accent-hover: #ffa733;
+    --accent-hover-rgb: 255 167 51;
+    --accent-press: #e07d00;
+    --accent-press-rgb: 224 125 0;
+    --line: #414f66;
+    --line-rgb: 65 79 102;
+
     --mesh-color-1: #ff8f00;
     --mesh-color-2: #00b8d4;
     --mesh-color-3: #009db5;
@@ -89,6 +109,42 @@
   }
 }
 
+/*
+ * Player buttons. One primary per screen; everything else is .btn or .icon-btn. Orange is only for the
+ * action, cyan (--secondary) only for where you are and what is on.
+ */
+@layer components {
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-control px-4 text-sm font-semibold text-white transition-colors;
+  }
+  .btn:hover:not(:disabled) {
+    @apply bg-control-hover;
+  }
+  .btn-primary {
+    @apply bg-accent px-6 text-base text-accent-foreground;
+  }
+  .btn-primary:hover:not(:disabled) {
+    @apply bg-accent-hover;
+  }
+  .btn-primary:active:not(:disabled) {
+    @apply bg-accent-press;
+  }
+  .icon-btn {
+    @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors;
+  }
+  .icon-btn:hover:not(:disabled) {
+    @apply bg-control text-white;
+  }
+  .btn:disabled,
+  .icon-btn:disabled {
+    @apply cursor-default opacity-50;
+  }
+  .btn:focus-visible,
+  .icon-btn:focus-visible {
+    border-radius: 9999px;
+  }
+}
+
 /* Hero pad grid pulse */
 @keyframes pad-pulse {
   0%, 100% {
@@ -104,6 +160,16 @@
 @keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+/* The height the large board of the selected pack is sized from. */
+.library-board {
+  --screen: var(--visible-height, 100vh);
+}
+@supports (height: 100dvh) {
+  .library-board {
+    --screen: 100dvh;
+  }
 }
 
 /* The saved pack list. Below 768px it shares the height with the selected pack's details. Where that

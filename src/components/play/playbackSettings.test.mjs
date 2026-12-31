@@ -21,10 +21,12 @@ stub('next-intl', { useTranslations: () => translate });
 stub('framer-motion', { AnimatePresence: ({ children }) => children, motion: { div: 'div' } });
 let gridProps;
 let panelProps;
+let mainProps;
 // Keep PlayPage's real effects; replace rendering and external services at their boundaries.
-for (const name of ['ChainBar', 'ControlPanel', 'MainScreen', 'StoreModal', 'SkinImage', 'LaunchpadSettingsModal']) {
+for (const name of ['ChainBar', 'ControlPanel', 'StoreModal', 'SkinImage', 'LaunchpadSettingsModal']) {
   stub(`./${name}.tsx`, { [name]: () => null, ConfirmDialog: () => null });
 }
+stub('./MainScreen.tsx', { MainScreen: props => { mainProps = props; return null; }, ConfirmDialog: () => null });
 stub('./PadGrid.tsx', { PadGrid: props => { gridProps = props; return null; } });
 stub('./OptionPanel.tsx', { OptionPanel: props => { panelProps = props; return null; } });
 stub('../../lib/store.ts', { subscribeStoreCount: async () => noop });
@@ -49,7 +51,8 @@ function useTestEngine() {
     unipack: { keyLedExist: true, info: { buttonX: 8, buttonY: 8, chain: 2, title: 'Test pack', squareButton: true } } })) };
   const setVolumeLevel = React.useCallback(value => update('volumeLevel', value), [update]);
   const setWatermark = React.useCallback(value => update('watermark', value), [update]);
-  return { state, setVolumeLevel, setWatermark, setMidiProfile: noop, setMidiUiContext: noop, setKeyboardBlocked: noop, setPlayerPadListener: noop };
+  return { state, setVolumeLevel, setWatermark,
+    setSlideMode: value => update('slideMode', value), setTraceLogStyle: value => update('traceLogStyle', value), setMidiProfile: noop, setMidiUiContext: noop, setKeyboardBlocked: noop, setPlayerPadListener: noop };
 }
 stub('./useUniPadEngine.ts', { useUniPadEngine: useTestEngine });
 const { PlayPage } = require('./PlayPage.tsx');
@@ -96,4 +99,17 @@ test('the slide setting reaches the pads and the menu', async () => {
   await flush(() => engine.update('slideMode', true));
   assert.equal(gridProps.slideMode, true);
   assert.equal(panelProps.slideMode, true);
+});
+
+test('the settings and the play menu show and change one state', async () => {
+  await mount();
+  await flush(() => { mainProps.settings.onSlideModeChange(true); mainProps.settings.onTraceLogStyleChange('lines'); });
+  assert.equal(mainProps.settings.slideMode, true);
+  await flush(() => engine.open());
+  assert.equal(panelProps.slideMode, true);
+  assert.equal(panelProps.traceLogStyle, 'lines');
+  await flush(() => { panelProps.onToggleSlideMode(); panelProps.onTraceLogStyleChange('numbers'); });
+  await flush(() => engine.update('loaded', false));
+  assert.equal(mainProps.settings.slideMode, false);
+  assert.equal(mainProps.settings.traceLogStyle, 'numbers');
 });

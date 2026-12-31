@@ -66,40 +66,82 @@ test('option panel opens, keeps its exit animation, reopens and unmounts after c
   view.rerender(wrapped(OptionPanel, { ...props, visible: true }));
   assert.ok(view.getByRole('dialog'));
   view.rerender(wrapped(OptionPanel, props));
-  assert.match(view.getByRole('dialog').className, /animate-slide-out-right/);
+  assert.match(view.getByRole('dialog').className, /animate-fade-out/);
   await delay(100);
   view.rerender(wrapped(OptionPanel, { ...props, visible: true }));
   await delay(180);
-  assert.match(view.getByRole('dialog').className, /animate-slide-in-right/);
+  assert.match(view.getByRole('dialog').className, /animate-fade-in/);
   view.rerender(wrapped(OptionPanel, props));
   await delay(280);
   assert.equal(view.queryByRole('dialog'), null);
 });
 
-test('a theme colour with its own opacity colours the switched-on option switches, half as strong', () => {
+/** What a toggle's circle is drawn in: the colour variables its state's classes read. */
+const circle = (view, label) => view.getByRole('button', { name: label, exact: true }).firstElementChild.className;
+const variable = (view, name) => view.getByRole('dialog').style.getPropertyValue(name);
+
+test('the menu says which toggles and which mode are on, and draws them in the accent', () => {
   const props = {
-    visible: true, unipackInfo: { title: 'CI pack', squareButton: true },
-    theme: { colors: { checkbox: '#a6b4c9', optionWindowCheckbox: '#ff00ff80' } },
+    visible: true, unipackInfo: { title: 'CI pack', squareButton: true }, autoPlayExists: true, playMode: 'guidePlay',
+    theme: { colors: { checkbox: '#a6b4c9', optionWindowCheckbox: '#ffeb3bcc' } },
     feedbackLight: true, slideMode: false, onClose: noop, onVolumeChange: noop,
   };
   const view = render(wrapped(OptionPanel, props));
-  const track = (label) => view.getByText(label, { exact: true }).closest('button').querySelector('.rounded-full').style.backgroundColor;
-  assert.equal(track('Feedback Light'), 'rgba(255, 0, 255, 0.251)');
-  assert.equal(track('Slide across pads'), 'rgb(var(--panel-ink-rgb) / 0.1)');
+  assert.equal(variable(view, '--panel-on'), '#ffeb3bcc');
+  assert.match(circle(view, 'Feedback Light'), /bg-\[color:var\(--panel-on\)\]/);
+  assert.match(circle(view, 'Slide across pads'), /bg-\[color:var\(--panel-control\)\]/);
+  const pressed = (name) => view.getByRole('button', { name, exact: true }).getAttribute('aria-pressed');
+  assert.deepEqual(['Feedback Light', 'Slide across pads'].map(pressed), ['true', 'false']);
+  assert.deepEqual(['Free play', 'Auto', 'Guide', 'Step'].map((mode) => pressed(`Play mode: ${mode}`)), ['false', 'false', 'true', 'false']);
+});
+
+test('free play turns the active mode off, a mode asks for itself, and both close the menu', () => {
+  const calls = [];
+  const props = {
+    visible: true, unipackInfo: { title: 'CI pack', squareButton: true }, autoPlayExists: true, theme: { colors: {} }, onVolumeChange: noop,
+    onSwitchPlayMode: (mode) => calls.push(mode), onClose: () => calls.push('close'),
+  };
+  const press = (playMode, name) => {
+    const view = render(wrapped(OptionPanel, { ...props, playMode }));
+    fireEvent.click(view.getByRole('button', { name: `Play mode: ${name}` }));
+    view.unmount();
+    return calls.splice(0);
+  };
+  assert.deepEqual(press('none', 'Free play'), ['close']);
+  assert.deepEqual(press('stepPractice', 'Free play'), ['stepPractice', 'close']);
+  assert.deepEqual(press('none', 'Auto'), ['autoPlay', 'close']);
+  assert.deepEqual(press('autoPlay', 'Auto'), ['autoPlay', 'close']);
+});
+
+test('a long press on Trace Log clears the traces and does not switch it', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const calls = [];
+  const view = render(wrapped(OptionPanel, {
+    visible: true, unipackInfo: { title: 'CI pack', squareButton: true }, theme: { colors: {} }, onClose: noop, onVolumeChange: noop,
+    onToggleTraceLog: () => calls.push('toggle'), onClearTraceLog: () => calls.push('clear'),
+  }));
+  const trace = view.getByRole('button', { name: 'Trace Log' });
+  const press = (ms) => { fireEvent.pointerDown(trace); act(() => mock.timers.tick(ms)); fireEvent.pointerUp(trace); fireEvent.click(trace); };
+  press(650);
+  assert.deepEqual(calls, ['clear']);
+  press(100);
+  assert.deepEqual(calls, ['clear', 'toggle']);
 });
 
 test('the options panel takes the theme option_window colour, with content that reads on it', () => {
   const props = { visible: true, unipackInfo: { title: 'CI pack', squareButton: true }, onClose: noop, onVolumeChange: noop };
   const panel = (colors) => {
     const view = render(wrapped(OptionPanel, { ...props, theme: { colors } }));
-    const { backgroundColor } = view.getByRole('dialog').style;
-    const ink = view.getByRole('dialog').style.getPropertyValue('--panel-ink');
-    const inkChannels = view.getByRole('dialog').style.getPropertyValue('--panel-ink-rgb');
+    const backgrounds = [...view.getByRole('dialog').querySelectorAll('[data-menu-column] > div')].map((column) => column.style.backgroundColor);
+    assert.equal(backgrounds.length, 2);
+    assert.equal(backgrounds[0], backgrounds[1], 'both columns share the colour');
+    const ink = variable(view, '--panel-ink');
+    const inkChannels = variable(view, '--panel-ink-rgb');
     view.unmount();
-    return { backgroundColor, ink, inkChannels };
+    return { backgroundColor: backgrounds[0], ink, inkChannels };
   };
   const builtIn = panel({ checkbox: '#a6b4c9', optionWindowCheckbox: '#414F66' });
-  assert.equal(builtIn.backgroundColor, 'rgba(22, 30, 43, 0.94)');
+  assert.equal(builtIn.backgroundColor, 'rgb(22, 30, 43)');
   assert.equal(builtIn.ink, '#ffffff');
   assert.equal(builtIn.inkChannels, '255 255 255');
   const light = panel({ checkbox: '#a6b4c9', optionWindow: '#ffffff', optionWindowCheckbox: '#414F66' });
@@ -117,83 +159,27 @@ test('the options panel takes the theme option_window colour, with content that 
   assert.equal(halfBlue.ink, '#ffffff');
 });
 
-test('on a light options panel the red marks, switches and volume slider are drawn to read on it', () => {
-  const props = {
-    visible: true, unipackInfo: { title: 'CI pack', squareButton: true }, keyLedExist: true,
-    ledEnabled: true, slideMode: false, volumeLevel: 7, traceLogStyle: 'numbers', onClose: noop, onVolumeChange: noop,
-  };
+test('on a light options panel what is on, the current mode and the secondary text are drawn to read on it', () => {
   const drawn = (colors) => {
-    const view = render(wrapped(OptionPanel, { ...props, theme: { colors } }));
-    const dialog = view.getByRole('dialog');
-    const track = (label) => view.getByText(label, { exact: true }).closest('button').querySelector('.rounded-full');
+    const view = render(wrapped(OptionPanel, {
+      visible: true, unipackInfo: { title: 'CI pack', squareButton: true }, volumeLevel: 7, traceLogStyle: 'numbers',
+      onClose: noop, onVolumeChange: noop, theme: { colors },
+    }));
+    const names = ['on', 'on-icon', 'here', 'ink-secondary', 'control-ink'];
     const result = {
-      quit: view.getByText('Quit', { exact: true }).closest('button').style.color,
-      close: view.getByRole('button', { name: 'Close menu' }).querySelector('svg').style.color,
-      on: track('LED').style.backgroundColor,
-      onThumb: track('LED').firstElementChild.style.backgroundColor,
-      chosen: view.getByRole('button', { name: /Numbers/, pressed: true }).style.color,
-      slider: dialog.querySelector('input[type=range]'),
+      ...Object.fromEntries(names.map((name) => [name, variable(view, `--panel-${name}`)])),
+      fill: view.getByRole('slider', { name: 'Volume' }).style.getPropertyValue('--volume-fill'),
     };
     view.unmount();
     return result;
   };
-  const builtIn = drawn({ checkbox: '#a6b4c9', optionWindowCheckbox: '#414F66' });
-  assert.equal(builtIn.quit, 'rgb(255, 107, 107)');
-  assert.equal(builtIn.close, 'rgb(255, 107, 107)');
-  assert.equal(builtIn.on, 'rgba(65, 79, 102, 0.5)');
-  assert.equal(builtIn.onThumb, 'var(--panel-ink)');
-  assert.equal(builtIn.chosen, 'rgb(0, 0, 0)');
-  assert.doesNotMatch(builtIn.slider.className, /drawn-volume/);
+  assert.deepEqual(drawn({ checkbox: '#a6b4c9', optionWindowCheckbox: '#414F66' }),
+    { on: '#00b8d4', 'on-icon': '#161e2b', here: '#00b8d4', 'ink-secondary': '#a6b4c9', 'control-ink': '#ffffff', fill: '100%' });
   const light = drawn({ checkbox: '#a6b4c9', optionWindow: '#ffffff', optionWindowCheckbox: '#414F66' });
-  assert.equal(light.quit, 'rgb(228, 95, 95)');
-  assert.equal(light.close, 'rgb(228, 95, 95)');
-  assert.equal(light.on, 'rgb(132, 138, 148)');
-  assert.equal(light.onThumb, 'rgb(22, 30, 43)');
-  assert.equal(light.chosen, 'rgb(255, 255, 255)');
-  assert.match(light.slider.className, /drawn-volume/);
-  assert.equal(light.slider.style.getPropertyValue('--volume-fill'), '100%');
-});
-
-test('on a mid blue options panel the volume level, the Open hint, unchosen segments and the link icons on the pack info card are drawn to read where they sit', () => {
-  const props = {
-    visible: true, unipackInfo: { title: 'CI pack', producerName: 'CI', squareButton: true },
-    volumeLevel: 3, traceLogStyle: 'numbers', onClose: noop, onVolumeChange: noop,
-  };
-  const drawn = (colors) => {
-    const view = render(wrapped(OptionPanel, { ...props, theme: { colors } }));
-    fireEvent.click(view.getByRole('button', { name: 'Toggle pack info' }));
-    const result = {
-      volume: view.getByText('3', { exact: true }).style.color,
-      hint: view.getByText('Open', { exact: true }).style.color,
-      idle: view.getByRole('button', { name: /Lines/, pressed: false }).style.color,
-      link: view.getByRole('dialog').style.getPropertyValue('--panel-link'),
-      youtubeHover: view.getByRole('dialog').style.getPropertyValue('--panel-youtube'),
-      websiteHover: view.getByRole('dialog').style.getPropertyValue('--panel-website'),
-      card: view.getByRole('dialog').style.getPropertyValue('--panel-card'),
-      producer: view.getByText('CI', { exact: true }).className,
-      linkClass: view.getByRole('link', { name: 'YouTube' }).className,
-    };
-    view.unmount();
-    return result;
-  };
-  const faint = (percent) => `rgb(var(--panel-ink-rgb) / ${percent / 100})`;
-  const builtIn = drawn({ checkbox: '#a6b4c9', optionWindowCheckbox: '#414F66' });
-  assert.equal(builtIn.volume, faint(40));
-  assert.equal(builtIn.hint, faint(35));
-  assert.equal(builtIn.idle, faint(70));
-  assert.equal(builtIn.link, faint(30));
-  assert.equal(builtIn.youtubeHover, '#f87171');
-  assert.equal(builtIn.websiteHover, '#60a5fa');
-  assert.match(builtIn.linkClass, /text-\[color:var\(--panel-link\)\]/);
-  assert.equal(builtIn.card, faint(6));
-  assert.match(builtIn.producer, /text-\[color:var\(--panel-card-secondary\)\]/);
-  const blue = drawn({ checkbox: '#a6b4c9', optionWindow: '#2196f3', optionWindowCheckbox: '#414F66' });
-  assert.equal(blue.volume, 'rgb(5, 35, 60)');
-  assert.equal(blue.hint, 'rgb(5, 35, 61)');
-  assert.equal(blue.idle, 'rgb(7, 27, 46)');
-  assert.equal(blue.link, '#0c3a61');
-  assert.equal(blue.youtubeHover, '#501f1f');
-  assert.equal(blue.websiteHover, '#193251');
+  assert.notEqual(light.on, '#00b8d4');
+  assert.equal(light['on-icon'], '#161e2b');
+  assert.equal(light['control-ink'], '#161e2b');
+  assert.equal(drawn({ checkbox: '#a6b4c9', optionWindow: '#ffffff', optionWindowCheckbox: '#414F67' }).on, '#414F67', 'the accent the theme sets itself');
 });
 
 const items = [
@@ -244,7 +230,7 @@ test('Delete opens confirmation without deleting the selected saved pack', async
     folders, onFolderNotice: noop, onRefreshPacks: noop, savedPacks: [pack], savedThemes: [], lastPlayedPackId: pack.id,
     onPlay: noop, onOpenStore: noop, onImport: noop, onImportTheme: noop,
     onDeletePack: (id) => deleted.push(id), onDeleteTheme: noop, onApplyTheme: noop,
-    onClearTheme: noop, onToggleBookmark: noop,
+    onClearTheme: noop, onToggleBookmark: noop, settings: { launchpadOpen: false },
   }));
   await view.findByRole('option', { name: 'CI pack by CI' });
   fireEvent.keyDown(window, { key: 'Delete' });

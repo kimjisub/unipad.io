@@ -19,6 +19,35 @@ export function listboxTargetIndex(key: string, current: number, count: number):
 }
 
 /**
+ * Index an arrow key moves to among `count` options laid out in rows of `columns`, or null when the key
+ * does not navigate. Up and down move one visual row and wrap within the column, stopping at the last
+ * option where a short last row has none under it; left and right move one option. A single column is a
+ * plain list, where only up and down move.
+ */
+export function gridTargetIndex(key: string, current: number, count: number, columns: number): number | null {
+  const vertical = key === 'ArrowDown' || key === 'ArrowUp';
+  if (columns <= 1 || current < 0 || count === 0) return vertical ? listboxTargetIndex(key, current, count) : null;
+  if (key === 'ArrowRight') return listboxTargetIndex('ArrowDown', current, count);
+  if (key === 'ArrowLeft') return listboxTargetIndex('ArrowUp', current, count);
+  if (!vertical) return null;
+  const rows = Math.ceil(count / columns);
+  const row = Math.floor(current / columns);
+  const targetRow = (row + (key === 'ArrowDown' ? 1 : rows - 1)) % rows;
+  return Math.min(targetRow * columns + (current % columns), count - 1);
+}
+
+/** How many options share the first visual row, read from where the browser placed them. */
+export function layoutColumns(options: ArrayLike<Pick<HTMLElement, 'offsetLeft' | 'offsetTop'>>): number {
+  let columns = 1;
+  while (
+    columns < options.length
+    && options[columns].offsetTop === options[0].offsetTop
+    && options[columns].offsetLeft > options[columns - 1].offsetLeft
+  ) columns++;
+  return columns;
+}
+
+/**
  * A key an input method spends on composing text, such as the Enter that finishes a Hangul
  * syllable. Chrome and Firefox flag it; Safari sends that Enter after the composition ends,
  * marked only by the legacy key code 229.

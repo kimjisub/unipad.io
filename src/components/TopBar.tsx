@@ -10,7 +10,7 @@ import { AppleLogo } from '@/components/icons/AppleLogo';
 import { LogoText } from '@/components/LogoText';
 import { useHashSectionAlignment } from '@/components/useHashSectionAlignment';
 import { Link, usePathname, useRouter } from '@/i18n/navigation';
-import { localeCookie } from '@/i18n/routing';
+import { reloadWithLocale } from '@/i18n/reloadWithLocale';
 import { APP_STORE_URL, GOOGLE_PLAY_URL } from '@/lib/constants';
 
 const PLAY_MENU_ID = 'topbar-play-menu';
@@ -42,8 +42,7 @@ const TopBar: React.FC = () => {
 		const nextLocale = locale === 'en' ? 'ko' : 'en';
 		if (window.location.hash) {
 			// Reload this address so the router cannot replace a native fragment with its cached URL.
-			document.cookie = `${localeCookie.name}=${nextLocale}; path=/; max-age=${localeCookie.maxAge}; samesite=lax`;
-			window.location.reload();
+			reloadWithLocale(nextLocale);
 			return;
 		}
 		router.replace(`${pathname}${window.location.search}`, { locale: nextLocale });

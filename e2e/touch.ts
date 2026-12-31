@@ -40,9 +40,9 @@ export async function touch(session: CDPSession, type: 'touchStart' | 'touchEnd'
 export async function slideAcrossPads(page: Page) {
   await page.getByRole('button', { name: 'Open menu', exact: true }).click();
   const option = page.getByRole('button', { name: 'Slide across pads', exact: true });
-  await expect(option.locator('div.absolute')).toHaveCSS('left', '2px');
+  await expect(option).toHaveAttribute('aria-pressed', 'false');
   await option.click();
-  await expect(option.locator('div.absolute')).toHaveCSS('left', '18px');
+  await expect(option).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Close menu', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Menu', exact: true })).toHaveCount(0);
 }

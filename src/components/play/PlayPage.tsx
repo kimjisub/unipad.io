@@ -10,7 +10,8 @@ import { useUniPadEngine, type PlayMode } from './useUniPadEngine';
 import { PadGrid } from './PadGrid';
 import { ChainBar } from './ChainBar';
 import { ControlPanel } from './ControlPanel';
-import { OptionPanel, OPTION_PANEL_WIDTH_PX } from './OptionPanel';
+import { OptionPanel } from './OptionPanel';
+import { packCover } from '@/lib/unipack/packCover';
 import { MainScreen, ConfirmDialog } from './MainScreen';
 import { StoreModal } from './StoreModal';
 import { SkinImage } from './SkinImage';
@@ -25,7 +26,7 @@ import { PlayToast, type PlayToastAction, type PlayToastNotice } from './PlayToa
 import { markPlayStarted, PLAY_OPEN_FAILED_ID, PLAY_OPEN_RETRY_ATTRIBUTE, PLAY_OPENING_ID } from './playOpenWatchdog';
 import { toastDurationMs } from './toastDuration';
 import { allSoundsFailed } from '@/lib/unipack/soundLoading';
-import { besidePadsWidth, fitPadUnit, padGroupOffsetX } from './padGroupOffset';
+import { besidePadsWidth, fitPadUnit, padGroupOffsetX, menuSideWidth } from './padGroupOffset';
 import { describeStoreError } from './storeError';
 import {
   readUniPackMetadata,
@@ -38,6 +39,7 @@ import {
   deleteUniPack,
   updateUniPackLastOpened,
   saveUniPackAutoPlay,
+  saveUniPackCover,
   toggleUniPackBookmark,
   saveTheme,
   getTheme,
@@ -90,7 +92,7 @@ const CHAIN_INDEX_OFFSET = 8;
 const CIRCLE_ARRAY_SIZE = 32;
 // Reserve a left strip so the floating ControlPanel never overlaps the pad grid.
 // Mirrors the right-side chrome strip used on Android/iOS, just on the opposite edge
-// to preserve the existing web layout where the option panel slides in from the right.
+// to preserve the existing web layout.
 // This is the minimum; the strip grows to the panel's rendered width (labels vary by locale).
 const CHROME_STRIP_WIDTH = 96;
 /** Set once the first-play guide ended or was closed; after that it starts only from the menu. */
@@ -130,6 +132,7 @@ export function PlayPage() {
     toggleRecording,
     toggleHideUI,
     toggleWatermark,
+    readPlayPreferences,
     setSlideMode,
     toggleTraceLog,
     setTraceLogStyle,
@@ -138,6 +141,7 @@ export function PlayPage() {
     loadTheme,
     setMidiProfile,
     connectMidi,
+    reconnectMidi,
     disconnectMidi,
     setMidiUiContext,
     setKeyboardBlocked,
@@ -236,12 +240,16 @@ export function PlayPage() {
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  // The browser's text size: the audio start indicator is sized in rem and needs room to match.
+  // The browser's text size: the audio start indicator and the menu's columns are sized in rem and need room to match.
   const [rootFontSize, setRootFontSize] = useState(16);
+  const [windowWidth, setWindowWidth] = useState(0);
   useLayoutEffect(() => {
     // Pages without styles (the unit tests' stand-in) keep 16.
-    const read = () => setRootFontSize(typeof getComputedStyle === 'function'
-      ? parseFloat(getComputedStyle(document.documentElement).fontSize) || 16 : 16);
+    const read = () => {
+      setRootFontSize(typeof getComputedStyle === 'function'
+        ? parseFloat(getComputedStyle(document.documentElement).fontSize) || 16 : 16);
+      setWindowWidth(window.innerWidth);
+    };
     read();
     window.addEventListener('resize', read);
     return () => window.removeEventListener('resize', read);
@@ -563,6 +571,7 @@ export function PlayPage() {
           autoPlayExist: parsed.autoPlayExist,
           soundCount: parsed.soundCount,
           ledCount: parsed.ledCount,
+          cover: parsed.cover,
         });
         // A retry reopens the imported pack from the library.
         if (isCurrent()) setRetryPackId(id);
@@ -775,13 +784,22 @@ export function PlayPage() {
     setOptionPanelOpen(false);
     // A guide asked for again from the menu belongs to the pack that was open.
     setPadGuideReplay(false);
-    if (currentPackIdRef.current) setLastPlayedPackId(currentPackIdRef.current);
+    const packId = currentPackIdRef.current;
+    if (packId) setLastPlayedPackId(packId);
     setLoadingPackTitle(null);
     unload();
+    // Packs saved before covers get theirs from the pack already in memory; the archive is not read again.
+    try {
+      if (packId && state.unipack && savedPacks.some((pack) => pack.id === packId && !pack.cover)) {
+        saveUniPackCover(packId, packCover(state.unipack)).catch(() => {});
+      }
+    } catch {
+      // A cover is only a picture; leaving the pack never waits for one.
+    }
     currentPackIdRef.current = null;
     syncPackUrl(null);
     refreshLists();
-  }, [unload, refreshLists, syncPackUrl]);
+  }, [unload, refreshLists, syncPackUrl, savedPacks, state.unipack]);
 
   useEffect(() => {
     setMidiUiContext({
@@ -929,6 +947,12 @@ export function PlayPage() {
       }
     }
   }, { enabled: state.loaded });
+  // The pack list's settings open the same dialog. The key is spent, so it does not close them as well.
+  useWindowKeyDown((e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    setLaunchpadSettingsOpen(false);
+  }, { enabled: !state.loaded && launchpadSettingsOpen });
 
   useEffect(() => {
     const base = 'UniPad Web Player';
@@ -1096,6 +1120,7 @@ export function PlayPage() {
         autoPlayExist: parsed.autoPlayExist,
         soundCount: parsed.soundCount,
         ledCount: parsed.ledCount,
+        cover: parsed.cover,
         storeCode: item.code,
       }));
       reportSaved();
@@ -1198,6 +1223,11 @@ export function PlayPage() {
     [savedPacks],
   );
 
+  const storeDownload = useMemo(() => {
+    const item = storeItems.find(({ code }) => code === downloadingStoreCode);
+    return item ? { code: item.code, title: item.title, progress: storeProgress } : null;
+  }, [storeItems, downloadingStoreCode, storeProgress]);
+
   const downloadedPackIdByCode = useMemo(
     () => new Map(
       savedPacks
@@ -1280,7 +1310,8 @@ export function PlayPage() {
       observer?.disconnect();
       window.removeEventListener('resize', onWindowResize);
     };
-  }, [state.loaded, state.hideUI, state.unipack?.info.buttonX, state.unipack?.info.buttonY]);
+    // The menu narrows the stage: measured before paint, the pads and the menu's columns move in one frame.
+  }, [state.loaded, state.hideUI, optionPanelOpen, state.unipack?.info.buttonX, state.unipack?.info.buttonY]);
 
   // Engine now uses circle indices directly (chainStates is CIRCLE_ARRAY_SIZE=32)
   const actualChainCount = state.unipack?.info.chain ?? 0;
@@ -1412,6 +1443,23 @@ export function PlayPage() {
     />
   );
 
+  const launchpadSettings = (
+    <LaunchpadSettingsModal
+      visible={launchpadSettingsOpen}
+      midiConnected={state.midiConnected}
+      midiInputName={state.midiInputName}
+      midiOutputName={state.midiOutputName}
+      requestedProfile={state.midiRequestedProfile}
+      resolvedProfile={state.midiResolvedProfile}
+      connecting={midiConnecting}
+      onClose={() => { setLaunchpadSettingsOpen(false); (document.activeElement as HTMLElement)?.blur?.(); }}
+      takesFocus={!state.loaded}
+      onChangeProfile={handleChangeMidiProfile}
+      onConnect={handleConnectMidi}
+      onDisconnect={handleDisconnectMidi}
+    />
+  );
+
   // Loading spinner. The failure state beside it is shown by the page's head script
   // (playOpenWatchdog) when the app's scripts never start; React leaves both as sent.
   if (restoringFromStorage) {
@@ -1470,6 +1518,8 @@ export function PlayPage() {
             setFirstRun(guideForNewcomer);
             handleOpenStore();
           }}
+          storeOpen={storeOpen}
+          storeDownload={storeDownload}
           storeCount={storeCount}
           hasStoreUpdate={hasStoreUpdate}
           onImport={() => {
@@ -1482,10 +1532,29 @@ export function PlayPage() {
           onApplyTheme={handleApplyTheme}
           onClearTheme={handleClearTheme}
           onToggleBookmark={handleToggleBookmark}
+          settings={{
+            onOpen: () => {
+              void reconnectMidi();
+              return readPlayPreferences();
+            },
+            slideMode: state.slideMode,
+            onSlideModeChange: setSlideMode,
+            traceLogStyle: state.traceLogStyle,
+            onTraceLogStyleChange: setTraceLogStyle,
+            onShowFirstPlayGuide: (packId) => {
+              setPadGuideReplay(true);
+              void handlePlay(packId, true).then((opened) => { if (!opened) setPadGuideReplay(false); });
+            },
+            launchpadConnected: state.midiConnected,
+            launchpadOpen: launchpadSettingsOpen,
+            onOpenLaunchpad: () => setLaunchpadSettingsOpen(true),
+          }}
         />
+        {launchpadSettings}
 
         <StoreModal
           visible={storeOpen}
+          besideLibrary={savedPacks.length > 0}
           shortcutHintsHidden={shortcutHintsHidden}
           loading={storeLoading}
           error={storeError}
@@ -1572,6 +1641,10 @@ export function PlayPage() {
   const stageInsetLeft = overlayGap;
   const stageInsetRight = overlayGap;
   const stageInsetBottom = overlayGap;
+  const screenHeight = stageInsetTop + centerStageSize.height + stageInsetBottom;
+  // Where the rotate hint stands (a phone held upright) the menu takes the whole screen; elsewhere its
+  // columns stand beside the pads.
+  const menuSide = optionPanelOpen && !(windowWidth < 600 && windowWidth < screenHeight) ? menuSideWidth(windowWidth, rootFontSize) : null;
   const stageMetrics = (() => {
     if (!unipack) {
       return {
@@ -1625,15 +1698,20 @@ export function PlayPage() {
       bottomChainHeight,
     };
   })();
-  const stageLeft = stageInsetLeft + chromeStripWidth;
+  const stageLeft = menuSide ?? stageInsetLeft + chromeStripWidth;
+  const stageRight = menuSide ?? stageInsetRight;
   const padGroupLeft = padGroupOffsetX({
-    screenWidth: stageLeft + centerStageSize.width + stageInsetRight,
+    screenWidth: stageLeft + centerStageSize.width + stageRight,
     stageLeft,
     stageWidth: centerStageSize.width,
     padWidth: stageMetrics.padWidth,
     leftChainWidth: stageMetrics.leftChainWidth,
     rightChainWidth: stageMetrics.chainWidth,
   });
+  const menuColumns = menuSide === null ? null : {
+    left: stageLeft + padGroupLeft,
+    right: stageRight + centerStageSize.width - padGroupLeft - stageMetrics.totalWidth,
+  };
   if (!unipack) return null;
 
   // In the free column right of the pads, in either layout: Alt+A starts autoplay with the controls hidden too.
@@ -1644,6 +1722,7 @@ export function PlayPage() {
       maxWidth={maxWidth} maxHeight={maxHeight} padsWidth={padsWidth} rem={rootFontSize} />
   );
   const audioStartTop = theme.customLogo && !optionPanelOpen ? 16 + 90 + 8 : 16;
+  const audioStartPadsWidth = centerStageSize.width + stageRight - 16 - (menuColumns?.right ?? 0);
   // Beside the audio start indicator only the pads respond (lit, silent) and the chains are held (see
   // useUniPadEngine's selectChain): everything else on the player screen (the controls, the menu, a
   // notice's button) takes no press or change, as their shortcuts take none, but keeps focus, which a
@@ -1831,7 +1910,7 @@ export function PlayPage() {
       <h1 ref={playerTitleRef} tabIndex={-1} className="sr-only">{playMenuTitle(unipack.info.title)}</h1>
 
       {/* Top-left status indicators (minimal, Android-like) */}
-      <div className={`absolute top-0 left-0 px-3 pt-2 pointer-events-none ${problemLabel && !dialogOpen && !optionPanelOpen ? 'z-30 max-[599px]:portrait:z-[100]' : 'z-30'}`}>
+      <div className={`absolute top-0 left-0 px-3 pt-2 pointer-events-none ${problemLabel && !dialogOpen && !optionPanelOpen ? 'z-30 max-[599px]:portrait:z-[100]' : 'z-30'} ${optionPanelOpen ? 'opacity-0' : ''}`}>
         <div className="flex items-center gap-2 pointer-events-auto">
           {state.midiConnected && (
             <button
@@ -1926,6 +2005,7 @@ export function PlayPage() {
           left: `${stageInsetLeft + chromeStripWidth}px`,
           right: `${stageInsetRight}px`,
           bottom: `${stageInsetBottom}px`,
+          ...(menuSide !== null && { left: `${menuSide}px`, right: `${menuSide}px` }),
         }}
       >
         <div className="flex h-full items-center min-w-0">
@@ -2073,36 +2153,33 @@ export function PlayPage() {
       {/* Under it, in the free column right of the pads, the audio start indicator, as in the apps' approved design. */}
       <div
         className="fixed z-30 flex flex-col items-end gap-2 pointer-events-none"
-        style={{ top: '16px', right: `${(optionPanelOpen ? OPTION_PANEL_WIDTH_PX : 0) + 16}px` }}
+        style={{ top: '16px', right: `${(menuColumns?.right ?? 0) + 16}px` }}
       >
         {theme.customLogo && !optionPanelOpen && (
           <SkinImage src={theme.customLogo} className="pointer-events-none" style={{ width: '90px' }} />
         )}
-        {audioStartNotice(besidePadsWidth({
-          screenWidth: stageLeft + centerStageSize.width + stageInsetRight,
+        {/* The open menu fills the columns beside the pads, so there the indicator goes over the pads. */}
+        {audioStartNotice(menuColumns ? audioStartPadsWidth : besidePadsWidth({
+          screenWidth: stageLeft + centerStageSize.width + stageRight,
           padGroupRight: stageLeft + padGroupLeft + stageMetrics.totalWidth,
           padGroupTop: stageInsetTop + Math.max(0, (centerStageSize.height - stageMetrics.totalHeight) / 2),
           // A skin's logo may be as tall as it is wide.
           reservedTop: audioStartTop,
           rem: rootFontSize,
-        }) - (optionPanelOpen ? OPTION_PANEL_WIDTH_PX : 0),
-        stageInsetTop + centerStageSize.height + stageInsetBottom - audioStartTop - 16,
-        centerStageSize.width + stageInsetRight - 16 - (optionPanelOpen ? OPTION_PANEL_WIDTH_PX : 0))}
+        }),
+        screenHeight - audioStartTop - 16,
+        audioStartPadsWidth)}
       </div>
 
-      {/* Option Panel (Android: slide-in from right) */}
+      {/* The menu: its columns stand beside the pads, which stay in view */}
       <OptionPanel
         visible={optionPanelOpen}
-        problemActions={<>
-          {state.errors.length > 0 && <button className="w-full min-h-12 flex items-center gap-3 px-6 py-3 text-left text-sm text-panel-ink hover:bg-panel-ink/[0.04]"
-            onClick={() => { setOptionPanelOpen(false); setErrorDialogShown(true); }}>
-            <ProblemMark /><span className="flex-1">{packProblemLabel}</span><span aria-hidden="true">→</span>
-          </button>}
-          {soundNoticeShown && <button className="w-full min-h-12 flex items-center gap-3 px-6 py-3 text-left text-sm text-panel-ink hover:bg-panel-ink/[0.04]"
-            onClick={() => { setOptionPanelOpen(false); setSoundDetailsOpen(true); }}>
-            <ProblemMark /><span className="flex-1">{soundProblemLabel}</span><span aria-hidden="true">→</span>
-          </button>}
-        </>}
+        columns={menuColumns}
+        compact={screenHeight < 30 * rootFontSize}
+        problems={[
+          ...(state.errors.length > 0 ? [{ label: packProblemLabel, onOpen: () => { setOptionPanelOpen(false); setErrorDialogShown(true); } }] : []),
+          ...(soundNoticeShown ? [{ label: soundProblemLabel, onOpen: () => { setOptionPanelOpen(false); setSoundDetailsOpen(true); } }] : []),
+        ]}
         unipackInfo={unipack.info}
         keyLedExist={unipack.keyLedExist}
         autoPlayExists={unipack.autoPlayExist}
@@ -2152,19 +2229,7 @@ export function PlayPage() {
         onQuit={handleQuit}
       />
 
-      <LaunchpadSettingsModal
-        visible={launchpadSettingsOpen}
-        midiConnected={state.midiConnected}
-        midiInputName={state.midiInputName}
-        midiOutputName={state.midiOutputName}
-        requestedProfile={state.midiRequestedProfile}
-        resolvedProfile={state.midiResolvedProfile}
-        connecting={midiConnecting}
-        onClose={() => { setLaunchpadSettingsOpen(false); (document.activeElement as HTMLElement)?.blur?.(); }}
-        onChangeProfile={handleChangeMidiProfile}
-        onConnect={handleConnectMidi}
-        onDisconnect={handleDisconnectMidi}
-      />
+      {launchpadSettings}
 
       {/* Drag overlay */}
       {dragOver && (
@@ -2180,7 +2245,7 @@ export function PlayPage() {
       <AnimatePresence>{autoPlayEditDialog}</AnimatePresence>
       <AnimatePresence>{shareInstallDialog}</AnimatePresence>
 
-      <PlayToast notice={toast} rightInset={optionPanelOpen ? OPTION_PANEL_WIDTH_PX : 0} />
+      <PlayToast notice={toast} leftInset={menuColumns?.left} rightInset={menuColumns?.right} />
 
       {/* Problem status opens above the rotate hint; its lists and menu replace the hint. */}
       {!dialogOpen && !optionPanelOpen && <div className="fixed inset-0 z-[90] bg-black/90 flex-col items-center justify-center gap-4 text-white hidden max-[599px]:portrait:flex">

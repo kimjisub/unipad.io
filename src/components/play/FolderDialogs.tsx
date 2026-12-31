@@ -8,13 +8,13 @@ import { checkFolderName, FOLDER_NAME_MAX, folderNameInput } from '@/lib/unipack
 import type { PackFolder } from '@/lib/unipack/packFolders';
 import { isComposingKey, targetHandlesOwnKeys } from './listboxNavigation';
 
-const buttonBase = 'min-h-12 min-w-12 px-4 py-2.5 rounded-lg text-sm transition-colors disabled:opacity-40 disabled:pointer-events-none';
-export const primaryButton = `${buttonBase} inline-flex items-center justify-center gap-2 font-medium bg-[#FF8F00] text-[#1B1103] hover:brightness-110 focus-visible:outline-white`;
-export const quietButton = `${buttonBase} text-white hover:bg-[#283446]`;
-const dangerButton = `${buttonBase} font-medium text-[#FF6B4E] hover:bg-[#283446]`;
-export const iconButtonStyle = 'shrink-0 h-[48px] inline-flex items-center justify-center rounded-lg text-[#A6B4C9] hover:text-white hover:bg-[#283446] transition-colors';
+const buttonBase = 'min-h-12 min-w-12 px-4 py-2.5 rounded-full text-sm font-semibold transition-colors disabled:opacity-40 disabled:pointer-events-none';
+export const primaryButton = `${buttonBase} inline-flex items-center justify-center gap-2 bg-accent text-accent-foreground hover:bg-accent-hover active:bg-accent-press focus-visible:outline-white`;
+export const quietButton = `${buttonBase} text-white hover:bg-control`;
+const dangerButton = `${buttonBase} font-medium text-[#FF6B4E] hover:bg-control`;
+const iconButtonStyle = 'shrink-0 h-[48px] inline-flex items-center justify-center rounded-full text-muted-foreground hover:text-white hover:bg-control transition-colors';
 export const iconButton = `${iconButtonStyle} w-[48px]`;
-export const folderRow = 'w-full min-h-14 px-3 sm:px-4 py-2 flex items-center gap-3 sm:gap-4 rounded-lg text-left text-sm text-white hover:bg-[#283446] transition-colors disabled:pointer-events-none';
+export const folderRow = 'w-full min-h-14 px-3 sm:px-4 py-2 flex items-center gap-3 sm:gap-4 rounded-xl text-left text-sm text-white hover:bg-control transition-colors disabled:pointer-events-none';
 
 function FolderDialog({ title, role = 'dialog', children, actions, initialFocusRef, uncoveredFocusRef, onEnter, onClose }: {
   title: string;
@@ -41,7 +41,7 @@ function FolderDialog({ title, role = 'dialog', children, actions, initialFocusR
     <div ref={layerRef} className="fixed inset-0 z-[80] flex items-center justify-center p-4 text-white animate-[fadeIn_150ms_ease-out] motion-reduce:animate-none">
       <div className="absolute inset-0 bg-black/50" onClick={onClose} />
       <div ref={dialogRef} role={role} aria-modal="true" aria-labelledby={titleId}
-        className="relative w-full max-w-[520px] max-h-full flex flex-col rounded-xl bg-[#1E2736]">
+        className="relative w-full max-w-[520px] max-h-full flex flex-col rounded-[20px] bg-surface">
         <h2 id={titleId} className="shrink-0 px-6 pt-5 pb-3 text-xl font-medium leading-snug break-words [&:lang(ko)]:break-keep [overflow-wrap:anywhere]">{title}</h2>
         <div className="min-h-0 overflow-y-auto px-6 pb-3 text-sm">{children}</div>
         <div className="shrink-0 flex flex-wrap justify-end gap-2 px-6 pt-1 pb-4">{actions}</div>
@@ -77,7 +77,7 @@ export function FolderNameDialog({ folder, isTaken, onSubmit, onClose }: {
       <button type="button" className={quietButton} onClick={onClose}>{tCommon('cancel')}</button>
       <button type="button" className={primaryButton} disabled={!check.valid || taken} onClick={submit}>{folder ? t('save') : t('createAction')}</button>
     </>}>
-      <label htmlFor={fieldId} className="block mb-2 text-[#A6B4C9]">{t('folderName')}</label>
+      <label htmlFor={fieldId} className="block mb-2 text-muted-foreground">{t('folderName')}</label>
       <input id={fieldId} ref={inputRef} value={input} autoComplete="off" onChange={event => setInput(folderNameInput(event.target.value))}
         aria-invalid={invalid} aria-describedby={invalid ? `${fieldId}-problem` : undefined}
         className={`w-full min-h-12 px-4 rounded-lg bg-[#161E2B] border text-base text-white ${invalid ? 'border-[#FF6B4E]' : 'border-[#A6B4C9]'}`} />
@@ -90,8 +90,8 @@ export function FolderNameDialog({ folder, isTaken, onSubmit, onClose }: {
 
 function MenuItem({ icon: Icon, label, onClick, buttonRef }: { icon: LucideIcon; label: string; onClick: () => void; buttonRef?: RefObject<HTMLButtonElement | null> }) {
   return (
-    <button ref={buttonRef} type="button" className={`${folderRow} rounded-none first:rounded-t-lg last:rounded-b-lg [&:not(:first-child)]:border-t border-[#414F66]`} onClick={onClick}>
-      <Icon aria-hidden className="w-6 h-6 shrink-0 text-[#A6B4C9]" strokeWidth={1.7} />
+    <button ref={buttonRef} type="button" className={folderRow} onClick={onClick}>
+      <Icon aria-hidden className="w-6 h-6 shrink-0 text-muted-foreground" strokeWidth={1.7} />
       {label}
     </button>
   );
@@ -105,7 +105,7 @@ export function FolderMenuDialog({ folder, onRename, onDelete, onClose }: {
   const firstRef = useRef<HTMLButtonElement>(null);
   return (
     <FolderDialog title={folder.name} initialFocusRef={firstRef} onClose={onClose}
-      actions={<button type="button" className={`${quietButton} bg-[#414F66]`} onClick={onClose}>{tCommon('close')}</button>}>
+      actions={<button type="button" className={`${quietButton} bg-control`} onClick={onClose}>{tCommon('close')}</button>}>
       <MenuItem buttonRef={firstRef} icon={Pencil} label={t('rename')} onClick={onRename} />
       <MenuItem icon={Trash2} label={t('deleteOnly')} onClick={onDelete} />
     </FolderDialog>
@@ -120,7 +120,7 @@ export function PackMenuDialog({ title, onMove, onSelect, onDelete, onClose }: {
   const firstRef = useRef<HTMLButtonElement>(null);
   return (
     <FolderDialog title={title} initialFocusRef={firstRef} onClose={onClose}
-      actions={<button type="button" className={`${quietButton} bg-[#414F66]`} onClick={onClose}>{tCommon('close')}</button>}>
+      actions={<button type="button" className={`${quietButton} bg-control`} onClick={onClose}>{tCommon('close')}</button>}>
       <MenuItem buttonRef={firstRef} icon={Folder} label={t('moveTo')} onClick={onMove} />
       <MenuItem icon={SquareCheck} label={t('selectPacks')} onClick={onSelect} />
       <MenuItem icon={Trash2} label={t('deletePack')} onClick={onDelete} />
@@ -153,11 +153,11 @@ export function MoveDialog({ subject, folders, current, destination, onChoose, o
     const Icon = folder ? Folder : Inbox;
     return (
       <button key={id ?? 'unfiled'} ref={id === startId ? startRef : undefined} type="button" disabled={current === id} aria-pressed={chosen} onClick={() => onChoose(folder)}
-        className={`${folderRow} relative ${chosen ? 'bg-[#283446] before:absolute before:left-0 before:inset-y-2 before:w-1 before:rounded-sm before:bg-[#00B8D4]' : ''}`}>
-        <Icon aria-hidden className={`w-6 h-6 shrink-0 ${chosen ? 'text-white' : 'text-[#A6B4C9]'}`} strokeWidth={1.7} />
+        className={`${folderRow} relative ${chosen ? 'bg-surface-high' : ''}`}>
+        <Icon aria-hidden className={`w-6 h-6 shrink-0 ${chosen ? 'text-secondary' : 'text-muted-foreground'}`} strokeWidth={1.7} />
         <span className="min-w-0 [overflow-wrap:anywhere]">
           {folder?.name ?? t('unfiled')}
-          {current === id && <span className="block text-xs text-[#A6B4C9]">{t('currentFolder')}</span>}
+          {current === id && <span className="block text-xs text-muted-foreground">{t('currentFolder')}</span>}
         </span>
       </button>
     );
@@ -167,7 +167,7 @@ export function MoveDialog({ subject, folders, current, destination, onChoose, o
       <button type="button" className={quietButton} onClick={onClose}>{tCommon('cancel')}</button>
       <button type="button" className={primaryButton} disabled={!ready} onClick={onMove}>{t('move')}</button>
     </>}>
-      <p className="mb-2 text-[#A6B4C9] [overflow-wrap:anywhere]">{subject}</p>
+      <p className="mb-2 text-muted-foreground [overflow-wrap:anywhere]">{subject}</p>
       {row(null)}
       <FolderGroupHeading onCreate={onCreate} buttonRef={createRef} />
       {folders.map(row)}
@@ -179,8 +179,8 @@ export function MoveDialog({ subject, folders, current, destination, onChoose, o
 export function FolderGroupHeading({ onCreate, buttonRef }: { onCreate: () => void; buttonRef?: RefObject<HTMLButtonElement | null> }) {
   const t = useTranslations('play.folders');
   return (
-    <div className="mt-2 pt-1 pl-3 sm:pl-4 flex items-center justify-between border-t border-[#414F66]">
-      <h2 className="text-sm text-[#A6B4C9]">{t('folders')}</h2>
+    <div className="mt-2 pt-1 pl-3 sm:pl-4 flex items-center justify-between border-t border-surface-high">
+      <h2 className="text-sm text-muted-foreground">{t('folders')}</h2>
       <button ref={buttonRef} type="button" className={iconButton} aria-label={t('create')} title={t('create')} onClick={onCreate}>
         <Plus aria-hidden className="w-6 h-6" strokeWidth={1.7} />
       </button>
@@ -194,8 +194,8 @@ export function DeleteFolderDialog({ folder, count, onDelete, onClose }: {
   const t = useTranslations('play.folders');
   const tCommon = useTranslations('play.common');
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const box = 'mb-3 p-4 flex items-center gap-4 rounded-lg bg-[#283446]';
-  const icon = 'w-6 h-6 shrink-0 text-[#A6B4C9]';
+  const box = 'mb-3 p-4 flex items-center gap-4 rounded-lg bg-surface-high';
+  const icon = 'w-6 h-6 shrink-0 text-muted-foreground';
   return (
     <FolderDialog role="alertdialog" title={t('deleteOnly')} initialFocusRef={cancelRef} uncoveredFocusRef={cancelRef} onClose={onClose} actions={<>
       <button ref={cancelRef} type="button" className={quietButton} onClick={onClose}>{tCommon('cancel')}</button>
@@ -203,7 +203,7 @@ export function DeleteFolderDialog({ folder, count, onDelete, onClose }: {
     </>}>
       <div className={box}>
         <Folder aria-hidden className={icon} strokeWidth={1.7} />
-        <span className="min-w-0 [overflow-wrap:anywhere]">{folder.name}<span className="text-xs text-[#A6B4C9]"> · {t('packCount', { count })}</span></span>
+        <span className="min-w-0 [overflow-wrap:anywhere]">{folder.name}<span className="text-xs text-muted-foreground"> · {t('packCount', { count })}</span></span>
       </div>
       {count > 0 && <>
         <div className={box}>
@@ -212,7 +212,7 @@ export function DeleteFolderDialog({ folder, count, onDelete, onClose }: {
           <Inbox aria-hidden className={icon} strokeWidth={1.7} />
           <span>{t('unfiled')}</span>
         </div>
-        <p className="text-[#A6B4C9]">{t('packsKept')}</p>
+        <p className="text-muted-foreground">{t('packsKept')}</p>
       </>}
     </FolderDialog>
   );

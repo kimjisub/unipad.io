@@ -6,7 +6,8 @@ import { Check, ChevronLeft, Ellipsis, Folder, Inbox, List, Plus, RotateCw, Squa
 import type { StoredUniPack } from '@/lib/unipack';
 import { packAccessibleName, packDisplayTitle } from '@/lib/unipack/packTitle';
 import { packsInFolder, sortedFolders, type PackFolder, type PackFolders } from '@/lib/unipack/packFolders';
-import { FolderGroupHeading, folderRow, iconButton, iconButtonStyle, primaryButton, quietButton } from './FolderDialogs';
+import { PackCover, storeCover } from './PackCover';
+import { FolderGroupHeading, folderRow, iconButton, primaryButton, quietButton } from './FolderDialogs';
 import { listboxTargetIndex } from './listboxNavigation';
 import type { LibraryView } from './usePackFolders';
 
@@ -14,7 +15,7 @@ import type { LibraryView } from './usePackFolders';
 export function FoldersButton({ onClick }: { onClick: () => void }) {
   const t = useTranslations('play.folders');
   return (
-    <button type="button" className={`${iconButtonStyle} w-[44px] gap-0.5`} aria-label={t('overview')} title={t('overview')} onClick={onClick}>
+    <button type="button" className={`${iconButton} gap-0.5`} aria-label={t('overview')} title={t('overview')} onClick={onClick}>
       <ChevronLeft aria-hidden className="w-[18px] h-[18px]" strokeWidth={1.7} />
       <Folder aria-hidden className="w-[20px] h-[20px]" strokeWidth={1.7} />
     </button>
@@ -36,7 +37,7 @@ export function FolderHeader({ title, onBack, onSelect, onMenu, onRetry }: {
       {onBack && <FoldersButton onClick={onBack} />}
       <h1 tabIndex={-1} className="flex-1 min-w-0 px-1 text-xl font-medium leading-snug outline-none line-clamp-2 [&:lang(ko)]:break-keep [overflow-wrap:anywhere]">{title}</h1>
       {onRetry && (
-        <button type="button" className={`${quietButton} inline-flex items-center gap-2 text-[#A6B4C9]`} onClick={onRetry}>
+        <button type="button" className={`${quietButton} inline-flex items-center gap-2 text-muted-foreground`} onClick={onRetry}>
           <RotateCw aria-hidden className="w-5 h-5 shrink-0" strokeWidth={1.7} />
           {t('retryRead')}
         </button>
@@ -65,9 +66,9 @@ export function FolderOverview({ record, packs, onOpen, onCreate }: {
   const ids = packs.map(pack => pack.id);
   const row = (key: string, Icon: LucideIcon, name: string, count: ReactNode, view: LibraryView) => (
     <button key={key} type="button" className={folderRow} onClick={() => onOpen(view)}>
-      <Icon aria-hidden className="w-6 h-6 shrink-0 text-[#A6B4C9]" strokeWidth={1.7} />
+      <Icon aria-hidden className="w-6 h-6 shrink-0 text-muted-foreground" strokeWidth={1.7} />
       <span className="flex-1 min-w-0 [overflow-wrap:anywhere]">{name}</span>
-      <span className="shrink-0 text-xs text-[#A6B4C9]">{count}</span>
+      <span className="shrink-0 text-xs text-muted-foreground">{count}</span>
     </button>
   );
   return (
@@ -86,7 +87,7 @@ export function EmptyFolder({ onChoose }: { onChoose?: () => void }) {
   const t = useTranslations('play.folders');
   return (
     <div className="min-h-full flex flex-col items-center justify-center gap-4 p-4 text-center text-sm">
-      <Folder aria-hidden className="w-12 h-12 text-[#A6B4C9]" strokeWidth={1.2} />
+      <Folder aria-hidden className="w-12 h-12 text-muted-foreground" strokeWidth={1.2} />
       <p>{t('empty')}</p>
       {onChoose && (
         <button type="button" className={primaryButton} onClick={onChoose}>
@@ -130,13 +131,16 @@ export function PackPicker({ packs, checked, folderName, onToggle }: {
         return (
           <div key={pack.id} data-pack-id={pack.id} role="option" aria-selected={isChecked} aria-label={packAccessibleName(pack) || undefined}
             tabIndex={index === 0 ? 0 : -1} onClick={() => onToggle(pack.id)}
-            className={`${folderRow} cursor-pointer select-none focus-visible:outline-offset-[-2px] ${isChecked ? 'bg-[#283446]' : ''}`}>
-            <span aria-hidden className={`w-6 h-6 shrink-0 rounded border-2 flex items-center justify-center ${isChecked ? 'bg-white border-white text-[#161E2B]' : 'border-[#A6B4C9]'}`}>
+            className={`${folderRow} cursor-pointer select-none focus-visible:outline-offset-[-2px] ${isChecked ? 'bg-surface-high' : ''}`}>
+            <span aria-hidden className={`w-6 h-6 shrink-0 rounded border-2 flex items-center justify-center ${isChecked ? 'border-secondary bg-secondary text-background' : 'border-muted-foreground'}`}>
               {isChecked && <Check className="w-5 h-5" strokeWidth={2.5} />}
             </span>
+            <span className="block h-[40px] w-[40px] shrink-0 rounded-lg bg-well p-1">
+              <PackCover cover={pack.cover ?? storeCover(pack.storeCode)} rows={pack.buttonX} columns={pack.buttonY} className="h-full w-full" />
+            </span>
             <span className="min-w-0">
-              <span className="block truncate font-medium">{packDisplayTitle(pack)}</span>
-              <span className="block truncate text-xs text-[#A6B4C9]">{[pack.producerName, folder].filter(Boolean).join(' · ')}</span>
+              <span className="block truncate text-base font-medium">{packDisplayTitle(pack)}</span>
+              <span className="block truncate text-xs text-muted-foreground">{[pack.producerName, folder].filter(Boolean).join(' · ')}</span>
             </span>
           </div>
         );
@@ -149,7 +153,7 @@ export function SelectionBar({ count, onCancel, onMove }: { count: number; onCan
   const t = useTranslations('play.folders');
   const tCommon = useTranslations('play.common');
   return (
-    <div className="shrink-0 flex flex-wrap items-center gap-x-2 mt-2 pt-2 border-t border-[#414F66] text-sm">
+    <div className="shrink-0 flex flex-wrap items-center gap-x-2 mt-2 pt-2 border-t border-surface-high text-sm">
       <span role="status" className="px-1">{t('selectedCount', { count })}</span>
       <button type="button" className={quietButton} onClick={onCancel}>{tCommon('cancel')}</button>
       <button type="button" className={`${primaryButton} ml-auto`} disabled={count === 0} onClick={onMove}>

@@ -15,7 +15,8 @@ export interface PlayToastNotice {
 
 interface PlayToastProps {
   notice: PlayToastNotice | null;
-  /** Width in px taken by a sheet on the right edge (the open menu); the notice centres in the space left of it. */
+  /** Widths in px taken by the open menu's columns; the notice centres in the space between them. */
+  leftInset?: number;
   rightInset?: number;
 }
 
@@ -28,14 +29,14 @@ interface PlayToastProps {
  * elsewhere on it reach the pads and buttons under it while it is shown. Its region is a
  * status, so screen readers read each notice.
  */
-export function PlayToast({ notice, rightInset = 0 }: PlayToastProps) {
+export function PlayToast({ notice, leftInset = 0, rightInset = 0 }: PlayToastProps) {
   return (
     // Keep the live region, but remove obsolete text immediately without waiting for an exit animation.
     <div role="status" aria-live="polite" aria-atomic="true">
       {notice && (
         <motion.div
           className="pointer-events-none fixed bottom-6 z-[200] w-max flex items-center gap-3 px-4 py-2 rounded-2xl bg-black/80 text-xs text-center text-white border border-white/15"
-          style={{ left: `calc(50% - ${rightInset / 2}px)`, maxWidth: `calc(100% - ${rightInset}px - 2rem)` }}
+          style={{ left: `calc(50% + ${(leftInset - rightInset) / 2}px)`, maxWidth: `calc(100% - ${leftInset + rightInset}px - 2rem)` }}
           initial={{ opacity: 0, x: '-50%', y: 10, scale: 0.97 }}
           animate={{ opacity: 1, x: '-50%', y: 0, scale: 1 }}
           transition={{ duration: 0.2 }}

@@ -30,9 +30,13 @@ export const noFolders = {
   setView: noop, showNewPack: noop, refresh: async () => true,
 };
 
-/** Every callback the pack list requires, each doing nothing, and no pack folders. */
+/** Every callback the pack list requires, each doing nothing, its settings, and no pack folders. */
 export const mainScreenCallbacks = {
   folders: noFolders, onFolderNotice: noop, onRefreshPacks: async () => {},
   onPlay: noop, onOpenStore: noop, onImport: noop, onImportTheme: noop, onDeletePack: noop,
   onDeleteTheme: noop, onApplyTheme: noop, onClearTheme: noop, onToggleBookmark: noop,
+  settings: {
+    onOpen: async () => {}, slideMode: false, onSlideModeChange: noop, traceLogStyle: 'numbers', onTraceLogStyleChange: noop,
+    onShowFirstPlayGuide: noop, launchpadConnected: false, launchpadOpen: false, onOpenLaunchpad: noop,
+  },
 };

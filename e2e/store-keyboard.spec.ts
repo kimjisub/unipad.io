@@ -5,6 +5,18 @@ import { test, expect, expectPads, stateTimeout } from './browser';
 import { connectStore, startEachPageOnSocket } from './database';
 import { markFirstPlayDone, seedSavedPacks } from './saved-packs';
 
+// The Firefox project turns the content sandbox off for its sound tests. That Firefox drops real mouse
+// presses at some places in the window, even on a page with two plain buttons. Nothing here listens to
+// sound, so these tests press in Firefox as people run it.
+test.use({
+  launchOptions: [async ({ browserName, launchOptions }, run) => {
+    if (browserName !== 'firefox') return run(launchOptions);
+    const env = { ...(launchOptions.env ?? process.env) };
+    delete env.MOZ_DISABLE_CONTENT_SANDBOX;
+    await run({ ...launchOptions, env, firefoxUserPrefs: { ...launchOptions.firefoxUserPrefs, 'media.cubeb.sandbox': true } });
+  }, { scope: 'worker' }],
+});
+
 // The store sorts by download count, most first.
 const PACKS = ['First', 'Second', 'Third'].map((title, i) => ({
   code: `keyboard-${i}`,
@@ -20,16 +32,16 @@ const [first, second, third] = PACKS.map((pack) => pack.title);
 const store = (page: Page) => page.getByRole('dialog');
 const search = (page: Page) => store(page).getByRole('textbox');
 
-async function openStore(page: Page, context: BrowserContext, touch = false, keyboard = false) {
-  const database = await connectStore(context, PACKS.length, Object.fromEntries(PACKS.map((pack) => [pack.code, pack])));
+async function openStore(page: Page, context: BrowserContext, touch = false, keyboard = false, packs = PACKS) {
+  const database = await connectStore(context, packs.length, Object.fromEntries(packs.map((pack) => [pack.code, pack])));
   await markFirstPlayDone(page);
-  await database.publish(PACKS.length);
+  await database.publish(packs.length);
   const opener = page.getByRole('button', { name: 'Get a pack', exact: true });
   if (keyboard) {
     await opener.focus();
     await page.keyboard.press('Enter');
   } else await opener.click();
-  await expect(store(page).getByRole('option')).toHaveCount(PACKS.length, { timeout: stateTimeout });
+  await expect(store(page).getByRole('option')).toHaveCount(packs.length, { timeout: stateTimeout });
   await expect(touch ? store(page) : search(page)).toBeFocused({ timeout: stateTimeout });
 }
 
@@ -43,7 +55,7 @@ async function recordDownloads(page: Page) {
   return urls;
 }
 
-const KEY_CODES: Record<string, number> = { Enter: 13, ArrowDown: 40 };
+const KEY_CODES: Record<string, number> = { Enter: 13, ArrowDown: 40, ArrowRight: 39 };
 
 /**
  * Sends the keydown an input method sends with the key that finishes or moves inside a composed
@@ -64,72 +76,149 @@ async function expectSelected(page: Page, title: string) {
   await expect(selected).toHaveAccessibleName(`${title} by Browser Test`);
 }
 
-test('up and down arrows move the store selection and wrap at the ends', async ({ page, context }, testInfo) => {
-  await openStore(page, context);
+// Narrow screens list the packs one under another; wide ones lay them out in a grid, where the packs
+// here share one row and left and right step through them.
+for (const { layout, viewport, next, previous } of [
+  { layout: 'list', viewport: { width: 900, height: 800 }, next: 'ArrowDown', previous: 'ArrowUp' },
+  { layout: 'grid', viewport: { width: 1280, height: 800 }, next: 'ArrowRight', previous: 'ArrowLeft' },
+]) test.describe(`one pack at a time in the ${layout}`, () => {
+  test.use({ viewport });
 
-  // Arrows typed in the search field move the selection.
-  await search(page).click();
-  await expectSelected(page, first);
-  await page.keyboard.press('ArrowUp');
-  await expectSelected(page, third);
-  await page.keyboard.press('ArrowDown');
-  await expectSelected(page, first);
-  await page.keyboard.press('ArrowDown');
-  await expectSelected(page, second);
-  await expect(search(page)).toBeFocused();
+  test('arrows move the store selection one pack at a time and wrap at the ends', async ({ page, context }, testInfo) => {
+    await openStore(page, context);
 
-  // Home and End stay with the text caret in the search field.
-  await page.keyboard.press('End');
-  await expectSelected(page, second);
-  await page.keyboard.press('Home');
-  await expectSelected(page, second);
+    // Arrows typed in the search field move the selection.
+    await search(page).click();
+    await expectSelected(page, first);
+    await page.keyboard.press(previous);
+    await expectSelected(page, third);
+    await page.keyboard.press(next);
+    await expectSelected(page, first);
+    await page.keyboard.press(next);
+    await expectSelected(page, second);
+    await expect(search(page)).toBeFocused();
 
-  // With the search field left, the arrows still move the selection.
-  await page.keyboard.press('Escape');
-  await expect(search(page)).not.toBeFocused();
-  await expect(store(page)).toBeVisible();
-  await page.keyboard.press('ArrowDown');
-  await expectSelected(page, third);
-  await page.keyboard.press('ArrowDown');
-  await expectSelected(page, first);
-  await page.keyboard.press('ArrowUp');
-  await expectSelected(page, third);
-  await page.keyboard.press('ArrowUp');
-  await expectSelected(page, second);
+    // Home and End stay with the text caret in the search field.
+    await page.keyboard.press('End');
+    await expectSelected(page, second);
+    await page.keyboard.press('Home');
+    await expectSelected(page, second);
 
-  await expect(store(page).getByRole('heading', { level: 3 })).toHaveText(second);
-  const screenshot = await page.screenshot({ path: testInfo.outputPath('store-arrow-selection.png'), animations: 'disabled' });
-  await testInfo.attach('store-arrow-selection', { body: screenshot, contentType: 'image/png' });
+    // With the search field left, the arrows still move the selection.
+    await page.keyboard.press('Escape');
+    await expect(search(page)).not.toBeFocused();
+    await expect(store(page)).toBeVisible();
+    await page.keyboard.press(next);
+    await expectSelected(page, third);
+    await page.keyboard.press(next);
+    await expectSelected(page, first);
+    await page.keyboard.press(previous);
+    await expectSelected(page, third);
+    await page.keyboard.press(previous);
+    await expectSelected(page, second);
+
+    await expect(store(page).getByRole('heading', { level: 3 })).toHaveText(second);
+    const screenshot = await page.screenshot({ path: testInfo.outputPath('store-arrow-selection.png'), animations: 'disabled' });
+    await testInfo.attach('store-arrow-selection', { body: screenshot, contentType: 'image/png' });
+  });
+
+  test('Enter that finishes a composed Hangul syllable in the search field does not download', async ({ page, context }) => {
+    const downloads = await recordDownloads(page);
+    await openStore(page, context);
+    await search(page).click();
+    await expectSelected(page, first);
+
+    await pressComposingKey(page, 'Enter', 'isComposing');
+    await pressComposingKey(page, 'Enter', 'keyCode229');
+    // Once a plain arrow has moved the selection, any download those keys started shows its Cancel or Retry button.
+    await page.keyboard.press(next);
+    await expectSelected(page, second);
+    await expect(store(page).getByRole('button', { name: /^(Cancel|Retry)$/ })).toHaveCount(0);
+
+    // Enter once the syllable is done still downloads the selected pack.
+    await page.keyboard.press('Enter');
+    await expect.poll(() => downloads).toEqual([PACKS[1].url]);
+  });
+
+  test('arrows inside a composed Hangul syllable in the search field do not move the selection', async ({ page, context }) => {
+    await openStore(page, context);
+    await search(page).click();
+    await expectSelected(page, first);
+
+    await pressComposingKey(page, next, 'isComposing');
+    await pressComposingKey(page, next, 'keyCode229');
+    // A plain arrow after them moves one step from where the selection started.
+    await page.keyboard.press(next);
+    await expectSelected(page, second);
+  });
+
+  test('Enter after a mouse press on the YouTube button downloads the pack picked afterwards', async ({ page, context }) => {
+    await page.addInitScript(() => {
+      const opened: string[] = [];
+      Object.assign(window, { openedUrls: opened });
+      window.open = (url) => {
+        opened.push(String(url));
+        return null;
+      };
+    });
+    const downloads = await recordDownloads(page);
+    await openStore(page, context);
+
+    // Chrome leaves focus on a pressed button even though Tab never reaches this one.
+    await store(page).getByRole('button', { name: 'YouTube', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { openedUrls: string[] }).openedUrls.length)).toBe(1);
+    await page.keyboard.press(next);
+    await expectSelected(page, second);
+
+    await page.keyboard.press('Enter');
+    await expect.poll(() => downloads).toEqual([PACKS[1].url]);
+    await expectSelected(page, second);
+    expect(await page.evaluate(() => (window as unknown as { openedUrls: string[] }).openedUrls.length)).toBe(1);
+  });
+
+  test('the details panel shows the selected pack after fast arrow presses', async ({ page, context }) => {
+    // Thirty rounds of key presses, each followed by a check of the panel.
+    test.setTimeout(60_000);
+    await openStore(page, context);
+    await search(page).click();
+
+    for (let round = 0; round < 30; round++) {
+      for (let press = 0; press < 3 + (round % 7); press++) await page.keyboard.press(round % 2 ? previous : next);
+      const selected = await store(page).getByRole('listbox').locator('[aria-selected="true"]').getAttribute('aria-label');
+      await expect(store(page).getByRole('heading', { level: 3 }), `round ${round}`).toHaveText(selected!.replace(' by Browser Test', ''));
+    }
+  });
 });
 
-test('Enter that finishes a composed Hangul syllable in the search field does not download', async ({ page, context }) => {
-  const downloads = await recordDownloads(page);
-  await openStore(page, context);
-  await search(page).click();
-  await expectSelected(page, first);
+test('in the grid up and down move one visual row, and the selected pack stays in view', async ({ page, context }, testInfo) => {
+  const packs = Array.from({ length: 23 }, (_, i) => ({ ...PACKS[0], code: `grid-${i}`, title: `Grid ${i}`, downloadCount: 100 - i }));
+  await openStore(page, context, false, false, packs);
+  await expect(store(page).getByRole('option').last()).toHaveCSS('transform', 'none');
+  const tops = await store(page).getByRole('option').evaluateAll(options => options.map(option => (option as HTMLElement).offsetTop));
+  const columns = tops.filter(top => top === tops[0]).length;
+  expect(columns).toBeGreaterThan(2);
+  const lastInColumn = (column: number) => Math.min(column + columns * (Math.ceil(packs.length / columns) - 1), packs.length - 1);
 
-  await pressComposingKey(page, 'Enter', 'isComposing');
-  await pressComposingKey(page, 'Enter', 'keyCode229');
-  // Once a plain arrow has moved the selection, any download those keys started shows its Cancel or Retry button.
+  await page.keyboard.press('ArrowRight');
+  await expectSelected(page, 'Grid 1');
   await page.keyboard.press('ArrowDown');
-  await expectSelected(page, second);
-  await expect(store(page).getByRole('button', { name: /^(Cancel|Retry)$/ })).toHaveCount(0);
-
-  // Enter once the syllable is done still downloads the selected pack.
-  await page.keyboard.press('Enter');
-  await expect.poll(() => downloads).toEqual([PACKS[1].url]);
-});
-
-test('arrows inside a composed Hangul syllable in the search field do not move the selection', async ({ page, context }) => {
-  await openStore(page, context);
-  await search(page).click();
-  await expectSelected(page, first);
-
-  await pressComposingKey(page, 'ArrowDown', 'isComposing');
-  await pressComposingKey(page, 'ArrowDown', 'keyCode229');
-  // A plain arrow after them moves one step from where the selection started.
+  await expectSelected(page, `Grid ${1 + columns}`);
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expectSelected(page, `Grid ${lastInColumn(1)}`);
+  const selected = store(page).getByRole('listbox').locator('[aria-selected="true"]');
+  await expect(selected).toBeInViewport({ ratio: 1 });
+  await testInfo.attach('store-grid-last-row', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
   await page.keyboard.press('ArrowDown');
-  await expectSelected(page, second);
+  await expectSelected(page, 'Grid 1');
+  await expect(selected).toBeInViewport({ ratio: 1 });
+
+  // Typed text keeps left and right for its caret; up and down still move.
+  await search(page).fill('Grid');
+  await page.keyboard.press('ArrowLeft');
+  await expectSelected(page, 'Grid 1');
+  await page.keyboard.press('ArrowDown');
+  await expectSelected(page, `Grid ${1 + columns}`);
 });
 
 test('Enter on a focused store button presses that button instead of downloading', async ({ page, context }, testInfo) => {
@@ -173,44 +262,6 @@ test('Chrome\'s plain Enter after a finished Hangul syllable downloads the selec
   });
   await expect.poll(() => downloads).toEqual([PACKS[0].url]);
 });
-
-test('Enter after a mouse press on a row button downloads the pack picked afterwards', async ({ page, context }) => {
-  await page.addInitScript(() => {
-    const opened: string[] = [];
-    Object.assign(window, { openedUrls: opened });
-    window.open = (url) => {
-      opened.push(String(url));
-      return null;
-    };
-  });
-  const downloads = await recordDownloads(page);
-  await openStore(page, context);
-
-  // Chrome leaves focus on a pressed button even though Tab never reaches the row buttons.
-  await store(page).getByRole('option', { name: `${first} by Browser Test` }).getByRole('button', { name: 'YT' }).click();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { openedUrls: string[] }).openedUrls.length)).toBe(1);
-  await page.keyboard.press('ArrowDown');
-  await expectSelected(page, second);
-
-  await page.keyboard.press('Enter');
-  await expect.poll(() => downloads).toEqual([PACKS[1].url]);
-  await expectSelected(page, second);
-  expect(await page.evaluate(() => (window as unknown as { openedUrls: string[] }).openedUrls.length)).toBe(1);
-});
-
-test('the details panel shows the selected pack after fast arrow presses', async ({ page, context }) => {
-  // Thirty rounds of key presses, each followed by a check of the panel.
-  test.setTimeout(60_000);
-  await openStore(page, context);
-  await search(page).click();
-
-  for (let round = 0; round < 30; round++) {
-    for (let press = 0; press < 3 + (round % 7); press++) await page.keyboard.press(round % 2 ? 'ArrowUp' : 'ArrowDown');
-    const selected = await store(page).getByRole('listbox').locator('[aria-selected="true"]').getAttribute('aria-label');
-    await expect(store(page).getByRole('heading', { level: 3 }), `round ${round}`).toHaveText(selected!.replace(' by Browser Test', ''));
-  }
-});
-
 
 test.describe('touch store focus', () => {
   test.use({ hasTouch: true, viewport: { width: 740, height: 360 } });
@@ -455,7 +506,7 @@ test.describe('touch device with a hardware keyboard', () => {
   test('arrows and Enter download and retry the selected pack without closing the store', async ({ page, context }, info) => {
     const downloads = await recordDownloads(page);
     await openStore(page, context, true);
-    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowRight');
     await expectSelected(page, second);
     await page.keyboard.press('Enter');
     await expect.poll(() => downloads).toEqual([PACKS[1].url]);
@@ -470,7 +521,7 @@ test.describe('touch device with a hardware keyboard', () => {
   test('Enter plays the selected pack after it has downloaded', async ({ page, context }) => {
     await page.route((url) => url.hostname === 'unipad-browser-test.invalid', route => route.fulfill({ path: 'e2e/fixtures/basic.uni' }));
     await openStore(page, context, true);
-    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowRight');
     await expectSelected(page, second);
     await page.keyboard.press('Enter');
     await expect(store(page).locator(`[data-store-code="${PACKS[1].code}"]`).getByRole('button', { name: 'Play', exact: true })).toBeVisible({ timeout: stateTimeout });

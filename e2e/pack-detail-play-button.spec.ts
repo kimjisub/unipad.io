@@ -3,7 +3,7 @@ import { seedSavedPacks } from './saved-packs';
 import { reachable, resize } from './layout';
 
 const COPY = {
-  'ko-KR': { play: '재생', delete: '유니팩 삭제' },
+  'ko-KR': { play: '연주하기', delete: '유니팩 삭제' },
   'en-US': { play: 'Play', delete: 'Delete UniPack' },
 };
 
@@ -72,9 +72,9 @@ for (const [locale, copy] of Object.entries(COPY)) {
           expect(state.icon.left, 'the icon keeps room from the button\'s left edge').toBeGreaterThanOrEqual(state.button.left + 8);
           expect(state.icon.right, 'the icon sits before the label').toBeLessThanOrEqual(state.label.left);
           expect(state.label.right, 'the label keeps room from the button\'s right edge').toBeLessThanOrEqual(state.button.right - 8);
-          // Side by side when both fit, otherwise the delete button moves below the play button.
-          if (state.remove.top < state.button.bottom) {
-            expect(state.button.right, 'the play button ends before the delete button').toBeLessThanOrEqual(state.remove.left);
+          // Side by side when both fit, otherwise the play button takes the row below.
+          if (state.remove.top < state.button.bottom && state.button.top < state.remove.bottom) {
+            expect(state.remove.right, 'the delete button ends before the play button').toBeLessThanOrEqual(state.button.left);
           }
           expect(state.button.left, 'the play button starts in its row').toBeGreaterThanOrEqual(state.row.left - 0.1);
           expect(state.button.right, 'the play button ends in its row').toBeLessThanOrEqual(state.row.right + 0.1);
@@ -86,13 +86,6 @@ for (const [locale, copy] of Object.entries(COPY)) {
           expect(state.remove.right, 'the delete button ends on the screen').toBeLessThanOrEqual(screen.width);
           expect(state.documentWidth, 'the page does not scroll sideways').toBe(state.viewportWidth);
           expect(await reachable(play), 'the play button can be pressed').toEqual({ inside: true, pressable: true });
-          // On the shortest screens a delete button moved below can start under the panel's lower edge;
-          // the panel scrolls to it.
-          await remove.scrollIntoViewIfNeeded();
-          if (state.remove.top >= state.button.bottom) {
-            const below = await page.screenshot({ path: info.outputPath(`${name}-delete.png`), animations: 'disabled' });
-            await info.attach(`${name}-delete`, { body: below, contentType: 'image/png' });
-          }
           expect(await reachable(remove), 'the delete button can be pressed').toEqual({ inside: true, pressable: true });
         });
       }

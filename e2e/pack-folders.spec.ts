@@ -157,7 +157,7 @@ test('existing packs start unfiled and keep their order, records and archives th
   // A filed pack opens and plays as before.
   await openFolder(page, '연습');
   await row(page, 'Pulse Study').click();
-  await button(page, '재생').first().click();
+  await button(page, '연주하기').first().click();
   await expectPads(page);
   const starts = await page.evaluate(() => window.browserProbe.audio.starts.length);
   await page.locator('[data-pad="0,0"]').click();
@@ -400,7 +400,7 @@ for (const cause of ['a failed read', 'a damaged record', 'a newer version'] as 
     await expect(failure).toHaveCount(0);
     await expect(heading(page, '전체')).toBeVisible();
     await row(page, 'Warm Up').click();
-    await button(page, '재생').first().click();
+    await button(page, '연주하기').first().click();
     await expectPads(page);
     // The injected read failure would also stop this check; end it first.
     await page.evaluate(() => sessionStorage.removeItem('failFolderReads'));

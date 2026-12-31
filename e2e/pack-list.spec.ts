@@ -225,7 +225,7 @@ test('a short pack list is one Tab stop and arrow, Home and End keys move focus 
   await option(page, middle).click();
 
   // Tab enters the list on the selected row, not on the first one.
-  await page.getByRole('button', { name: '+ Import', exact: true }).focus();
+  await page.getByRole('button', { name: 'Sort descending', exact: true }).focus();
   await page.keyboard.press('Tab');
   await expectActive(page, middle);
 
@@ -243,19 +243,12 @@ test('a short pack list is one Tab stop and arrow, Home and End keys move focus 
   await expectActive(page, first);
   await expect(list(page).locator('[tabindex="0"]')).toHaveCount(1);
 
-  // Test the list's Tab order within the page. Headless Firefox keeps the last element
-  // focused when Tab would enter browser chrome, so provide an explicit next stop.
-  await page.evaluate(() => {
-    const next = document.createElement('button');
-    next.id = 'after-pack-list';
-    // WebKit's default Tab navigation requires buttons to opt in explicitly.
-    next.tabIndex = 0;
-    next.textContent = 'After pack list';
-    document.body.append(next);
-  });
-  // Tab leaves the list instead of walking through every row.
+  // Tab leaves the list for the button drawn under it instead of walking through every row.
+  const next = page.getByRole('button', { name: '+ Import', exact: true });
+  // WebKit's default Tab navigation requires buttons to opt in explicitly.
+  await next.evaluate((button: HTMLButtonElement) => { button.tabIndex = 0; });
   await page.keyboard.press('Tab');
-  await expect(page.locator('#after-pack-list')).toBeFocused();
+  await expect(next).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(option(page, first)).toBeFocused();
 });
@@ -293,7 +286,7 @@ test('Space selects the focused pack and Enter plays it', async ({ page }) => {
 
 test('rows hold no separate controls and the empty search result sits outside the list', async ({ page }) => {
   await openListWithThreePacks(page);
-  // The newest pack starts selected, so click another row to open its play strip.
+  // The newest pack starts selected, so click another row to select it.
   await option(page, middle).click();
   await expect(option(page, middle)).toHaveAttribute('aria-selected', 'true');
   await expect(list(page).getByRole('button')).toHaveCount(0);
@@ -304,16 +297,16 @@ test('rows hold no separate controls and the empty search result sits outside th
 });
 
 /**
- * Selects the middle pack, then focuses the theme button as Tab does. Safari's Tab reaches buttons
+ * Selects the middle pack, then focuses the import button as Tab does. Safari's Tab reaches buttons
  * only with its "Press Tab to highlight each item" setting, so the button is focused directly.
  */
-async function focusThemeButtonWithPackSelected(page: Page) {
+async function focusImportButtonWithPackSelected(page: Page) {
   await option(page, middle).click();
   await expect(option(page, middle)).toHaveAttribute('aria-selected', 'true');
 
-  const theme = page.getByRole('button', { name: 'Theme', exact: true });
-  await theme.focus();
-  await expect(theme).toBeFocused();
+  const importButton = page.getByRole('button', { name: '+ Import', exact: true });
+  await importButton.focus();
+  await expect(importButton).toBeFocused();
 }
 
 /** The main screen is still showing the list with the middle pack selected, and nothing is open over it. */
@@ -326,7 +319,7 @@ async function expectListUntouched(page: Page) {
 
 test('Enter on a focused button presses that button and leaves the selected pack closed', async ({ page }) => {
   await openListWithThreePacks(page);
-  await focusThemeButtonWithPackSelected(page);
+  await focusImportButtonWithPackSelected(page);
 
   const chooser = page.waitForEvent('filechooser');
   await page.keyboard.press('Enter');
@@ -342,7 +335,7 @@ test('Enter on a focused button presses that button and leaves the selected pack
 
 test('Backspace and Delete on a focused button leave the selected pack alone', async ({ page }) => {
   await openListWithThreePacks(page);
-  await focusThemeButtonWithPackSelected(page);
+  await focusImportButtonWithPackSelected(page);
   // WebKit's own Backspace on a button goes back a page, which here would reopen an imported pack;
   // a second entry for this page keeps it on the list.
   await page.evaluate(() => history.pushState(null, '', location.href));
@@ -792,8 +785,10 @@ for (const theme of [false, true]) test(`${theme ? 'theme' : 'pack'} deletion bl
   await page.reload();
   await expect(list(page).getByRole('option')).toHaveCount(3);
   const selected = option(page, 'Bravo by Tests');
-  if (theme) await page.getByRole('button', { name: 'Delete theme' }).click();
-  else {
+  if (theme) {
+    await openSettings(page);
+    await page.getByRole('button', { name: 'Delete theme' }).click();
+  } else {
     await selected.click();
     await selected.focus();
     await page.keyboard.press('Delete');
@@ -834,6 +829,12 @@ for (const theme of [false, true]) test(`${theme ? 'theme' : 'pack'} deletion bl
 
 const resetTheme = (page: Page) => page.getByRole('button', { name: 'Reset', exact: true });
 const applyTheme = (page: Page) => page.getByRole('button', { name: 'Apply', exact: true });
+const themeCard = (page: Page, name: string) => page.getByRole('listitem').filter({ hasText: name });
+
+async function openSettings(page: Page) {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+}
 
 test('a reopened page marks the saved theme and resets it without opening a pack', async ({ page }, info) => {
   await page.goto('/play');
@@ -843,28 +844,26 @@ test('a reopened page marks the saved theme and resets it without opening a pack
   const savedThemeId = await themeSetting(page);
 
   await page.goto('/play');
-  // The last played pack opens selected; selecting it again shows the library summary with its themes.
-  await option(page, last).click();
-  await expect(option(page, last)).toHaveAttribute('aria-selected', 'false');
-  await expect(page.getByText('Saved theme', { exact: true })).toBeVisible();
+  await openSettings(page);
+  const [saved, original] = [themeCard(page, 'Saved theme'), themeCard(page, 'Default theme')];
+  await expect(saved.getByText('In use', { exact: true })).toBeVisible();
   await info.attach('reopened', { body: await page.screenshot(), contentType: 'image/png' });
-  await expect(resetTheme(page)).toBeVisible();
-  await expect(applyTheme(page)).toHaveCount(0);
+  await expect(applyTheme(page)).toHaveCount(1);
   expect(await themeSetting(page)).toBe(savedThemeId);
 
-  await resetTheme(page).click();
-  await expect(resetTheme(page)).toHaveCount(0);
-  await expect(applyTheme(page)).toBeVisible();
+  // Applying the default theme is the reset.
+  await original.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(original.getByText('In use', { exact: true })).toBeVisible();
+  await expect(saved.getByRole('button', { name: 'Apply', exact: true })).toBeVisible();
   await expect.poll(() => themeSetting(page)).toBe('');
   await info.attach('reset', { body: await page.screenshot(), contentType: 'image/png' });
 
   // Resetting keeps the imported theme and pack.
   await page.reload();
-  await option(page, last).click();
-  await expect(option(page, last)).toHaveAttribute('aria-selected', 'false');
-  await expect(page.getByText('Saved theme', { exact: true })).toBeVisible();
-  await expect(applyTheme(page)).toBeVisible();
-  await expect(resetTheme(page)).toHaveCount(0);
+  await expect(list(page).getByRole('option')).toHaveCount(1);
+  await openSettings(page);
+  await expect(original.getByText('In use', { exact: true })).toBeVisible();
+  await expect(saved.getByRole('button', { name: 'Apply', exact: true })).toBeVisible();
 });
 
 test('a saved theme setting whose theme is gone marks nothing', async ({ page }) => {

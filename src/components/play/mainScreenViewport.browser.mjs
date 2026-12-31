@@ -125,7 +125,7 @@ const quit = async () => {
   }
   await tap(`document.querySelector('button[aria-label="Open menu"]')`);
   await until(`!!document.querySelector('[role="dialog"]')`);
-  // The menu slides in; on a busy machine the slide can start late, so wait for it to end.
+  // The menu fades in; on a busy machine the fade can start late, so wait for it to end.
   await until(settled(button('Quit')));
   await tap(button('Quit'));
   await until(`!!${row} && !document.querySelector('[data-pad]')`);
@@ -161,24 +161,24 @@ try {
   await tap(`${row}.querySelector('div.flex-1')`);
   await until(`!!${detail}`);
   await snapshot('home-selected-initial');
-  console.log('Initial detail play geometry', JSON.stringify(await geometry(`${detail}.querySelector('button.group')`)));
+  console.log('Initial detail play geometry', JSON.stringify(await geometry(`${detail}.querySelector('.btn-primary')`)));
   let scenario = 0;
   for (const [width, height] of [[800, 300], [390, 844], [1280, 800], [800, 300]]) {
     await command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await wait(300);
-    await reach(`${detail}.querySelector('.text-lg')`);
-    await reach(`${detail}.querySelector('.text-xs')`);
+    await reach(`${detail}.querySelector('h2')`);
+    await reach(`${detail}.querySelector('h2 + p')`);
     await tap(`${detail}.querySelector('button[aria-label="Add bookmark"]')`);
     await until(`!!document.querySelector('button[aria-label="Remove bookmark"]')`);
     await tap(`${detail}.querySelector('button[aria-label="Remove bookmark"]')`);
     await until(`!!document.querySelector('button[aria-label="Add bookmark"]')`);
     await snapshot(`home-${scenario}-title`);
-    await reach(`${detail}.querySelector('button.group')`);
+    await reach(`${detail}.querySelector('.btn-primary')`);
     await snapshot(`home-${scenario}-play`);
     await tap(`${detail}.querySelector('button[aria-label="Delete UniPack"]')`);
     await until(`!!document.querySelector('[role="alertdialog"]')`);
     await tap(button('Cancel'));
-    await tap(`${detail}.querySelector('button.group')`);
+    await tap(`${detail}.querySelector('.btn-primary')`);
     await quit();
     await tap(`${row}.querySelector(':scope > [aria-hidden="true"]')`);
     await quit();

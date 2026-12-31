@@ -285,3 +285,23 @@ test('a pack opened again starts with an empty trace that is not recording', asy
   assert.equal(result.current.state.traceLog, false);
   assert.deepEqual(traceOf(result), []);
 });
+
+// The settings screen reads and changes the same choices with no pack open.
+
+test('choices read and made with no pack open are the ones the next pack plays with', async () => {
+  const result = start({ slideMode: 'true', traceLogStyle: 'lines', volumeLevel: '3' });
+  await flush(() => result.current.readPlayPreferences());
+  assert.equal(result.current.state.slideMode, true);
+  assert.equal(result.current.state.traceLogStyle, 'lines');
+  assert.deepEqual(writes, [], 'reading saves nothing');
+  await flush(() => { result.current.setSlideMode(false); result.current.setTraceLogStyle('numbers'); });
+  assert.deepEqual(writes, [['slideMode', 'false'], ['traceLogStyle', 'numbers']]);
+  await open(result);
+  assert.equal(result.current.state.slideMode, false);
+  assert.equal(result.current.state.traceLogStyle, 'numbers');
+  assert.equal(result.current.state.volumeLevel, 3);
+  await flush(() => result.current.setSlideMode(true));
+  await flush(() => result.current.unload());
+  await flush(() => result.current.readPlayPreferences());
+  assert.equal(result.current.state.slideMode, true, 'a choice in the play menu shows in the settings');
+});

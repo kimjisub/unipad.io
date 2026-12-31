@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { LaunchpadConnectionHelp } from './LaunchpadConnectionHelp';
 
 import { useTranslations } from 'next-intl';
@@ -16,6 +16,8 @@ interface LaunchpadSettingsModalProps {
   requestedProfile: LaunchpadProfile;
   resolvedProfile: Exclude<LaunchpadProfile, 'auto'>;
   connecting?: boolean;
+  /** Move focus into the dialog, where the screen behind it cannot keep it. */
+  takesFocus?: boolean;
   onClose: () => void;
   onChangeProfile: (profile: LaunchpadProfile) => void;
   onConnect: () => void;
@@ -33,6 +35,7 @@ function LaunchpadSettingsContent({
   requestedProfile,
   resolvedProfile,
   connecting = false,
+  takesFocus = false,
   onClose,
   onChangeProfile,
   onConnect,
@@ -43,6 +46,8 @@ function LaunchpadSettingsContent({
 
   const [helpOpen, setHelpOpen] = useState(false);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (takesFocus) closeRef.current?.focus({ preventScroll: true }); }, [takesFocus]);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
   const option = LAUNCHPAD_PROFILE_OPTIONS.find(opt => opt.value === requestedProfile);
   const modelLabel = option?.labelKey ? t(option.labelKey) : (option?.label ?? requestedProfile);
@@ -54,7 +59,7 @@ function LaunchpadSettingsContent({
         <div className="absolute inset-x-4 top-12 mx-auto max-h-[calc(var(--visible-height,100vh)-4rem)] supports-[height:100dvh]:max-h-[calc(100dvh-4rem)] max-w-md overflow-y-auto rounded-xl border border-white/10 bg-[#151c28] p-4 shadow-2xl">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-white">{t('title')}</h3>
-            <button className="text-xs text-white/60 hover:text-white/80" onClick={onClose}>{tCommon('close')}</button>
+            <button ref={closeRef} className="text-xs text-white/60 hover:text-white/80" onClick={onClose}>{tCommon('close')}</button>
           </div>
 
           <div className="mt-3 space-y-3">

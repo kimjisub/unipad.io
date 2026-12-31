@@ -21,6 +21,7 @@ export {
   deleteUniPack,
   updateUniPackLastOpened,
   toggleUniPackBookmark,
+  saveUniPackCover,
   saveUniPackAutoPlay,
   saveTheme,
   getTheme,
@@ -33,4 +34,5 @@ export {
   updatePackFolders,
 } from './storage';
 export type { StoredUniPack, StoredTheme, StoredAutoPlay } from './storage';
+export { packCover, decodeCover } from './packCover';
 export { packDisplayTitle, packNameFromFileName } from './packTitle';

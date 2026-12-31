@@ -3,11 +3,11 @@ import { seedSavedPacks } from './saved-packs';
 
 // Chromium's native page search is the regression target; this does not exercise
 // the app's pack filter or a screen reader.
-for (const [locale, word] of [['en-US', 'Play'], ['ko-KR', '재생']]) {
+for (const [locale, word] of [['en-US', 'Play'], ['ko-KR', '연주하기']]) {
   test.describe(locale, () => {
     test.use({ locale });
 
-    test('native Find excludes invisible unselected playback labels', async ({ page }, info) => {
+    test('native Find matches only visible text in the rows', async ({ page }, info) => {
       await page.goto('/play');
       await seedSavedPacks(page, [
         { id: 'first', title: 'Alpha', producerName: 'Producer A', addedAt: 2 },
@@ -18,11 +18,8 @@ for (const [locale, word] of [['en-US', 'Play'], ['ko-KR', '재생']]) {
 
       for (const selectedId of ['first', 'second']) {
         const selected = page.locator(`[data-pack-id="${selectedId}"]`);
-        const flag = selected.locator(':scope > [aria-hidden]');
         await selected.click();
         await expect(selected).toHaveAttribute('aria-selected', 'true');
-        await expect(flag.locator('span')).toHaveCSS('opacity', '1');
-        await expect.poll(() => flag.evaluate(element => element.getBoundingClientRect().width)).toBe(90);
 
         const matches = await page.evaluate(word => {
           const found = [];
@@ -35,8 +32,6 @@ for (const [locale, word] of [['en-US', 'Play'], ['ko-KR', '재생']]) {
             const row = element?.closest('[data-pack-id]');
             found.push({
               text: selection.toString(), row: row?.getAttribute('data-pack-id') ?? null,
-              flag: Boolean(element?.closest('[data-pack-id] > [aria-hidden]')),
-              selected: row?.getAttribute('aria-selected') ?? null,
               opacity: element ? getComputedStyle(element).opacity : null,
               visibility: element ? getComputedStyle(element).visibility : null,
             });
@@ -49,12 +44,11 @@ for (const [locale, word] of [['en-US', 'Play'], ['ko-KR', '재생']]) {
         await info.attach(`native-find-${selectedId}-screen`, {
           body: await page.screenshot(), contentType: 'image/png',
         });
-        // The visible Autoplay badge in each row also contains the word; only hidden text must never match.
+        // The rows' playback shortcut is a picture; only the visible Autoplay label may hold the word.
         const rowMatches = matches.filter(match => match.row);
         expect(rowMatches.every(match => match.opacity === '1' && match.visibility === 'visible'), JSON.stringify(rowMatches)).toBe(true);
-        expect(rowMatches.filter(match => match.flag)).toEqual([
-          expect.objectContaining({ text: word, row: selectedId, selected: 'true', opacity: '1', visibility: 'visible' }),
-        ]);
+        // The details' Play button proves the search itself works.
+        expect(matches.some(match => !match.row && match.visibility === 'visible'), JSON.stringify(matches)).toBe(true);
       }
     });
   });

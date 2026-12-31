@@ -253,6 +253,42 @@ test('a touch store whose Close is disabled focuses the dialog without opening t
   assert.equal(document.activeElement === view.getByRole('dialog'), true);
 });
 
+test('the store keeps its place for the whole visit when the first download makes the first saved pack', () => {
+  const props = { ...storeProps, visible: true, besideLibrary: false };
+  const view = render(wrapped(StoreModal, props));
+  const beside = () => view.getByRole('dialog').lastElementChild.className.includes('lg:left-');
+  assert.equal(beside(), false);
+  view.rerender(wrapped(StoreModal, { ...props, besideLibrary: true }));
+  assert.equal(beside(), false, 'the open store does not move');
+  view.unmount();
+  const next = render(wrapped(StoreModal, { ...props, visible: false, besideLibrary: false }));
+  next.rerender(wrapped(StoreModal, { ...props, besideLibrary: true }));
+  assert.equal(next.getByRole('dialog').lastElementChild.className.includes('lg:left-'), true, 'the next visit opens beside the packs');
+});
+
+test('left and right stay with the caret of typed search text', () => {
+  const place = (name, value) => Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get: value });
+  const originals = ['offsetLeft', 'offsetTop'].map(name => [name, Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)]);
+  // jsdom has no layout: put the packs side by side, as the wide grid does.
+  place('offsetLeft', function () { return this.dataset.storeCode === 'second' ? 168 : 0; });
+  place('offsetTop', () => 0);
+  try {
+    const view = render(wrapped(StoreModal, { ...storeProps, visible: true }));
+    const search = view.getByRole('textbox');
+    fireEvent.keyDown(search, { key: 'ArrowRight' });
+    assert.equal(selected(view), 'second', 'an empty search gives the key to the packs');
+    fireEvent.keyDown(search, { key: 'ArrowLeft', altKey: true });
+    assert.equal(selected(view), 'second', 'Alt+Left is the browser\'s Back');
+    fireEvent.change(search, { target: { value: 'c' } });
+    assert.equal(fireEvent.keyDown(search, { key: 'ArrowLeft' }), true, 'the caret keeps the key');
+    assert.equal(selected(view), 'second');
+    fireEvent.keyDown(view.getByRole('dialog'), { key: 'ArrowLeft' });
+    assert.equal(selected(view), 'first', 'outside the field the packs take it');
+  } finally {
+    for (const [name, descriptor] of originals) Object.defineProperty(HTMLElement.prototype, name, descriptor);
+  }
+});
+
 test('store contains both Tab directions and restores the previous control on close', async () => {
   const opener = document.createElement('button');
   document.body.append(opener);

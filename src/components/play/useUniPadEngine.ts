@@ -57,6 +57,8 @@ const OPTION_PANEL_LED_COUNT = CHAIN_INDEX_OFFSET + 8;
 // What holds a pad, so a release ends only its own press (screen pointers name themselves in PadGrid,
 // auto play uses AUTO_PLAY_INPUT).
 const MIDI_INPUT = 'midi';
+/** Holds a connection made with no pack open, from the settings; a pack opened later makes its own. */
+const IDLE_CONTROLLER: MidiControllerListener = { onPadTouch() {}, onChainTouch() {}, onFunctionKey() {} };
 const keyInput = (code: string) => `key-${code}`;
 
 /** Runs `run` in a later task. Unlike timers, port messages are not throttled on hidden pages. */
@@ -1851,17 +1853,29 @@ export function useUniPadEngine() {
     }));
   }, []);
 
-  const connectMidi = useCallback(async (): Promise<MidiConnectResult> => {
-    if (!midiListenerRef.current) return 'noDevice';
+  const midiForConnecting = useCallback(() => {
     const midi = midiRef.current ?? new MidiConnection();
     midiRef.current = midi;
-    const result = await midi.connect(midiListenerRef.current, {
+    const options = {
       profile: midiProfileRef.current,
-      onStatusChange: status => { if (midiRef.current === midi) applyControllerStatus(status); },
-    });
+      onStatusChange: (status: MidiConnectionStatus) => { if (midiRef.current === midi) applyControllerStatus(status); },
+    };
+    return { midi, listener: midiListenerRef.current ?? IDLE_CONTROLLER, options };
+  }, [applyControllerStatus]);
+
+  const connectMidi = useCallback(async (): Promise<MidiConnectResult> => {
+    const { midi, listener, options } = midiForConnecting();
+    const result = await midi.connect(listener, options);
     if (midiRef.current !== midi) return 'superseded';
     return result;
-  }, [applyControllerStatus]);
+  }, [midiForConnecting]);
+
+  /** Connects devices the browser already allowed, without its prompt, unless one is connected. */
+  const reconnectMidi = useCallback(async () => {
+    if (midiRef.current?.connected) return;
+    const { midi, listener, options } = midiForConnecting();
+    await midi.reconnectIfAllowed(listener, options);
+  }, [midiForConnecting]);
 
   const disconnectMidi = useCallback(() => {
     releaseControllerPads();
@@ -2101,6 +2115,7 @@ export function useUniPadEngine() {
     toggleHideUI,
     toggleWatermark,
     setWatermark,
+    readPlayPreferences,
     setSlideMode,
     toggleTraceLog,
     setTraceLogStyle,
@@ -2109,6 +2124,7 @@ export function useUniPadEngine() {
     loadTheme,
     setMidiProfile,
     connectMidi,
+    reconnectMidi,
     disconnectMidi,
     setMidiUiContext,
     setKeyboardBlocked,

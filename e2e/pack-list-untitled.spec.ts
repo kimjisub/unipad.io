@@ -17,9 +17,8 @@ async function untitledPack(name: string) {
 async function importAndQuit(page: Page, file: { name: string; mimeType: string; buffer: Buffer }, count: number, untitled: boolean) {
   await importSavedPackAndQuit(page, file, count, {
     afterInput: untitled ? async () => {
-      const warning = page.getByRole('alertdialog');
-      await expect(warning).toContainText('title was missing');
-      await warning.getByRole('button', { name: 'OK', exact: true }).click();
+      // The pack still opens; the missing title and producer are a mark beside the pads, not a dialog in the way.
+      await expect(page.locator('[data-pack-problems]')).toHaveAccessibleName('2 lines not read');
     } : undefined,
   });
 }

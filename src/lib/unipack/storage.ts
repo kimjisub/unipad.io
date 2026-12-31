@@ -42,6 +42,8 @@ export interface StoredUniPack {
   ledCount?: number;
   openCount?: number;
   bookmark?: boolean;
+  /** One moment of its lights as text (packCover.ts); absent for packs saved before covers. */
+  cover?: string;
   zipData: ArrayBuffer;
   /** Auto mapping's result, used in place of the archive's autoPlay; the archive is never rewritten. */
   autoPlay?: StoredAutoPlay;
@@ -231,6 +233,7 @@ export interface UniPackInfo {
   ledCount?: number;
   storeCode?: string;
   fileName?: string;
+  cover?: string;
 }
 
 function createUniPackRecord(zipData: ArrayBuffer, info: UniPackInfo): StoredUniPack {
@@ -249,6 +252,7 @@ function createUniPackRecord(zipData: ArrayBuffer, info: UniPackInfo): StoredUni
     soundCount: info.soundCount ?? 0,
     ledCount: info.ledCount ?? 0,
     openCount: 0,
+    ...(info.cover ? { cover: info.cover } : {}),
     zipData,
     addedAt: now,
     lastOpenedAt: now,
@@ -446,6 +450,11 @@ export async function updateUniPackLastOpened(id: string): Promise<void> {
     lastOpenedAt: Date.now(),
     openCount: (record.openCount ?? 0) + 1,
   }));
+}
+
+/** Gives a pack saved before covers its cover. */
+export async function saveUniPackCover(id: string, cover: string): Promise<void> {
+  await updateStoredUniPack(id, () => ({ cover }));
 }
 
 export async function toggleUniPackBookmark(id: string): Promise<boolean> {

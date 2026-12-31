@@ -56,7 +56,7 @@ test('does not announce old items when the first live count arrives after visiti
   await page.evaluate(() => localStorage.setItem('store_count_cache_v1', '17'));
   await openPackListWithSavedPack(page);
   const store = page.getByRole('button', { name: /^Store/ });
-  const dot = store.locator('span.bg-emerald-400');
+  const dot = store.locator('span.bg-secondary');
   await expect(store).toContainText('17');
   await store.click();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
