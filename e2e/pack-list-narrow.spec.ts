@@ -542,6 +542,9 @@ for (const text of locales) {
         if (await row.getAttribute('aria-selected') !== 'true') await row.click();
         await expect(row).toHaveAttribute('aria-selected', 'true');
         const play = page.getByRole('button', { name: text.play, exact: true });
+        // Coming from the wide layout, the first narrow frame is drawn before the toolbar follows. Phones never cross it.
+        await resize(page, shortScreens[0]);
+        await expect(play).toBeInViewport({ ratio: 1 });
         const measurements = [];
         for (const viewport of [...shortScreens, ...(textScale === 100 ? scrollSwitchScreens : [])]) {
           await resize(page, viewport);

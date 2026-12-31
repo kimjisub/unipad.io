@@ -12,7 +12,7 @@ const buttonBase = 'min-h-12 min-w-12 px-4 py-2.5 rounded-full text-sm font-semi
 export const primaryButton = `${buttonBase} inline-flex items-center justify-center gap-2 bg-accent text-accent-foreground hover:bg-accent-hover active:bg-accent-press focus-visible:outline-white`;
 export const quietButton = `${buttonBase} text-white hover:bg-control`;
 const dangerButton = `${buttonBase} font-medium text-[#FF6B4E] hover:bg-control`;
-export const iconButtonStyle = 'shrink-0 h-[48px] inline-flex items-center justify-center rounded-full text-muted-foreground hover:text-white hover:bg-control transition-colors';
+const iconButtonStyle = 'shrink-0 h-[48px] inline-flex items-center justify-center rounded-full text-muted-foreground hover:text-white hover:bg-control transition-colors';
 export const iconButton = `${iconButtonStyle} w-[48px]`;
 export const folderRow = 'w-full min-h-14 px-3 sm:px-4 py-2 flex items-center gap-3 sm:gap-4 rounded-xl text-left text-sm text-white hover:bg-control transition-colors disabled:pointer-events-none';
 

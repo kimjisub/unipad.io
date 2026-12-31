@@ -5,6 +5,18 @@ import { test, expect, expectPads, stateTimeout } from './browser';
 import { connectStore, startEachPageOnSocket } from './database';
 import { markFirstPlayDone, seedSavedPacks } from './saved-packs';
 
+// The Firefox project turns the content sandbox off for its sound tests. That Firefox drops real mouse
+// presses at some places in the window, even on a page with two plain buttons. Nothing here listens to
+// sound, so these tests press in Firefox as people run it.
+test.use({
+  launchOptions: [async ({ browserName, launchOptions }, run) => {
+    if (browserName !== 'firefox') return run(launchOptions);
+    const env = { ...(launchOptions.env ?? process.env) };
+    delete env.MOZ_DISABLE_CONTENT_SANDBOX;
+    await run({ ...launchOptions, env, firefoxUserPrefs: { ...launchOptions.firefoxUserPrefs, 'media.cubeb.sandbox': true } });
+  }, { scope: 'worker' }],
+});
+
 // The store sorts by download count, most first.
 const PACKS = ['First', 'Second', 'Third'].map((title, i) => ({
   code: `keyboard-${i}`,

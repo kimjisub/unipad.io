@@ -7,7 +7,7 @@ import type { StoredUniPack } from '@/lib/unipack';
 import { packAccessibleName, packDisplayTitle } from '@/lib/unipack/packTitle';
 import { packsInFolder, sortedFolders, type PackFolder, type PackFolders } from '@/lib/unipack/packFolders';
 import { PackCover, storeCover } from './PackCover';
-import { FolderGroupHeading, folderRow, iconButton, iconButtonStyle, primaryButton, quietButton } from './FolderDialogs';
+import { FolderGroupHeading, folderRow, iconButton, primaryButton, quietButton } from './FolderDialogs';
 import { listboxTargetIndex } from './listboxNavigation';
 import type { LibraryView } from './usePackFolders';
 
@@ -15,7 +15,7 @@ import type { LibraryView } from './usePackFolders';
 export function FoldersButton({ onClick }: { onClick: () => void }) {
   const t = useTranslations('play.folders');
   return (
-    <button type="button" className={`${iconButtonStyle} w-[44px] gap-0.5`} aria-label={t('overview')} title={t('overview')} onClick={onClick}>
+    <button type="button" className={`${iconButton} gap-0.5`} aria-label={t('overview')} title={t('overview')} onClick={onClick}>
       <ChevronLeft aria-hidden className="w-[18px] h-[18px]" strokeWidth={1.7} />
       <Folder aria-hidden className="w-[20px] h-[20px]" strokeWidth={1.7} />
     </button>
