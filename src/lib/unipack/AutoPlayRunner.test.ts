@@ -567,6 +567,62 @@ describe('AutoPlayRunner', () => {
     runner.stop();
   });
 
+  /** Step practice on chain 1 showing (1,1), with (1,2) owed next; `guides` holds the pads lit now. */
+  const stepOnFirstPad = async () => {
+    const pack = await parseUniPack(await packZip({
+      info: INFO_2X2_2CHAIN, keySound: '1 1 1 a.wav\n2 1 1 a.wav', 'sounds/a.wav': SILENT_WAV,
+      autoPlay: 'o 1 1\nf 1 1\nd 1000\no 1 2\nf 1 2',
+    }));
+    const guides = new Set<string>();
+    const state = { chain: 0, guides };
+    const runner = new AutoPlayRunner(pack, {
+      onStart() {}, onEnd() {}, onProgressUpdate() {}, onChainChange() {}, onPadTouchOn() {}, onPadTouchOff() {},
+      onGuidePadOn: (x, y) => { guides.add(`${x},${y}`); },
+      onGuidePadOff: (x, y) => { guides.delete(`${x},${y}`); },
+      onRemoveGuide: () => { guides.clear(); },
+      onGuideLedUpdate() {}, onGuideChainOn() {},
+    }, () => state.chain, () => {}, () => {}, () => {});
+    runner.practiceGuide = true; runner.stepMode = true; runner.playmode = false; runner.launch();
+    clock.tick(1);
+    assert.deepEqual([...guides], ['0,0']);
+    return { runner, state };
+  };
+
+  test('step practice keeps the guided pad after the same pad is pressed and handled on another chain', async () => {
+    const { runner, state } = await stepOnFirstPad();
+    state.chain = 1;
+    runner.stepPadPressed(0, 0);
+    clock.tick(1);
+    state.chain = 0;
+    clock.tick(1);
+    assert.deepEqual([...state.guides], ['0,0'], 'the pad of the guided chain is still owed');
+    runner.stepPadPressed(0, 0);
+    clock.tick(1);
+    assert.deepEqual([...state.guides], ['0,1'], 'the same pad on the guided chain completes the step');
+    runner.stop();
+  });
+
+  test('step practice keeps a press on another chain wrong when the guided chain returns before the next tick', async () => {
+    const { runner, state } = await stepOnFirstPad();
+    state.chain = 1;
+    runner.stepPadPressed(0, 0);
+    state.chain = 0;
+    clock.tick(1);
+    assert.deepEqual([...state.guides], ['0,0']);
+    runner.stop();
+  });
+
+  test('step practice counts a press on the guided chain when the chain changes before the next tick', async () => {
+    const { runner, state } = await stepOnFirstPad();
+    runner.stepPadPressed(0, 0);
+    state.chain = 1;
+    clock.tick(1);
+    state.chain = 0;
+    clock.tick(1);
+    assert.deepEqual([...state.guides], ['0,1']);
+    runner.stop();
+  });
+
   const partialGroup = 'o 1 1\nf 1 1\nd 10\no 1 2\nf 1 2\nd 20\no 2 1\nf 2 1\nd 500\no 2 2\nf 2 2';
 
   test('partial step replay retains short written gaps and skips a pressed middle pad', async () => {

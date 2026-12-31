@@ -133,8 +133,9 @@ async function parseArchive(
 }
 
 async function openArchive(zipData: ArrayBuffer): Promise<JSZip> {
-  // Valid UTF-8 names keep their marks. Invalid ones, including incorrectly marked names from
-  // older Korean Windows archivers, reach the CP949 fallback. JSZip supplies a Uint8Array.
+  // A Unicode path naming the entry comes first. Other valid UTF-8 names keep their marks; invalid ones,
+  // including incorrectly marked names from older Korean Windows archivers, reach the CP949 fallback.
+  // JSZip supplies a Uint8Array.
   const zip = await JSZip.loadAsync(repairArchiveNameFlags(zipData), {
     decodeFileName: (bytes) => decodeUtf8OrCp949(bytes as Uint8Array),
   });
