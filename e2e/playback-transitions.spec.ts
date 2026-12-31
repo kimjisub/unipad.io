@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import JSZip from 'jszip';
 import type { Page, TestInfo } from '@playwright/test';
 import { test, expect, expectAudioOutputRunning, expectPads, stateTimeout } from './browser';
+import { freezeClock } from './audio-gate';
 
 declare global { interface Window {
   transitionAudio: AudioContext;
@@ -23,19 +24,6 @@ test.afterEach(async ({ page }, info) => {
 });
 
 const mode = (page: Page, name: string) => page.getByRole('button', { name: `Play mode: ${name}`, exact: true });
-/**
- * Stops the page clock and returns the time it stopped at. It aims a second ahead so a late command still
- * lands; one later than that stops the clock where it is, since pauseAt stops before it fast-forwards and
- * only then refuses to step back in time.
- */
-async function freezeClock(page: Page): Promise<number> {
-  try {
-    await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
-  } catch (error) {
-    if (!(error instanceof Error && error.message.includes('Cannot fast-forward to the past'))) throw error;
-  }
-  return page.evaluate(() => Date.now());
-}
 async function open(page: Page, autoPlay: string, wormhole = false, options: { led?: string; endless?: boolean; keySound?: string; leds?: Record<string, string> } = {}) {
   await page.addInitScript(() => {
     const events: Window['transitionAudioEvents'] = window.transitionAudioEvents = [];
@@ -413,15 +401,15 @@ test('interruption cancels a pending sound chain move', async ({ page }, info) =
   await info.attach('cancelled-chain-move', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
 });
 
-// A command later than the second freezeClock aims ahead is refused and must still leave the clock stopped.
+// A command later than the second freezeClock aims ahead is refused; a second one then lands on the stopped clock.
 for (const commandDelay of [200, 1100]) test(`clock initialization stays deterministic when its pause command is delayed ${commandDelay} ms`, async ({ page }, info) => {
   const pauseAt = page.clock.pauseAt.bind(page.clock);
   let delayedCommands = 0;
-  let refused = false;
+  const refused: boolean[] = [];
   page.clock.pauseAt = async time => {
     delayedCommands++;
     await delay(commandDelay);
-    await pauseAt(time).catch((error: unknown) => { refused = true; throw error; });
+    await pauseAt(time).then(() => refused.push(false), (error: unknown) => { refused.push(true); throw error; });
   };
   const pausedAt = await open(page, 'd 10000\no 1 1\nf 1 1');
   const stopped = await page.evaluate(() => ({ date: Date.now(), ticks: performance.now() }));
@@ -430,8 +418,9 @@ for (const commandDelay of [200, 1100]) test(`clock initialization stays determi
   await page.clock.runFor(50);
   const advanced = await page.evaluate(() => ({ date: Date.now(), ticks: performance.now() }));
   await info.attach('delayed-clock-initialization', { body: JSON.stringify({ delayedCommands, refused, stopped, stillStopped, advanced }, null, 2), contentType: 'application/json' });
-  expect(delayedCommands).toBe(1);
-  if (commandDelay > 1000) expect(refused).toBe(true);
+  expect(delayedCommands).toBe(refused.length);
+  expect(refused.at(-1), 'the last command is accepted').toBe(false);
+  if (commandDelay > 1000) expect(refused, 'only the late command is refused').toEqual([true, false]);
   expect(stopped.date).toBe(pausedAt);
   expect(stillStopped).toEqual(stopped);
   expect(advanced.date - stopped.date).toBe(50);
