@@ -23,6 +23,13 @@ must fail the format tests. Reproduce it with FFmpeg 8.1:
 ffmpeg -nostdin -f lavfi -i 'sine=frequency=660:sample_rate=44100:duration=0.1' -c:a libmp3lame -b:a 128k -map_metadata -1 -write_xing 0 -id3v2_version 0 tone-660.mp3
 ```
 
+`tone-opus.ogg` is an original 0.5 s, 440 Hz sine encoded as stereo Opus in an Ogg
+container with FFmpeg 8.1's libopus encoder. It checks grammar item A-07. No recording is used:
+
+```sh
+ffmpeg -nostdin -f lavfi -i 'sine=frequency=440:duration=0.5:sample_rate=48000' -ac 2 -c:a libopus -b:a 64k -map_metadata -1 -f ogg tone-opus.ogg
+```
+
 `vorbis-short-tail.ogg` repeats a short packet from an original 440 Hz sine encoded
 with libvorbis (`oggenc` 1.4.3). Its identification header specifies 256/2048-frame
 blocks. All 141 audio packets use the short mode: their overlap contributes 17,920
