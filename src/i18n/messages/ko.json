@@ -17,105 +17,50 @@
     "play": "플레이하기"
   },
   "hero": {
-    "badge": "무료 & 오픈소스",
-    "headline1": "어디서든 켜지는",
-    "headline2": "나만의 Launchpad",
+    "headline1": "좋아하는 곡을",
+    "headline2": "손끝으로 연주하세요",
+    "description": "곡을 고르고, 빛나는 패드를 따라 누르세요.",
     "tagline": "리듬을 연주하다, UniPad",
-    "description": "스마트폰, 태블릿, 브라우저 — 어디서든 Launchpad처럼. LED 가이드를 따라 연주하고, UniPack으로 만들고, 전 세계와 공유하세요.",
-    "playOnWeb": "웹에서 바로 플레이",
-    "guide": "처음이신가요? 시작 안내 보기",
-    "tryPads": "패드를 눌러보세요",
-    "phone": {
-      "headline1": "나만의 리듬을",
-      "headline2": "패드로 연주하세요.",
-      "description": "팩을 골라, 패드를 눌러 연주하세요.",
-      "preview": "불빛 미리 보기 · 소리는 나지 않아요",
-      "play": "웹 연주 화면 열기",
-      "next": "설치 없이 시작 · 다음 화면에서 팩 선택",
-      "install": "앱으로 연주하기",
-      "guide": "처음이신가요? 시작 안내 보기"
-    }
+    "metaDescription": "곡을 고르고, 빛나는 패드를 따라 누르세요. Android, iPhone, iPad와 웹에서 무료로 연주합니다. 누적 다운로드 920만 회 이상.",
+    "screenAlt": "UniPad 연주 화면. 가로 8칸, 세로 8칸 패드에 주황색 불빛이 퍼지고 있습니다."
   },
   "stores": {
-    "android": "Android",
-    "ios": "iPhone · iPad",
     "googlePlay": "Google Play",
-    "appStore": "App Store"
+    "appStore": "App Store",
+    "getOnGooglePlay": "Google Play에서 받기",
+    "getOnAppStore": "App Store에서 받기",
+    "web": "웹에서 연주",
+    "webWithoutInstall": "설치 없이 웹에서 연주"
   },
-  "stats": {
-    "eyebrow": "숫자로 보는 UniPad",
-    "title": "수백만 유저가 선택한 UniPad",
-    "achievement": "Google Play 음악 게임 1위 달성",
-    "downloads": "누적 다운로드",
-    "downloadsValue": "9.2M+",
-    "downloadsDesc": "Android · Web 합산",
-    "reviews": "Google Play 리뷰",
-    "reviewsValue": "100K+",
-    "reviewsDesc": "전 세계 플레이어",
-    "since": "서비스 시작",
-    "sinceValue": "2016",
-    "sinceDesc": "10년+ 지속 개발",
-    "openSource": "오픈소스",
-    "openSourceValue": "100%",
-    "openSourceDesc": "광고·결제 없는 완전 무료",
-    "featuredOn": "소개된 곳"
+  "lights": {
+    "pause": "패드 불빛 멈추기",
+    "play": "패드 불빛 재생하기"
   },
-  "features": {
-    "eyebrow": "기능",
-    "title": "필요한 모든 것",
-    "learnMore": "자세히 보기",
-    "tryIt": "체험하기",
-    "practice": {
-      "title": "효율적인 연습",
-      "tags": "LED 가이드 · 자동 연주 · 녹음"
-    },
-    "unipack": {
-      "title": "UniPack 시스템",
-      "tags": "사운드 · LED · 공유"
-    },
-    "integration": {
-      "title": "강력한 연동성",
-      "tags": "USB · MIDI · Launchpad"
-    },
-    "theme": {
-      "title": "커스텀 스킨",
-      "tags": "패드 · 배경 · 체인"
-    },
-    "connectGuide": "연결 안내",
-    "applyGuide": "적용 방법"
+  "choose": {
+    "title": "고르면 바로 연주합니다",
+    "description": "스토어에서 무료로 받거나, 가지고 있는 파일을 불러옵니다.",
+    "screenAlt": "UniPad 팩 목록 화면. 왼쪽에 받아 둔 팩이 줄지어 있고, 오른쪽에 고른 팩의 정보와 재생 버튼이 있습니다."
   },
-  "howItWorks": {
-    "eyebrow": "시작하기",
-    "title": "몇 초 만에 시작하세요",
-    "step1": {
-      "title": "UniPack 선택"
-    },
-    "step2": {
-      "title": "패드를 눌러 연주"
-    },
-    "step3": {
-      "title": "마스터 & 공유"
-    },
-    "startNow": "지금 시작하기",
-    "readGuide": "자세한 안내 보기"
+  "practice": {
+    "title": "처음 치는 곡은 따라 치면 됩니다",
+    "description": "다음에 누를 패드를 화면이 먼저 알려 줍니다. 자동 연주로 먼저 들어 볼 수도 있습니다.",
+    "guide": "첫 연주 안내",
+    "screenAlt": "UniPad 연습 화면. 다음에 누를 패드 네 개에 연두색 테두리가 표시되어 있습니다."
   },
-  "community": {
-    "eyebrow": "커뮤니티",
-    "title": "커뮤니티에 참여하세요",
-    "discord": "Discord에서 대화하기",
-    "discordDesc": "질문, 피드백, UniPack 공유",
-    "facebook": "Facebook 페이지",
-    "facebookDesc": "새 소식과 업데이트",
-    "youtube": "YouTube",
-    "youtubeDesc": "퍼포먼스 영상과 튜토리얼",
-    "github": "GitHub",
-    "githubDesc": "오픈소스 코드 기여하기"
+  "make": {
+    "title": "내 곡으로 만들기",
+    "description": "소리와 불빛을 직접 넣어 나만의 팩을 만듭니다.",
+    "packGuide": "만드는 방법",
+    "skinGuide": "스킨 바꾸기",
+    "connectGuide": "패드 컨트롤러 연결",
+    "share": {
+      "title": "다른 사람과 나누기",
+      "description": "만든 팩을 커뮤니티에서 나누고, 막히면 물어보세요."
+    }
   },
   "faq": {
-    "eyebrow": "자주 묻는 질문",
     "title": "자주 묻는 질문",
-    "moreQuestions": "더 궁금한 것이 있으신가요?",
-    "askOnDiscord": "Discord에서 질문하기",
+    "fullGuide": "사용 안내 전체 보기",
     "items": {
       "0": {
         "q": "UniPad는 정말 무료인가요?",
@@ -126,7 +71,7 @@
         "a": "UniPack은 사운드, LED 시퀀스, 자동 연주 데이터를 담은 ZIP 파일입니다. 음악 프로젝트를 공유하기 위한 UniPad의 표준 포맷입니다."
       },
       "2": {
-        "q": "실제 Launchpad를 연결할 수 있나요?",
+        "q": "실물 패드 컨트롤러를 연결할 수 있나요?",
         "a": "유니패드는 Android, 아이폰·아이패드, 웹 모두에 런치패드 기종 설정이 있으며, 브라우저에서는 보안 연결(HTTPS), Web MIDI 지원, 접근 허용이 필요합니다. 유니패드의 실물 런치패드 연결 동작은 아직 확인하지 못해, 어떤 휴대폰·케이블·런치패드 조합이 작동하는지는 안내할 수 없습니다."
       },
       "3": {
@@ -149,13 +94,10 @@
         "q": "UniPad는 어디서 받을 수 있나요?",
         "a": "Android 앱은 Google Play에서(Android 7.0 이상), iPhone과 iPad 앱은 App Store에서(iOS 또는 iPadOS 17 이상) 받을 수 있습니다. 앱을 설치하지 않고 https://unipad.io/play 에서 브라우저로 연주할 수도 있습니다."
       }
-    },
-    "fullGuide": "사용 안내 전체 보기"
+    }
   },
   "cta": {
-    "title": "지금 바로 시작하세요",
-    "playNow": "웹에서 플레이",
-    "free": "완전 무료"
+    "title": "지금 눌러 보세요"
   },
   "docs": {
     "title": "문서",

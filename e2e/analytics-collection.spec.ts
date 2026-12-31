@@ -174,7 +174,7 @@ for (const condition of ['ordinary', 'webdriver', 'marker'] as const) {
       await expect.poll(async () => (await queued(page)).some(([cmd, name]) => cmd === 'event' && name === 'page_view'), { timeout: 15_000 }).toBe(true);
       await Promise.all([
         page.waitForURL(url => url.pathname.endsWith('/play')),
-        page.locator('#hero a[data-start-link="web"]').click(),
+        page.locator('#hero a[data-start-link="web"]:visible').click(),
       ]);
       await expect.poll(queuedWebPresses, { timeout: 15_000 }).toBe(1);
       expect(await heldPress()).toBeNull();
@@ -249,7 +249,7 @@ for (const condition of ['ordinary', 'marker'] as const) {
       before = await tabState();
       await Promise.all([
         page.waitForURL(url => url.pathname.endsWith('/play')),
-        page.locator('#hero a[data-start-link="web"]').click(),
+        page.locator('#hero a[data-start-link="web"]:visible').click(),
       ]);
       await expect.poll(queuedWebPresses, { timeout: 15_000 }).toBe(1);
       after = await tabState();

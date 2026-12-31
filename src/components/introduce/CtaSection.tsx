@@ -1,52 +1,24 @@
-import { Play } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
-import { SectionContainer, SectionHeading } from '@/components/introduce/SectionHeader';
-import { LARGE_BUTTON_CLASS, LARGE_BUTTON_PADDING_X_CLASS, ON_ACCENT_FOCUS_CLASS, StoreButtons } from '@/components/introduce/StoreButtons';
-import { Link } from '@/i18n/navigation';
-import { SCROLL_TOP_AVOID } from '@/lib/constants';
+import { COLUMN_CLASS, SectionTitle } from './homeLayout';
+import { PadLightsCanvas } from './PadLightsCanvas';
+import { PadLightsToggle } from './PadLightsToggle';
+import { StoreButtons } from './StoreButtons';
 
-const ART_COLUMNS = 8;
-const ART_ROWS = 7;
-const artLitPads = new Set([3, 4, 5, 10, 12, 13, 18, 19, 20, 21, 27, 28, 34, 35, 36, 37, 38, 43, 44, 45, 46, 52, 53]);
-
-/** 시작 상자 오른쪽의 패드 무늬. 상자 안에서 잘리며 큰 화면에서만 보인다. */
-function PadArt() {
-	return (
-		<div
-			className="pointer-events-none absolute -right-10 top-1/2 hidden w-[26rem] -translate-y-1/2 -rotate-[8deg] grid-cols-8 gap-2 lg:grid"
-			aria-hidden
-		>
-			{Array.from({ length: ART_COLUMNS * ART_ROWS }, (_, i) => (
-				<i key={i} className={`aspect-square rounded-md ${artLitPads.has(i) ? 'bg-white/70' : 'bg-black/[0.08]'}`} />
-			))}
-		</div>
-	);
-}
-
+/** The start buttons again beside pads to press: under them on phones and tablets, on the right half on computers. */
 export const CtaSection = () => {
 	const t = useTranslations('cta');
 
 	return (
-		<SectionContainer id="cta" divided={false}>
-			{/* 휴대폰의 좌우 여백은 큰 글씨에서도 24px까지만 늘려 안의 버튼에 글자 자리를 남긴다. */}
-			<div className="relative overflow-hidden rounded-[1.75rem] bg-accent px-[min(1.5rem,24px)] py-10 text-accent-foreground md:p-14">
-				<PadArt />
-				<div className="relative">
-					<SectionHeading sectionId="cta">{t('title')}</SectionHeading>
-
-					<div {...SCROLL_TOP_AVOID} className="mt-8 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
-						<Link
-							href="/play"
-							className={`${LARGE_BUTTON_CLASS} ${LARGE_BUTTON_PADDING_X_CLASS} ${ON_ACCENT_FOCUS_CLASS} bg-accent-foreground text-white hover:bg-accent-foreground/90`}
-						>
-							<Play className="h-5 w-5 shrink-0 fill-current" aria-hidden />
-							{t('playNow')}
-						</Link>
-						<StoreButtons variant="onAccent" />
-					</div>
+		<section id="cta" aria-labelledby="cta-title" className="relative mt-[88px] overflow-hidden lg:mt-[150px] lg:flex lg:min-h-[460px] lg:items-center">
+			<div className={`${COLUMN_CLASS} w-full pt-[20px] lg:py-[40px]`}>
+				<div className="lg:max-w-[calc(50%-8px)]">
+					<SectionTitle id="cta-title">{t('title')}</SectionTitle>
+					<StoreButtons className="mt-[22px] lg:mt-[36px]" />
 				</div>
 			</div>
-		</SectionContainer>
+			<PadLightsCanvas variant="field" className="mt-[12px] block h-[230px] w-full sm:mt-[32px] sm:h-[320px] lg:absolute lg:right-0 lg:top-0 lg:mt-0 lg:h-full lg:w-1/2" />
+			<PadLightsToggle className="absolute bottom-[8px] right-[8px] rounded-full bg-background/80 lg:right-[24px]" />
+		</section>
 	);
 };

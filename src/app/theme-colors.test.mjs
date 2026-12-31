@@ -25,16 +25,13 @@ const compiled = async () => {
   return result.css;
 };
 
-/** Decorations that may vanish where color-mix() is missing; no colour the page needs. */
-const DECORATIVE_COLOR_MIX = [/box-shadow: 0 0 10px color-mix\(in srgb, var\(--hero-light, transparent\) 45%, transparent\)/];
-
 test('the compiled site styles carry no colour that needs color-mix()', async () => {
   const css = await compiled();
-  const lines = css.split('\n').filter((line) => line.includes('color-mix(in ') && !DECORATIVE_COLOR_MIX.some((allowed) => allowed.test(line)));
+  const lines = css.split('\n').filter((line) => line.includes('color-mix(in '));
   assert.deepEqual(lines, []);
-  // The theme colours the home page's primary button and its badge use are still generated.
+  // The theme colours the site's buttons use, solid and translucent, are still generated.
   assert.match(css, /\.bg-accent\s*\{\s*--tw-bg-opacity: 1;\s*background-color: rgb\(var\(--accent-rgb\) \/ var\(--tw-bg-opacity, 1\)\);/);
-  assert.match(css, /\.bg-card\\\/60\s*\{\s*background-color: rgb\(var\(--card-rgb\) \/ 0\.6\);/);
+  assert.match(css, /\.bg-card\\\/80\s*\{\s*background-color: rgb\(var\(--card-rgb\) \/ 0\.8\);/);
 });
 
 test('every theme colour channel variable matches the hex colour it stands for', async () => {
@@ -63,7 +60,7 @@ test('no style written in the source uses color-mix() for a colour the page need
   walk(join(root, 'src'));
   const found = files.flatMap((path) =>
     readFileSync(path, 'utf8').split('\n')
-      .filter((line) => line.includes('color-mix(in ') && !DECORATIVE_COLOR_MIX.some((allowed) => allowed.test(line)))
+      .filter((line) => line.includes('color-mix(in '))
       .map((line) => `${relative(root, path)}: ${line.trim()}`));
   assert.deepEqual(found, []);
 });
