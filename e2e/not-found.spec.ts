@@ -1,8 +1,8 @@
 import { test, expect } from './browser';
 
 const locales = [
-  { browserLocale: 'ko-KR', lang: 'ko', nav: '메인 내비게이션', title: '페이지를 찾을 수 없어요', home: '첫 화면으로', homeTitle: '어디서든 켜지는 나만의 Launchpad' },
-  { browserLocale: 'en-US', lang: 'en', nav: 'Main navigation', title: 'Page not found', home: 'Go to home', homeTitle: 'Your Launchpad, anywhere.' },
+  { browserLocale: 'ko-KR', lang: 'ko', nav: '메인 내비게이션', title: '페이지를 찾을 수 없어요', home: '첫 화면으로', homeTitle: '좋아하는 곡을 손끝으로 연주하세요' },
+  { browserLocale: 'en-US', lang: 'en', nav: 'Main navigation', title: 'Page not found', home: 'Go to home', homeTitle: 'Play the songs you love with your fingertips' },
 ];
 
 for (const l of locales) {

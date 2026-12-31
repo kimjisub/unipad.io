@@ -55,6 +55,21 @@ async function expectNotice(page: Page, state: NoticeState) {
   expect(await visibleText(indicator), `${state}: the words on screen`).toEqual(pending ? [] : [words.failed, 'Try again']);
 }
 
+/**
+ * While the audio is prepared the bar is the only thing on the page that keeps moving: the pressed
+ * button is dimmed and holds still.
+ */
+async function expectOnlyBarMoves(page: Page, pressed: Locator) {
+  await expect(pressed).toHaveAttribute('aria-busy', 'true');
+  expect(await page.evaluate(() => document.getAnimations()
+    .filter(animation => animation.effect?.getComputedTiming().iterations === Infinity)
+    .map(animation => {
+      const { target } = animation.effect as KeyframeEffect;
+      return target?.closest('[data-audio-start-progress]') ? 'bar' : target?.getAttribute('aria-label') ?? target?.className;
+    })), 'what keeps moving').toEqual(['bar']);
+  await expect(pressed).toHaveCSS('opacity', '0.5');
+}
+
 /** Runs page time in steps; nothing is playing, so each step is quick. */
 async function advance(page: Page, ms: number) {
   for (let run = 0; run < ms; run += 500) await page.clock.runFor(Math.min(500, ms - run));
@@ -123,6 +138,7 @@ test.describe('audio start notice', () => {
     await expect(notice(page)).toHaveCount(0);
     await page.clock.runFor(1);
     await expectNotice(page, 'preparing');
+    await expectOnlyBarMoves(page, mode(page, 'Auto'));
     // It covers nothing and takes no focus: the player's focus stays where it was.
     expect(await page.evaluate(() => !!document.activeElement?.closest('[data-audio-start-notice]'))).toBe(false);
     await attachState(page, info, 'preparing');
@@ -130,6 +146,9 @@ test.describe('audio start notice', () => {
     await expectNotice(page, 'preparing');
     await page.clock.runFor(1);
     await expectNotice(page, 'delayed');
+    // The preparation is over with the bar, so its button is back too.
+    await expect(mode(page, 'Auto')).not.toHaveAttribute('aria-busy');
+    await expect(mode(page, 'Auto')).toHaveCSS('opacity', '1');
     expect(await page.evaluate(() => !!document.activeElement?.closest('[data-audio-start-notice]'))).toBe(false);
     await attachState(page, info, 'delayed');
     await settle(page, 'resolve');
@@ -508,10 +527,13 @@ test.describe('audio start notice', () => {
     await expect(play).toHaveAttribute('aria-busy', 'true');
     await page.clock.runFor(300);
     await expectNotice(page, 'preparing');
+    await expectOnlyBarMoves(page, play);
     expect(Number(await page.getByRole('progressbar').getAttribute('aria-valuenow'))).toBe(progress);
     await settle(page, 'resolve');
     await expect(notice(page)).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+    const pause = page.getByRole('button', { name: 'Pause', exact: true });
+    await expect(pause).toBeVisible();
+    await expect(pause).toHaveCSS('opacity', '1');
     await page.clock.resume();
     await expect.poll(async () => Number(await page.getByRole('progressbar').getAttribute('aria-valuenow')), { timeout: stateTimeout }).toBeGreaterThan(progress);
   });
@@ -579,11 +601,15 @@ test.describe('audio start notice', () => {
         await page.mouse.down();
         await page.keyboard.down('q');
         await expect.poll(() => starts(page), { timeout: stateTimeout }).toBeGreaterThan(0);
-        // The pad's own light chain (1.2 s) is on, and the 8 s sound plays.
+        // The pad's own light chain is on and the sounds play, 8 s each: longer than a stalled browser.
         await expect.poll(() => lit(page), { timeout: stateTimeout }).toBeGreaterThan(0);
         await expect.poll(() => page.evaluate(() => window.browserProbe.audio.outputRms() ?? 0), { timeout: stateTimeout }).toBeGreaterThan(0.01);
         held = await starts(page);
-      }, { 'sounds/tone.wav': longTone(8) });
+      }, {
+        // Two pitches: the same tone twice, started about half a period apart, cancels itself out.
+        'sounds/tone.wav': longTone(8), 'sounds/key.wav': longTone(8, 330), keySound: '1 1 1 tone.wav 0\n1 2 1 key.wav 0\n',
+        'keyLED/1 1 1 1': 'o 1 2 a 5\nd 8000\nf 1 2\n',
+      });
       // The stopped output ended the held sound and the light chain.
       await page.clock.runFor(50);
       await expect.poll(() => lit(page)).toBe(0);

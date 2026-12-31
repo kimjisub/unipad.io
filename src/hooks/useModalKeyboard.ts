@@ -10,11 +10,16 @@ interface ModalEntry {
   focusUncovered?: () => void;
   /** Set when a dialog above closes, until a fresh key press: a key held for that dialog must not repeat here. */
   ignoreRepeats: boolean;
+  /** Where focus was before this dialog; if that went with the dialog it covered, where focus was before that one. */
+  returnFocus: () => HTMLElement | null;
   restoreFocus?: () => void;
 }
 
 // All guarded dialogs share one order for focus and keyboard input.
 const openModals: ModalEntry[] = [];
+// The top dialog that closed in the commit now running. One that opens in its place, as a menu's
+// choice does, finds focus already lost and returns it to where this one would have.
+let replacedModal: ModalEntry | undefined;
 // Painting order also counts closing dialogs, which have left `openModals` but still fade out.
 const paintedLayers = new Set<HTMLElement>();
 const focusable = 'button:not(:disabled):not([tabindex="-1"]), input:not(:disabled), [href], [tabindex="0"]';
@@ -146,7 +151,8 @@ export function useModalKeyboard({
     const element = dialogRef.current;
     const layer = layerRef.current;
     if (!present || !element || !layer) return;
-    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const active = replacedModal ? replacedModal.returnFocus()
+      : document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const previous = openModals.at(-1);
     // A covered dialog's selected control takes priority over an explicit background opener.
     const returnFocus = active && previous?.element.contains(active) ? active : (returnFocusRef?.current ?? active);
@@ -155,6 +161,11 @@ export function useModalKeyboard({
       focus: () => (initialFocusTargetRef.current?.() ?? initialFocusRef.current)?.focus({ preventScroll: true }),
       focusUncovered: uncoveredFocusRef && (() => uncoveredFocusRef.current?.focus({ preventScroll: true })),
       ignoreRepeats: false,
+      returnFocus: () => {
+        const target = returnFocusTargetRef.current?.() ?? returnFocus;
+        if (target?.isConnected) return target;
+        return previous && !openModals.includes(previous) ? previous.returnFocus() : null;
+      },
     };
     entryRef.current = entry;
     openModals.push(entry);
@@ -171,18 +182,20 @@ export function useModalKeyboard({
       entryRef.current = null;
       const uncovered = openModals.at(-1);
       if (wasTop) {
+        replacedModal = entry;
         if (uncovered) uncovered.ignoreRepeats = true;
         guardClosingClickSequence();
       }
       entry.restoreFocus = () => {
+        replacedModal = undefined;
         // A dialog mounted in the same commit already owns focus.
         if (!wasTop || openModals.at(-1) !== uncovered) return;
         if (uncovered?.focusUncovered) {
           uncovered.focusUncovered();
           return;
         }
-        const target = returnFocusTargetRef.current?.() ?? returnFocus;
-        if (target?.isConnected) target.focus({ preventScroll: true });
+        const target = entry.returnFocus();
+        if (target) target.focus({ preventScroll: true });
         else uncovered?.focus();
       };
     };

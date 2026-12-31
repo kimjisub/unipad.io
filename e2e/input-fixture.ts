@@ -61,7 +61,8 @@ export async function loadInputPack(page: Page, rows = 8, cols = 8, square = tru
             clientX: e.clientX, clientY: e.clientY, time: performance.now(),
             hitPad: hit?.getAttribute('data-pad') ?? null,
             hitBounds: rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null,
-            target: target?.getAttribute('data-pad') ?? target?.getAttribute('aria-label') ?? null });
+            // A button named by its text must not read as background.
+            target: target?.getAttribute('data-pad') ?? target?.getAttribute('aria-label') ?? target?.textContent ?? null });
         }, true);
       }
     });

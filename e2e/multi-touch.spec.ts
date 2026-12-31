@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import type { Page, TestInfo } from '@playwright/test';
 import { test, expect, expectAudioOutputRunning, expectPads } from './browser';
 import { lit, pad, point, slideAcrossPads, touch as browserTouch, touchScreens, type Contact } from './touch';
+import { marginPoint } from './margin';
 import { pointerTouch, type TouchInput } from './pointer-touch';
 
 // Multi-touch items A-I. Item H (a loop held while another finger changes chain) is
@@ -304,12 +305,7 @@ for (const screen of touchScreens) for (const mode of ['browser touch', 'DOM poi
     test('I a finger held on the edge beside the pads makes no sound and leaves other fingers playing', async ({ page }) => {
       await load(page);
       const input = await session(page);
-      const grid = (await pad(page, '3,0').boundingBox())!;
-      const edge = { id: 9, x: grid.x - 20, y: grid.y + grid.height / 2 };
-      expect(await page.evaluate(({ x, y }) => {
-        const element = document.elementFromPoint(x, y);
-        return !!element && !element.closest('[data-pad], button, a, input');
-      }, edge), 'the edge point is plain background').toBe(true);
+      const edge = await marginPoint(page, 9);
       const [a, b] = await contacts(page, ['3,1', '4,6']);
 
       await touch(input, 'touchStart', [edge]);

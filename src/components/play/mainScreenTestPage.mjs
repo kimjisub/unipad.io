@@ -24,8 +24,15 @@ require('framer-motion').MotionGlobalConfig.skipAnimations = true;
 
 const noop = () => {};
 
-/** Every callback the pack list requires, each doing nothing. */
+/** Readable pack folders with none made yet, showing every pack. */
+export const noFolders = {
+  status: 'ready', record: { version: 1, revision: 0, folders: [], members: {} }, view: 'all',
+  setView: noop, showNewPack: noop, refresh: async () => true,
+};
+
+/** Every callback the pack list requires, each doing nothing, and no pack folders. */
 export const mainScreenCallbacks = {
+  folders: noFolders, onFolderNotice: noop, onRefreshPacks: async () => {},
   onPlay: noop, onOpenStore: noop, onImport: noop, onImportTheme: noop, onDeletePack: noop,
   onDeleteTheme: noop, onApplyTheme: noop, onClearTheme: noop, onToggleBookmark: noop,
 };

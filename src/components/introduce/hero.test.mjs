@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
-import { afterEach, beforeEach, mock, test } from 'node:test';
+import { afterEach, beforeEach, test } from 'node:test';
 import { JSDOM } from 'jsdom';
 
-const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://unipad-ci.invalid' });
+const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://unipad-ci.invalid', pretendToBeVisual: true });
 for (const name of ['window', 'document', 'HTMLElement', 'Element', 'SVGElement']) {
   globalThis[name] = dom.window[name];
 }
@@ -12,23 +12,34 @@ Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, co
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let reducedMotion = false;
-let portrait = false;
-window.matchMedia = (query) => ({ matches: query.includes('prefers-reduced-motion') ? reducedMotion : portrait, addEventListener() {}, removeEventListener() {} });
+window.matchMedia = (query) => ({
+  matches: query.includes('prefers-reduced-motion') ? reducedMotion : true,
+  addEventListener() {},
+  removeEventListener() {},
+});
 
-// Frames and the clock are driven by the test, so "five seconds" is exact and fast.
+// Frames are driven by the test. The canvas only counts how often it is repainted.
 let now = 0;
 let frames = new Map();
 let nextFrame = 1;
-mock.method(performance, 'now', () => now);
 globalThis.requestAnimationFrame = (callback) => {
   frames.set(nextFrame, callback);
   return nextFrame++;
 };
 globalThis.cancelAnimationFrame = (id) => frames.delete(id);
+let paints = 0;
+const context = new Proxy({}, {
+  get: (_, name) => (name === 'clearRect' ? () => { paints++; } : () => {}),
+  set: () => true,
+});
+window.HTMLCanvasElement.prototype.getContext = () => context;
+for (const side of ['offsetWidth', 'offsetHeight']) Object.defineProperty(window.HTMLCanvasElement.prototype, side, { value: 400 });
+globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 const observers = [];
 globalThis.IntersectionObserver = class {
-  constructor(callback) { this.callback = callback; observers.push(this); }
-  observe() {}
+  constructor(callback) { this.callback = callback; }
+  // Links watch for coming into view too; only the pads matter here.
+  observe(target) { if (target.localName === 'canvas') observers.push(this); }
   unobserve() {}
   disconnect() {}
 };
@@ -37,28 +48,27 @@ const React = await import('react');
 const { render, cleanup, fireEvent, act } = await import('@testing-library/react');
 const { NextIntlClientProvider } = createRequire(import.meta.url)('next-intl');
 const { HeroSection } = await import('./HeroSection.tsx');
-const { LaunchpadDemo, AUTO_PLAY_MS, WAVE_SETTLE_MS } = await import('./LaunchpadDemo.tsx');
+const { CtaSection } = await import('./CtaSection.tsx');
+const { setAutoPlaying } = await import('./padAutoPlay.ts');
 
 const messages = (locale) => JSON.parse(readFileSync(new URL(`../../i18n/messages/${locale}.json`, import.meta.url)));
+const show = (Section, locale = 'ko') => render(
+  React.createElement(NextIntlClientProvider, { locale, messages: messages(locale) }, React.createElement(Section)),
+);
+const onScreen = (visible) => act(() => observers.forEach((observer) => observer.callback([{ isIntersecting: visible }])));
 
-/** Advances the clock to `ms` one 16 ms frame at a time, running the frames the component asked for. */
-function runUntil(ms) {
+/** Runs the frames asked for during the next `ms`, 16 ms apart, and returns how often the pads were repainted. */
+function run(ms) {
+  const before = paints;
   act(() => {
-    while (now < ms) {
-      now = Math.min(now + 16, ms);
+    for (const end = now + ms; now < end;) {
+      now += 16;
       const due = [...frames.values()];
       frames = new Map();
       for (const callback of due) callback(now);
     }
   });
-}
-
-const litPads = (view) => [...view.container.querySelectorAll('[data-pad]')].filter((pad) => pad.style.backgroundColor !== '');
-
-function showDemo() {
-  const view = render(React.createElement(LaunchpadDemo, { hint: 'Tap the pads' }));
-  act(() => observers.at(-1).callback([{ isIntersecting: true }]));
-  return view;
+  return paints - before;
 }
 
 beforeEach(() => {
@@ -66,106 +76,121 @@ beforeEach(() => {
   frames = new Map();
   observers.length = 0;
   reducedMotion = false;
-  portrait = false;
+  setAutoPlaying(null);
 });
 
 afterEach(() => cleanup());
 
+const PLAY = 'https://play.google.com/store/apps/details?id=com.kimjisub.launchpad';
+const APPLE = 'https://apps.apple.com/app/id6760479102';
+
 for (const locale of ['ko', 'en']) {
-  test(`${locale} hero shows the fixed two-line title and the three start buttons with the guide`, () => {
-    const all = messages(locale);
-    const view = render(
-      React.createElement(NextIntlClientProvider, { locale, messages: all }, React.createElement(HeroSection)),
-    );
-    const heading = view.getByRole('heading', { level: 1 });
-    assert.ok(heading.textContent.startsWith(`${all.hero.headline1} ${all.hero.headline2}`), heading.textContent);
-    assert.ok(heading.textContent.includes(all.hero.tagline), 'the search title stays readable to screen readers');
-    assert.ok(view.getByText(all.hero.description));
+  for (const [name, Section] of Object.entries({ HeroSection, CtaSection })) {
+    test(`${locale} ${name} has the three start links for an unknown device, an Android phone and an iPhone, each in screen order`, () => {
+      const { stores } = messages(locale);
+      const view = show(Section, locale);
+      const links = (selector) => [...view.container.querySelectorAll(`${selector} a`)]
+        .map((a) => [a.getAttribute('data-start-link'), a.textContent, a.getAttribute('href'), a.getAttribute('target')]);
+      assert.deepEqual(links('.stores-both'), [
+        ['google_play', stores.googlePlay, PLAY, '_blank'],
+        ['app_store', stores.appStore, APPLE, '_blank'],
+        ['web', stores.webWithoutInstall, '/play', null],
+      ]);
+      assert.deepEqual(links('.stores-own-google_play'), [
+        ['google_play', stores.getOnGooglePlay, PLAY, '_blank'],
+        ['web', stores.web, '/play', null],
+        ['app_store', stores.appStore, APPLE, '_blank'],
+      ]);
+      assert.deepEqual(links('.stores-own-app_store'), [
+        ['app_store', stores.getOnAppStore, APPLE, '_blank'],
+        ['web', stores.web, '/play', null],
+        ['google_play', stores.googlePlay, PLAY, '_blank'],
+      ]);
+      assert.equal(view.container.querySelectorAll('a').length, 9);
+    });
+  }
 
-    const links = [...view.container.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('target')]);
-    assert.deepEqual(links, [
-      [all.hero.playOnWeb + all.hero.phone.play, '/play', null],
-      [`${all.stores.android}${all.stores.googlePlay}`, 'https://play.google.com/store/apps/details?id=com.kimjisub.launchpad', '_blank'],
-      [`${all.stores.ios}${all.stores.appStore}`, 'https://apps.apple.com/app/id6760479102', '_blank'],
-      [all.hero.guide + all.hero.phone.guide, '/docs/get-started', null],
-    ]);
-    // Geometry at the six visible phone heights belongs to home.spec.ts and large-text.spec.ts.
-    // Keep the source order usable at those heights when enlarged text needs vertical scrolling.
-    const actions = view.container.querySelector('.hero-actions');
-    assert.deepEqual([...actions.children].map(el => el.className.includes('hero-install') ? 'install' : el.className.includes('hero-next') ? 'next' : el.getAttribute('data-start-link')), ['web', 'next', 'install']);
-    assert.ok(actions.querySelector('.hero-install h2').textContent.includes(all.hero.phone.install));
-    assert.deepEqual([...actions.querySelectorAll('.hero-stores a')].map(el => el.getAttribute('data-start-link')), ['google_play', 'app_store']);
-    const startLinks = [...view.container.querySelectorAll('a')].map((a) => a.getAttribute('data-start-link'));
-    assert.deepEqual(startLinks, ['web', 'google_play', 'app_store', null], 'the three start buttons are recorded by name');
+  test(`${locale} hero shows the title, the introduction and the playing screen with a description`, () => {
+    const { hero } = messages(locale);
+    const view = show(HeroSection, locale);
+    assert.equal(view.getByRole('heading', { level: 1 }).innerHTML, `${hero.headline1}<br>${hero.headline2}`);
+    assert.ok(view.getByText(hero.description));
+    const picture = view.getByAltText(hero.screenAlt);
+    assert.deepEqual(['width', 'height', 'loading'].map((name) => picture.getAttribute(name)), ['2622', '1206', 'eager']);
+    assert.equal(view.container.querySelector('canvas').getAttribute('aria-hidden'), 'true');
   });
 }
 
-test('pads light by themselves only for the first five seconds in view, then every frame request stops', () => {
-  const view = showDemo();
-  runUntil(1000);
-  assert.ok(litPads(view).length > 0, 'the pads light up by themselves at first');
-  runUntil(AUTO_PLAY_MS);
-  assert.equal(frames.size, 0, 'no frame is requested once the five seconds are over');
-  assert.deepEqual(litPads(view), []);
-});
-
-test('with reduced motion the pads never light by themselves', () => {
-  reducedMotion = true;
-  const view = showDemo();
-  runUntil(AUTO_PLAY_MS);
-  assert.deepEqual(litPads(view), []);
+test('the pads keep moving past five seconds while on screen and stop asking for frames off screen', () => {
+  show(HeroSection);
+  assert.equal(frames.size, 0, 'nothing moves before the pads are seen');
+  onScreen(true);
+  run(6_000);
+  assert.ok(run(1_000) > 0);
+  onScreen(false);
   assert.equal(frames.size, 0);
+  assert.equal(run(1_000), 0);
+  onScreen(true);
+  assert.ok(run(1_000) > 0);
 });
 
-test('pressing a pad at rest lights it, then the picture rests again', () => {
-  reducedMotion = true;
-  const view = showDemo();
-  runUntil(AUTO_PLAY_MS);
-  const pads = view.container.querySelectorAll('[data-pad]');
-  fireEvent.pointerDown(pads[27]);
-  runUntil(AUTO_PLAY_MS + 48);
-  assert.ok(litPads(view).includes(pads[27]), 'the pressed pad lights');
-  runUntil(AUTO_PLAY_MS + WAVE_SETTLE_MS + 32);
+test('the pads stop while the tab is hidden', () => {
+  show(HeroSection);
+  onScreen(true);
+  run(100);
+  const hide = (hidden) => {
+    Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+    act(() => { document.dispatchEvent(new window.Event('visibilitychange')); });
+  };
+  hide(true);
   assert.equal(frames.size, 0);
-  assert.deepEqual(litPads(view), []);
+  hide(false);
+  assert.equal(frames.size, 1);
 });
 
-test('the home hero carries the portrait copy and the approved resting pad scene without replacing shared demo defaults', () => {
-  const all = messages('en');
-  const view = render(React.createElement(NextIntlClientProvider, { locale: 'en', messages: all }, React.createElement(HeroSection)));
-  assert.ok(view.getByText('Choose a pack. Tap the pads. Play.'));
-  assert.equal(view.container.querySelectorAll('[data-pad][style*="--hero-light"]').length, 52);
-  assert.equal(view.container.querySelectorAll('[data-start-link]').length, 3);
-  const shared = render(React.createElement(LaunchpadDemo, { hint: 'Tap the pads' }));
-  assert.equal(shared.container.querySelectorAll('[data-pad][style]').length, 0);
+test('the button stops the lights, restarts them, and says which it will do', () => {
+  const { lights } = messages('ko');
+  const view = show(HeroSection);
+  onScreen(true);
+  run(100);
+  fireEvent.click(view.getByRole('button', { name: lights.pause }));
+  assert.equal(frames.size, 0);
+  fireEvent.click(view.getByRole('button', { name: lights.play }));
+  assert.ok(run(1_000) > 0);
+  assert.ok(view.getByRole('button', { name: lights.pause }));
 });
 
-for (const phone of [true, false]) {
-  test(`hero waves use ${phone ? 'the resting frame colours on portrait phones' : 'the original palette outside portrait phones'}`, () => {
-    portrait = phone;
-    reducedMotion = true;
-    const view = render(React.createElement(LaunchpadDemo, { hint: 'Tap the pads', portraitHint: 'Light preview · no sound' }));
-    act(() => observers.at(-1).callback([{ isIntersecting: true }]));
-    const pad = view.container.querySelectorAll('[data-pad]')[27];
-    fireEvent.pointerDown(pad);
-    runUntil(48);
-    assert.match(pad.style.backgroundColor, phone ? /^rgba\(54, 105, 253,/ : /^rgba\(255, 143, 0,/);
-    runUntil(WAVE_SETTLE_MS + 32);
-    assert.equal(pad.style.backgroundColor, '', 'the wave settles back to the CSS resting scene');
-    assert.equal(frames.size, 0);
-  });
-}
+test('stopping the lights on the first screen also stops them at the end of the page', () => {
+  const { lights } = messages('ko');
+  const hero = show(HeroSection);
+  const end = show(CtaSection);
+  onScreen(true);
+  assert.equal(frames.size, 2);
+  fireEvent.click(hero.getAllByRole('button', { name: lights.pause })[0]);
+  assert.equal(frames.size, 0);
+  assert.equal(end.getAllByRole('button', { name: lights.play }).length, 2);
+});
 
-test('portrait phones up to the heights browser bars leave get the tightened first screen; taller ones keep the open layout', () => {
-  // Phone browsers leave 610-760px below their bars (360x680, 390x664, 384x720 among the measured ones).
-  // At those heights the open layout put the store buttons near y = 700, below the first screen;
-  // 412x780 and 390x844 keep the open layout. home.spec.ts measures the buttons at each of these sizes.
-  const css = readFileSync(new URL('./hero-phone.css', import.meta.url), 'utf8');
-  const portraitHeights = [...css.matchAll(/@media \(max-width: 639px\) and \(orientation: portrait\) and \(max-height: (\d+)px\) \{/g)]
-    .map(match => Number(match[1]))
-    .sort((a, b) => a - b);
-  assert.deepEqual(portraitHeights, [650, 760], 'one tier shrinks the pad on short screens, one tightens spacing up to 760px');
-  const tier = css.slice(css.indexOf('(max-height: 760px) {'), css.indexOf('(max-height: 650px) {'));
-  assert.match(tier, /\.demo-board \{\s*width: min\(100%, 15rem\);\s*\}/, 'the pad shrinks only a little below the open 17rem');
-  assert.doesNotMatch(tier, /min-height|font-size|color|order:/, 'only spacing and the pad size change');
+test('with reduced motion one still picture shows; a press lights the pads once', () => {
+  reducedMotion = true;
+  const { lights } = messages('ko');
+  const view = show(HeroSection);
+  onScreen(true);
+  assert.equal(frames.size, 0);
+  assert.equal(run(2_000), 0);
+  assert.ok(view.getByRole('button', { name: lights.play }), 'the lights can still be started');
+
+  fireEvent.pointerDown(view.container.querySelector('canvas'), { button: 0, clientX: 175, clientY: 175 });
+  assert.ok(run(500) > 0);
+  run(1_000);
+  assert.equal(frames.size, 0);
+  assert.equal(run(2_000), 0);
+});
+
+test('leaving the page stops the lights', () => {
+  const view = show(HeroSection);
+  onScreen(true);
+  assert.equal(frames.size, 1);
+  view.unmount();
+  assert.equal(frames.size, 0);
 });

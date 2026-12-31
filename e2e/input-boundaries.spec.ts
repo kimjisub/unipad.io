@@ -2,6 +2,7 @@ import type { Page, TestInfo } from '@playwright/test';
 import { test, expect, stateTimeout } from './browser';
 import { chain2, lit, pad, point, slideAcrossPads, touch, touchScreens } from './touch';
 import { duration, loadInputPack } from './input-fixture';
+import { marginPoint } from './margin';
 
 test.use({ hasTouch: true });
 const audio = (page: Page) => page.evaluate(() => window.browserProbe.audio);
@@ -199,12 +200,7 @@ for (const screen of touchScreens) {
       test.skip(browserName !== 'chromium', 'WebKit tap() cannot keep the background finger down during a second touch; CDP is unavailable.');
       await loadInputPack(page);
       const input = await context.newCDPSession(page);
-      const box = (await pad(page, '3,0').boundingBox())!;
-      const edge = { id: 1, x: box.x - 20, y: box.y + box.height / 2 };
-      expect(await page.evaluate(({ x, y }) => {
-        const el = document.elementFromPoint(x, y);
-        return !!el && !el.closest('[data-pad], button, a, input');
-      }, edge), 'background contact is outside every pad and control').toBe(true);
+      const edge = await marginPoint(page, 1);
       await touch(input, 'touchStart', [edge]);
       // The background finger really went down: one trusted touch outside every pad and control.
       const downs = async () => (await events(page)).filter(e => e.type === 'pointerdown');

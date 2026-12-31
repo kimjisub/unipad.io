@@ -76,6 +76,15 @@ test('the logo link goes to the first screen', async ({ page }) => {
   await expect(page.locator('#hero')).toBeVisible();
 });
 
+test('on the home page the bar offers quiet links and leaves the main action to the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const bar = page.locator('nav#navigation');
+  for (const path of ['/docs', '/notices', '/play']) await expect(bar.locator(`a[href="${path}"]`)).toBeVisible();
+  await expect(bar.locator('button[aria-controls="topbar-play-menu"]')).toHaveCount(0);
+  await page.goto('/docs');
+  await expect(bar.locator('button[aria-controls="topbar-play-menu"]')).toBeVisible();
+});
 
 /** Relative luminance (WCAG) of every pixel in a screen rectangle. */
 async function luminances(page: Page, clip: { x: number; y: number; width: number; height: number }) {

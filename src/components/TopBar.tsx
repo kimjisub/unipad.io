@@ -18,8 +18,11 @@ const MOBILE_MENU_ID = 'topbar-mobile-menu';
 
 const TopBar: React.FC = () => {
 	const t = useTranslations('common');
+	const tStores = useTranslations('stores');
 	const locale = useLocale();
 	const pathname = usePathname();
+	// The home page's own buttons are its main action, so there the bar offers quiet links only.
+	const isHome = pathname === '/';
 	const router = useRouter();
 	const [isMenuOpen, setIsMenuOpen] = useState(false);
 	const [isDownloadOpen, setIsDownloadOpen] = useState(false);
@@ -99,11 +102,11 @@ const TopBar: React.FC = () => {
 		<>
 			<nav
 				id="navigation"
-				data-home={pathname === "/" ? "" : undefined}
+				data-home={isHome ? '' : undefined}
 				aria-label={t('mainNav')}
 				tabIndex={-1}
 				onFocus={() => setNavBarHidden(false)}
-				className={`fixed top-0 w-full h-14 z-50 border-b border-border transition-transform duration-200 ${
+				className={`fixed top-0 w-full h-14 z-50 border-b ${isHome && scrollProgress === 0 ? 'border-transparent' : 'border-border'} transition-transform duration-200 ${
 					navBarHidden ? '-translate-y-full' : ''
 				}`}
 				style={{
@@ -112,7 +115,7 @@ const TopBar: React.FC = () => {
 					backgroundColor: `rgb(var(--background-rgb) / ${Math.round(bgOpacity * 100) / 100})`,
 				}}
 			>
-				<div className="h-14 max-w-6xl mx-auto px-5 md:px-8 [@media(max-width:12em)]:px-2 flex items-center justify-between">
+				<div className={`h-14 mx-auto [@media(max-width:12em)]:px-2 flex items-center justify-between ${isHome ? 'max-w-[1240px] px-[20px] sm:px-[40px]' : 'max-w-6xl px-5 md:px-8'}`}>
 					<Link
 						href="/"
 						className="flex min-w-0 items-center hover:opacity-80 transition-opacity"
@@ -122,7 +125,7 @@ const TopBar: React.FC = () => {
 					</Link>
 
 					{/* Desktop */}
-					<div className="hidden md:[@media(min-width:28em)]:flex items-center gap-6">
+					<div className={`hidden md:[@media(min-width:28em)]:flex items-center ${isHome ? 'ml-12 flex-1 gap-8' : 'gap-6'}`}>
 						{links.map((link) => (
 							<Link
 								key={link.path}
@@ -138,6 +141,11 @@ const TopBar: React.FC = () => {
 							</Link>
 						))}
 
+						{isHome ? (
+							<Link href="/play" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+								{tStores('web')}
+							</Link>
+						) : (
 						<div ref={downloadRef} className="relative">
 							<button
 								ref={downloadButtonRef}
@@ -200,11 +208,12 @@ const TopBar: React.FC = () => {
 							)}
 							</AnimatePresence>
 						</div>
+						)}
 
 						<button
 							onClick={toggleLocale}
 							aria-label={locale === 'en' ? '한국어로 전환' : 'Switch to English'}
-							className="w-8 h-8 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+							className="ml-auto w-8 h-8 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
 						>
 							<Globe className="w-4 h-4" />
 						</button>

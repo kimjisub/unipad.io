@@ -5,7 +5,7 @@ import { afterEach, test } from 'node:test';
 import { JSDOM } from 'jsdom';
 
 // Every home section and the footer render in both languages without asking for a message that is not there.
-// A missing message does not fail the build: next-intl prints MISSING_MESSAGE and shows the key ("cta.free") as text.
+// A missing message does not fail the build: next-intl prints MISSING_MESSAGE and shows the key ("cta.title") as text.
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://unipad-ci.invalid' });
 for (const name of ['window', 'document', 'HTMLElement', 'Element', 'SVGElement']) {
@@ -16,6 +16,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
 globalThis.requestAnimationFrame = () => 0;
 globalThis.cancelAnimationFrame = () => {};
+window.HTMLCanvasElement.prototype.getContext = () => null;
 globalThis.IntersectionObserver = class {
   observe() {}
   unobserve() {}
@@ -27,10 +28,9 @@ const { render, cleanup } = await import('@testing-library/react');
 const { NextIntlClientProvider } = createRequire(import.meta.url)('next-intl');
 const sections = {
   HeroSection: (await import('./HeroSection.tsx')).HeroSection,
-  StatsSection: (await import('./StatsSection.tsx')).StatsSection,
-  FeaturesSection: (await import('./FeaturesSection.tsx')).FeaturesSection,
-  HowItWorksSection: (await import('./HowItWorksSection.tsx')).HowItWorksSection,
-  CommunitySection: (await import('./CommunitySection.tsx')).CommunitySection,
+  ChooseSection: (await import('./ScreenSections.tsx')).ChooseSection,
+  PracticeSection: (await import('./ScreenSections.tsx')).PracticeSection,
+  MakeSection: (await import('./MakeSection.tsx')).MakeSection,
   FaqSection: (await import('./FaqSection.tsx')).FaqSection,
   CtaSection: (await import('./CtaSection.tsx')).CtaSection,
   Footer: (await import('../Footer.tsx')).default,
@@ -61,3 +61,21 @@ for (const locale of ['ko', 'en']) {
     });
   }
 }
+
+/** Every message under `section`, as dotted keys. */
+const keys = (section, prefix) => Object.entries(section).flatMap(([key, value]) =>
+  typeof value === 'string' ? [`${prefix}.${key}`] : keys(value, `${prefix}.${key}`));
+
+test('the home messages have the same keys in both languages and call no pad by a product name', () => {
+  const names = ['hero', 'stores', 'lights', 'choose', 'practice', 'make', 'faq', 'cta'];
+  const home = (locale) => names.map((name) => [name, messages(locale)[name]]);
+  const all = (locale) => home(locale).flatMap(([name, section]) => keys(section, name)).sort();
+  assert.deepEqual(all('ko'), all('en'));
+  for (const locale of ['ko', 'en']) {
+    for (const [name, section] of home(locale)) {
+      // The answer about physical controllers names the models UniPad has settings for.
+      const text = JSON.stringify(section, (key, value) => (name === 'faq' && key === 'a' ? '' : value));
+      assert.doesNotMatch(text, /launchpad|런치패드/i, `${locale} ${name}`);
+    }
+  }
+});
