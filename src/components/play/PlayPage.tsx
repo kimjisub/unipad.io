@@ -1904,7 +1904,7 @@ export function PlayPage() {
             onToggleLed={toggleLed}
             onSwitchPlayMode={handleSwitchPlayMode}
             onAutoPlayPlayPause={handleAutoPlayPlayPause}
-            pendingStart={audioStart?.intent ?? null}
+            pendingStart={audioStart?.phase === 'preparing' ? audioStart.intent : null}
             onAutoPlayPrev={autoPlayPrev}
             onAutoPlayNext={autoPlayNext}
             onToggleRecording={toggleRecording}
