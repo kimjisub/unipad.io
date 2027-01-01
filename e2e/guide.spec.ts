@@ -283,6 +283,81 @@ for (const locale of ['ko', 'en']) {
   });
 }
 
+// iOS Safari adds the rest of a running smooth scroll to the position alignment sets. Desktop
+// engines cancel it instead, so these check that no smooth scroll can start while a page opens.
+test.describe('section scrolling with motion allowed', () => {
+  test.use({ locale: 'ko-KR', reducedMotion: 'no-preference' });
+
+  const headingTop = (page: Page) => page.locator('#launchpad').evaluate(node => node.getBoundingClientRect().top);
+  const expectAligned = async (page: Page) => {
+    await expect.poll(() => headingTop(page)).toBeGreaterThanOrEqual(80);
+    await expect.poll(() => headingTop(page)).toBeLessThan(120);
+  };
+  const scrollBehavior = (page: Page) => page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior);
+
+  test('an opened section address jumps without a smooth scroll', async ({ page }) => {
+    await page.addInitScript(() => {
+      const seen = new Set<string>();
+      (window as unknown as { behaviors: Set<string> }).behaviors = seen;
+      const sample = () => {
+        seen.add(getComputedStyle(document.documentElement).scrollBehavior);
+        requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+      window.addEventListener('scroll', () => seen.add(getComputedStyle(document.documentElement).scrollBehavior));
+    });
+    await page.goto('/docs/guide#launchpad');
+    await expectAligned(page);
+    await page.waitForLoadState('networkidle');
+    expect(await page.evaluate(() => [...(window as unknown as { behaviors: Set<string> }).behaviors])).toEqual(['auto']);
+  });
+
+  test('a link to a section on another page jumps without a smooth scroll', async ({ page, checkedPage }) => {
+    await page.goto('/');
+    await page.waitForLoadState('networkidle');
+    await page.evaluate(() => {
+      const calls: string[] = [];
+      (window as unknown as { sectionScrolls: string[] }).sectionScrolls = calls;
+      const scrollIntoView = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (options) {
+        const explicit = typeof options === 'object' ? options.behavior : undefined;
+        if (this.id === 'launchpad') calls.push(explicit ?? getComputedStyle(document.documentElement).scrollBehavior);
+        scrollIntoView.call(this, options);
+      };
+    });
+    await checkedPage.navigate(() => page.locator('a[href="/docs/guide#launchpad"]').click());
+    await expect(page).toHaveURL('/docs/guide#launchpad');
+    await expectAligned(page);
+    const calls = await page.evaluate(() => (window as unknown as { sectionScrolls: string[] }).sectionScrolls);
+    expect(calls).toContain('auto');
+    expect(calls).not.toContain('smooth');
+  });
+
+  test('a contents link still scrolls smoothly within the page', async ({ page }) => {
+    await page.goto('/docs/guide');
+    await page.waitForLoadState('networkidle');
+    await page.locator('.prose a[href="#launchpad"]').click();
+    expect(await scrollBehavior(page)).toBe('smooth');
+    await expectAligned(page);
+  });
+
+  test('Back returns to the reading place after a section link', async ({ page }) => {
+    await page.goto('/docs/guide#launchpad');
+    await expectAligned(page);
+    await page.waitForLoadState('networkidle');
+    // The link inside the section, so the click itself happens at the reading place.
+    const link = page.locator('.prose p a[href="#custom-firmware"]');
+    await link.scrollIntoViewIfNeeded();
+    const reading = await page.evaluate(() => scrollY);
+    await link.click();
+    await expect.poll(() => page.locator('#custom-firmware').evaluate(node => Math.abs(node.getBoundingClientRect().top - 96))).toBeLessThan(24);
+    await page.goBack();
+    await expect(page).toHaveURL('/docs/guide#launchpad');
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(reading - 2);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(reading + 2);
+  });
+});
+
 test('the sitemap includes the user guide', async ({ request }) => {
   const response = await request.get('/sitemap.xml');
   expect(await response.text()).toContain('https://unipad.io/docs/guide');
