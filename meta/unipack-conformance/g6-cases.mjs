@@ -196,7 +196,7 @@ export function g6Cases() {
     loaded({ sounds: [cell(0, 0, 0, [q('a.wav')]), cell(0, 1, 0, [q('fx/s.wav')])] }), ['android', 'ios']);
   add('KS-G627', ['S-11'], 'a name that leaves sounds is a missing sound, never a file outside it or a clamped path',
     pack({ keySound: '1 1 1 ../a.wav\n1 2 1 fx/../../a.wav', sounds: ['a.wav', 'fx/s.wav'], extra: [{ path: 'a.wav', asset: 'tone-660' }] }),
-    loaded({ errors: ['keySound:missing-file', 'keySound:missing-file'] }), ['android', 'ios']);
+    loaded({ errors: ['keySound:missing-file', 'keySound:missing-file'] }));
 
   return cases;
 }
