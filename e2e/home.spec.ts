@@ -730,16 +730,27 @@ test.describe('start button presses on a phone', () => {
     await webPressSentOnPlay(page, [...storeEvents, webEvent]);
   });
 
+  type SlowStorage = {
+    delayed: number; firstOpenAt: number; releasedAt: number;
+    opens: { name: string; requestedAt: number; answeredAt: number | null }[];
+  };
+
   test('start button records still work after slow native analytics storage preparation', async ({ page, checkedPage, browserName }, info) => {
+    // The waits below add up to about 70 s; let the one that runs out report itself in every browser.
+    test.setTimeout(90_000);
     // Keep native open results and errors. Delay delivery of successful support probes for six seconds,
     // representing the consecutive 4.582 s + 1.900 s opens seen on Windows. Later opens run normally.
+    // Every open's request and native answer times are kept, so a failure shows which database it waited for.
     await page.addInitScript(() => {
       if (location.pathname !== '/') return;
       const open = IDBFactory.prototype.open;
-      const state = { delayed: 0, firstOpenAt: 0, releasedAt: 0 };
+      const state: SlowStorage = { delayed: 0, firstOpenAt: 0, releasedAt: 0, opens: [] };
       Reflect.set(window, 'slowAnalyticsStorage', state);
       IDBFactory.prototype.open = function (...args: Parameters<IDBFactory['open']>) {
         const request = open.apply(this, args);
+        const record: SlowStorage['opens'][number] = { name: args[0], requestedAt: performance.now(), answeredAt: null };
+        state.opens.push(record);
+        for (const answer of ['success', 'error']) request.addEventListener(answer, () => { record.answeredAt ??= performance.now(); });
         if (args[0] !== 'validate-browser-context-for-indexeddb-analytics-module') return request;
         if (!state.firstOpenAt) state.firstOpenAt = performance.now();
         request.addEventListener('success', event => {
@@ -757,10 +768,15 @@ test.describe('start button presses on a phone', () => {
     });
     await prepare(page);
     await page.goto('/');
-    let storage: { delayed: number; firstOpenAt: number; releasedAt: number } | undefined;
+    const readStorage = () => page.evaluate(() => Reflect.get(window, 'slowAnalyticsStorage') as SlowStorage);
+    let storage: SlowStorage | undefined;
     try {
+      // The delay is this test's own, so it must not use up the startup budget of heroListening: a Windows
+      // runner then took over 8 s to create the SDK's three databases (0.1-0.3 s in six other runs).
+      await expect.poll(async () => (await readStorage()).releasedAt,
+        { message: 'the delayed storage probe is released', timeout: 15_000 }).toBeGreaterThan(0);
       await heroListening(page);
-      storage = await page.evaluate(() => Reflect.get(window, 'slowAnalyticsStorage'));
+      storage = await readStorage();
       expect(storage!.delayed).toBeGreaterThan(0);
       expect(storage!.releasedAt - storage!.firstOpenAt).toBeGreaterThanOrEqual(6000);
       const c = heroControls(page);
@@ -770,7 +786,7 @@ test.describe('start button presses on a phone', () => {
       await expect(page).toHaveURL('/play');
       await webPressSentOnPlay(page, [storeEvents[0], webEvent]);
     } finally {
-      storage ??= await page.evaluate(() => Reflect.get(window, 'slowAnalyticsStorage'));
+      storage ??= await readStorage();
       await info.attach('slow-native-storage', { body: JSON.stringify(storage), contentType: 'application/json' });
     }
   });
