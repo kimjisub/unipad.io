@@ -108,7 +108,7 @@ export const NATIVE_TESTS = {
       'UniPackArchiveLayoutTests/finderMetadataBesideThePackIsIgnored()',
       'UniPackArchiveLayoutTests/aFolderWithoutInfoBesideThePackIsIgnored()',
       'UniPackArchiveLayoutTests/aPackAtTheTopKeepsItsOwnFolders()',
-      'UniPackArchiveLayoutTests/twoPacksInOneArchiveAreNotGuessed()',
+      'UniPackArchiveLayoutTests/twoPacksInOneArchiveAreRefusedAsMultiplePacks(first:second:)',
       'ExternalFileImportTests/testPackFolderBesideAReadmeImports()'],
     'F-06': ['UniPackArchiveNameTests/flaggedUTF8NamesResolveTheSound()',
       'UniPackArchiveNameTests/unflaggedUTF8NamesResolveTheSound()',
