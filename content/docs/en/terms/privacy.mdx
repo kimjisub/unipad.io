@@ -1,7 +1,7 @@
 ## In short
 
 - UniPad has no accounts. We never ask for your name, email address, phone number or contacts, and we can't tell who you are from what the app sends.
-- The app sends five kinds of data to Google Firebase, which runs these services for us: rough location (country or city, worked out from your IP address), how you use the app, crash reports, diagnostics, and random IDs for your install.
+- The app sends five kinds of data to Google Firebase, which runs these services for us: rough location (country or city, worked out from your IP address), how you use the app, crash reports, diagnostics, and random IDs for your install. If an age check says you are under 13, the app doesn't send this data (see "Children").
 - We use this to find and fix crashes and to see which features work. One ID also lets us send notifications.
 - When you download a pack from the store, the app also sends the pack code and a random identifier used only for that download, to count downloads (see "Downloads and updates").
 - We don't sell or share this data, and current versions of the app show no ads.
@@ -77,7 +77,7 @@ We may disclose data if the law requires it.
 - Server records used to prevent duplicate download counting (pack code, identifier, processing state, times of issue, expiry and counting): up to eight days after issuance in the live database. This limit does not apply to backups: copies of these records may remain in our daily database backups and be kept indefinitely.
 - Completion reports not yet processed (pack code, identifier, times of completion, expiry and sending): kept on the device or in the browser and sent for up to seven days only. After that they are not sent and are deleted the next time you open the app or the web player; if you don't open it again, they stay on the device.
 - Existing download counts and subsequent totals of each pack: kept.
-- Install IDs and notification tokens: until the app is removed or they stop being used.
+- Install IDs and notification tokens: until the app is removed or they stop being used. If an age check says you are under 13, the app deletes them.
 
 ## Your choices
 
@@ -95,7 +95,17 @@ Depending on where you live (for example in the European Union, the United Kingd
 
 ## Children
 
-UniPad isn't directed at children under 13. The apps collect the same limited, nameless data from everyone and nothing that identifies a person. If you believe a child has sent us personal information, for example by email, contact us and we will delete it.
+UniPad isn't directed at children under 13. The apps collect only limited, nameless data and nothing that identifies a person.
+
+When it opens, the app requests your age range from the app store or operating system, but only if the store or system says an age check applies to you. For now, only iOS versions of the app that include this feature do this, on iOS 26.4 or later. The app uses the age range only on your device, to decide whether to send data. It doesn't store the age range or send it to anyone, including us. Only two things stay on your device: whether to send data, and whether the one-time wait after a new install is over (see "During the check").
+
+- **If the answer is under 13:** the app stops sending rough location, app interactions, crash logs and diagnostics, and deletes the install ID and notification token. If it can't delete them because there is no internet connection, it tries again the next time you open the app. You won't get notifications, but opening, playing and downloading packs still work.
+- **What is still recorded:** our servers and Google's still record the requests made when the app reads the store list or downloads a pack. To count downloads, the app also still sends the pack code and a random identifier used only for that download (see "Downloads and updates").
+- **During the check:** the first time you open the app after a new install, it sends none of the data above for up to 5 seconds while it finds out whether the check applies to you. If it learns within that time that it does, the app waits for the answer before sending any of it. On later launches, or after updating an app you already use, it sends data during the check, unless an earlier check said you are under 13.
+- **If there is no answer:** the app sends data as it does for everyone else, unless an earlier check said you are under 13.
+- **Data sent before the answer:** if the answer is under 13, any data the app had already sent or started sending is handled as described in "How long we keep it".
+
+If you believe a child has sent us personal information, for example by email, contact us and we will delete it.
 
 ## Changes
 
