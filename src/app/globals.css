@@ -63,6 +63,11 @@
   html {
     background-color: var(--background);
     color: var(--foreground);
+  }
+
+  /* Set at the reader's first click (useHashSectionAlignment), so an opened address jumps to its
+     section. Next also reads this attribute, to jump when a link opens another page. */
+  html[data-scroll-behavior='smooth'] {
     scroll-behavior: smooth;
   }
 

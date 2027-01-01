@@ -9,6 +9,14 @@ export function useHashSectionAlignment(pathname: string, locale: string) {
   const historyHref = useRef<string | undefined>(undefined);
 
   useEffect(() => {
+    // Smooth scrolling is for links within an open page. While a page opens, iOS Safari adds
+    // the rest of a running smooth scroll to the aligned position, ending a section too far down.
+    const enableSmoothScroll = () => { document.documentElement.dataset.scrollBehavior = 'smooth'; };
+    window.addEventListener('click', enableSmoothScroll, { capture: true, once: true });
+    return () => window.removeEventListener('click', enableSmoothScroll, true);
+  }, []);
+
+  useEffect(() => {
     let stopAlignment: (() => void) | undefined;
 
     const startAlignment = () => {
