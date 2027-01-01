@@ -26,7 +26,7 @@ import { markPlayStarted, PLAY_OPEN_FAILED_ID, PLAY_OPEN_RETRY_ATTRIBUTE, PLAY_O
 import { toastDurationMs } from './toastDuration';
 import { allSoundsFailed } from '@/lib/unipack/soundLoading';
 import { besidePadsWidth, fitPadUnit, padGroupOffsetX } from './padGroupOffset';
-import { describeStoreError } from './storeError';
+import { storeErrorToastKey } from './storeError';
 import {
   readUniPackMetadata,
   packDisplayTitle,
@@ -1003,7 +1003,7 @@ export function PlayPage() {
     setStoreWarning(null);
     setHasStoreUpdate(false);
     setSetting('prevStoreCount', String(storeCount)).catch(() => {});
-    trackStoreEvent('store_open', { store_count: storeCount });
+    trackStoreEvent('store_open');
     loadStoreItems();
   }, [dropUndoToast, loadStoreItems, storeCount, trackStoreEvent]);
 
@@ -1114,11 +1114,11 @@ export function PlayPage() {
       if (!rowShowsIt) showToast(tToast('downloaded', { title: item.title }));
       return true;
     } catch (error) {
-      const { message, toastKey } = describeStoreError(error, controller.signal.aborted);
+      const toastKey = storeErrorToastKey(error, controller.signal.aborted);
       setStoreOpen(true);
       const failParams = storeDownloadFailParams(error, controller.signal.aborted);
       if (failParams) {
-        trackStoreEvent('store_download_fail', { code: item.code, message, ...failParams });
+        trackStoreEvent('store_download_fail', { code: item.code, ...failParams });
       }
       if (controller.signal.aborted) {
         // A cancel returns the row to Download, which shows it; only a failure offers Retry.
