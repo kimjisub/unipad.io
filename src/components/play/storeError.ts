@@ -9,27 +9,6 @@ export type StoreErrorToastKey =
   | 'packNotFound'
   | 'downloadFailed';
 
-/**
- * A store download failure, classified. `message` stays in English so the failure
- * analytics do not split by language; `toastKey` names the translated line the person
- * sees instead, and is null for a download the person canceled, which shows nothing.
- */
-export interface StoreErrorDescription {
-  message: string;
-  toastKey: StoreErrorToastKey | null;
-}
-
-function analyticsMessage(error: unknown, raw: string): string {
-  if (/timed out/i.test(raw)) return 'Store connection timed out.';
-  if (/aborted|canceled/i.test(raw)) return 'Download canceled.';
-  if (/HTTP 403|Host not allowed/i.test(raw)) return 'Download source is blocked by server policy.';
-  if (storeDownloadErrorType(error) === 'http_404') return 'Pack not found on server.';
-  if (/HTTP 5\d\d/i.test(raw)) return 'Store server is temporarily unavailable.';
-  if (/Network error/i.test(raw)) return 'Network error. Please check your connection.';
-  if (/Invalid UniPack|parse/i.test(raw)) return 'Downloaded file is not a valid UniPack.';
-  return raw;
-}
-
 function toastKeyFor(error: unknown, raw: string): StoreErrorToastKey {
   switch (storeDownloadErrorType(error)) {
     case 'network': return 'downloadConnectionFailed';
@@ -52,12 +31,17 @@ function toastKeyFor(error: unknown, raw: string): StoreErrorToastKey {
   return 'downloadFailed';
 }
 
-/** `canceled` is whether the person's own cancel stopped the download. */
-export function describeStoreError(error: unknown, canceled = false): StoreErrorDescription {
+/** An untyped error worded as a cancel. A typed failure is never one, even if the browser's own wording says "aborted". */
+function isUntypedCancel(error: unknown, raw: string): boolean {
+  return storeDownloadErrorType(error) === 'other' && !/timed out/i.test(raw) && /aborted|canceled/i.test(raw);
+}
+
+/**
+ * The translated line a store download failure shows, or null for a download the person
+ * canceled, which shows nothing. `canceled` is whether the person's own cancel stopped it.
+ */
+export function storeErrorToastKey(error: unknown, canceled = false): StoreErrorToastKey | null {
   const raw = error instanceof Error ? error.message : String(error);
-  const message = analyticsMessage(error, raw);
-  // A typed failure is never a cancel, even if the browser's own wording says "aborted".
-  const untypedCancel = storeDownloadErrorType(error) === 'other' && message === 'Download canceled.';
-  if (canceled || untypedCancel) return { message, toastKey: null };
-  return { message, toastKey: toastKeyFor(error, raw) };
+  if (canceled || isUntypedCancel(error, raw)) return null;
+  return toastKeyFor(error, raw);
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { StoreDownloadError } from '../../lib/store';
-import { describeStoreError } from './storeError';
+import { storeErrorToastKey } from './storeError';
 
 function toastMessages(locale: string): Record<string, string> {
   const file = join(process.cwd(), 'src/i18n/messages', `${locale}.json`);
@@ -34,7 +34,7 @@ const failures: Array<[string, unknown, string, string]> = [
 
 for (const [name, error, ko, en] of failures) {
   test(`${name} shows one translated line`, () => {
-    const { toastKey } = describeStoreError(error);
+    const toastKey = storeErrorToastKey(error);
     assert.ok(toastKey, 'a failure is shown');
     assert.equal(toastMessages('ko')[toastKey], ko);
     assert.equal(toastMessages('en')[toastKey], en);
@@ -42,22 +42,12 @@ for (const [name, error, ko, en] of failures) {
 }
 
 test('a download the person canceled shows nothing', () => {
-  assert.equal(describeStoreError(new Error('Download was canceled.')).toastKey, null);
+  assert.equal(storeErrorToastKey(new Error('Download was canceled.')), null);
   // The page's own cancel wins whatever the error says.
-  assert.equal(describeStoreError(new StoreDownloadError('network', 'Network error'), true).toastKey, null);
+  assert.equal(storeErrorToastKey(new StoreDownloadError('network', 'Network error'), true), null);
   // A typed network failure is not a cancel even when the browser's wording says "aborted".
   assert.equal(
-    describeStoreError(new StoreDownloadError('network', 'Network error while downloading store item: The operation was aborted')).toastKey,
+    storeErrorToastKey(new StoreDownloadError('network', 'Network error while downloading store item: The operation was aborted')),
     'downloadConnectionFailed',
   );
-});
-
-test('analytics keep the English message whatever the page language', () => {
-  assert.equal(describeStoreError(missingPack).message, 'Pack not found on server.');
-  assert.equal(describeStoreError(new Error('Store download failed (HTTP 503).')).message, 'Store server is temporarily unavailable.');
-  assert.equal(describeStoreError(new StoreDownloadError('network', 'Store connection timed out.')).message, 'Store connection timed out.');
-  assert.equal(describeStoreError(new Error('Download was canceled.')).message, 'Download canceled.');
-  assert.equal(describeStoreError(new Error('Store download failed (HTTP 403).')).message, 'Download source is blocked by server policy.');
-  assert.equal(describeStoreError(new Error('Invalid UniPack')).message, 'Downloaded file is not a valid UniPack.');
-  assert.equal(describeStoreError('something else').message, 'something else');
 });

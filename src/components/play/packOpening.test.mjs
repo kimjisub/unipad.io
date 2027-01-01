@@ -25,7 +25,7 @@ for (const name of ['PadGrid', 'ChainBar', 'ControlPanel', 'OptionPanel', 'SkinI
   stub(`./${name}.tsx`, { [name]: () => null });
 }
 let main;
-let store, downloadedBytes, storeSaves, analytics, metadataRead, storeListing, dialogs, audioPreparations;
+let store, downloadedBytes, downloadError, storeSaves, analytics, metadataRead, storeListing, dialogs, audioPreparations;
 stub('./StoreModal.tsx', { StoreModal: props => { store = props; return null; } });
 stub('./MainScreen.tsx', { MainScreen: props => { main = props; return null; }, ConfirmDialog: props => { dialogs.push(props); return null; } });
 const realStore = require('../../lib/store.ts');
@@ -34,7 +34,7 @@ stub('../../lib/store.ts', {
   subscribeStoreCount: async () => noop,
   subscribeStoreItems: async () => noop,
   fetchStoreItemsResult: async () => ({ items: storeListing }),
-  downloadStoreItem: async () => downloadedBytes,
+  downloadStoreItem: async () => { if (downloadError) throw downloadError; return downloadedBytes; },
 });
 stub('../../lib/analytics/logAnalyticsEvent.ts', { logAnalyticsEvent: (name, params) => analytics.push({ name, params }) });
 let held = {}, storage, loads, themes, engine, nextResult, library, loadOverrides, loadOptions, savedImports, importSaved;
@@ -116,7 +116,7 @@ const flush = async action => act(async () => { await action?.(); });
 async function mount(url = '/play', prepare = noop) {
   library = new Map([['A', pack('A')], ['B', pack('B')]]);
   held = {}; storage = new Map(); loads = []; loadOverrides = []; loadOptions = []; themes = []; savedImports = []; importSaved = deferred(); nextResult = true; engine = null; main = null;
-  store = null; downloadedBytes = null; storeSaves = []; analytics = []; metadataRead = deferred();
+  store = null; downloadedBytes = null; downloadError = null; storeSaves = []; analytics = []; metadataRead = deferred();
   storeListing = []; dialogs = []; audioPreparations = 0;
   prepare();
   window.history.replaceState(null, '', url);
@@ -474,6 +474,31 @@ test('a damaged store archive is rejected before replacing a saved copy or recor
   assert.ok(analytics.some(event => event.name === 'store_download_fail' && event.params.error_type === 'invalid_pack'));
   assert.equal(store.failedReason, 'notPackFile', 'the failure is one translated line in the failed row');
   assert.equal(view.queryByText('notPackFile'), null, 'no notice repeats it over the list');
+});
+
+const browserText = 'request to https://files.invalid/pack.zip?token=abc failed';
+for (const [name, error, errorType, reason] of [
+  ['an unclassified error', new Error(browserText), 'other', 'downloadFailed'],
+  ['a thrown value that is not an error', browserText, 'other', 'downloadFailed'],
+  ['a classified error', new realStore.StoreDownloadError('network', `Network error: ${browserText}`), 'network', 'downloadConnectionFailed'],
+]) {
+  test(`a failed store download reports only the pack and the type of ${name}`, async () => {
+    await mount();
+    downloadError = error;
+    await flush(() => store.onDownload({ code: 'broken', title: 'Broken' }));
+    assert.deepEqual(analytics, [
+      { name: 'store_download_start', params: { code: 'broken' } },
+      { name: 'store_download_fail', params: { code: 'broken', error_type: errorType } },
+    ]);
+    assert.equal(store.failedReason, reason);
+  });
+}
+
+test('opening the store reports no values and still remembers the pack count', async () => {
+  await mount();
+  await flush(() => main.onOpenStore());
+  assert.deepEqual(analytics, [{ name: 'store_open', params: undefined }]);
+  assert.equal(storage.get('prevStoreCount'), '0');
 });
 
 const basicArchive = () => Uint8Array.from(readFileSync(new URL('../../../e2e/fixtures/basic.uni', import.meta.url))).buffer;
