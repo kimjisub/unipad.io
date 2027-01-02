@@ -1,9 +1,16 @@
 /* Which start buttons show. StoreButtons.tsx draws every arrangement; exactly one is displayed. */
-.stores-both {
+.stores-web {
   display: flex;
 }
+.stores-both,
 .stores-own {
   display: none;
+}
+[data-visitor-store] .stores-web {
+  display: none;
+}
+[data-visitor-store] .stores-both {
+  display: flex;
 }
 
 @media (max-width: 639px) and (orientation: portrait) {
